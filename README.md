@@ -1,11 +1,12 @@
-# ClipNest · 剪贴板与账号保险箱
+# ClipNest · 剪贴板、账号保险箱与常用工具
 
-本地静态原型 + macOS 原生外壳，无第三方依赖、无需登录、不使用数据库。浏览器直接打开 `home.html` 或 `index.html` 即可点击使用；也可以从 GitHub Releases 下载 `ClipNest-<版本>.dmg` 安装到「应用程序」。
+本地静态网页 + macOS 原生外壳，无第三方依赖、无需登录、不使用数据库。浏览器直接打开 `home.html` 或 `index.html` 即可点击使用；也可以从 GitHub Releases 下载 `ClipNest-<版本>.dmg` 安装到「应用程序」。
 
 - **产品首页** `home.html`：品牌介绍、下载 macOS 安装包 / 离线网页包 / 检查更新按钮、更新日志
-- **应用原型** `index.html`：剪贴板历史、账号保险箱三栏、填充 HUD、验证码 HUD、设置
+- **应用界面** `index.html`：剪贴板历史、账号保险箱三栏、填充 HUD、验证码 HUD、常用工具、设置
 - **设计规格** `design-spec.html`：四个页面线框图、本地存储结构、填充配方格式、交互约定
-- **macOS 应用** `macos/`：Swift + WKWebView 外壳，由流水线编译、临时签名并打包为 `.app` / `.dmg`
+- **常用工具**：解压常见压缩包（ZIP / RAR / 7Z / TAR / GZ / BZ2 / XZ 等）、压缩为 ZIP、文件哈希校验、Base64 / JSON / 时间戳 / 随机密码
+- **macOS 应用** `macos/`：Swift + WKWebView 外壳（含本机文件工具），由流水线编译、临时签名并打包为 `.app` / `.dmg`
 - **打赏支持**：产品首页打赏区块与应用内打赏弹窗，展示微信收款码，金额随意、完全自愿
 
 ## 文件
@@ -13,9 +14,10 @@
 | 文件 | 内容 |
 | --- | --- |
 | `home.html` | 产品首页：下载 macOS 安装包、在线使用、检查更新、部署与发布入口、更新日志 |
-| `index.html` | 可点击的高保真原型：剪贴板页、保险箱三栏、填充 HUD、验证码 HUD、设置（含「关于与更新」） |
-| `styles.css` | 原型样式（Apple HIG 风格，浅色 / 深色） |
-| `app.js` | 原型数据、交互逻辑、本地保存与更新检查 |
+| `index.html` | 应用界面：剪贴板页、保险箱三栏、填充 HUD、验证码 HUD、常用工具、设置（含「关于与更新」） |
+| `styles.css` | 界面样式（Apple HIG 风格，浅色 / 深色） |
+| `app.js` | 应用数据、交互逻辑、本地保存与更新检查 |
+| `tools.js` | 常用工具前端逻辑：压缩包列表 / 解压 / 压缩、哈希、Base64、JSON、时间戳、随机密码，以及原生通道调用 |
 | `config.js` | 发布配置：`name` / `version` / `repo` / `pagesUrl`（当前 `repo: 'chao2949717794-arch/clipnest'`） |
 | `release.js` | 无依赖的发布辅助：解析 GitHub 链接、比较版本、读取 `version.json` 检查更新；在安装包内走原生通道 |
 | `version.json` | 版本唯一数据源：版本号、发布日期、更新说明、发布产物文件名（`dmg` / `macos` / `web` / `icon`） |
@@ -24,7 +26,8 @@
 | `fill-recipe.schema.json` | 填充配方 JSON Schema（Draft 2020-12） |
 | `fill-recipes.example.json` | 企业微信、两步登录 OA 两份示例配方 |
 | `assets/` | 品牌图标：`icon.svg`、`icon-maskable.svg`、多尺寸 PNG（32–1024）、`apple-touch-icon.png`、`icon.icns`；打赏收款码 `donate-wechat.jpg`（已裁剪到二维码白卡区域） |
-| `macos/Sources/main.swift` | macOS 外壳：NSWindow + WKWebView 加载内置网页；外链交默认浏览器；「检查更新」走原生 URLSession 通道 |
+| `macos/Sources/main.swift` | macOS 外壳：NSWindow + WKWebView 加载内置网页；外链交默认浏览器；原生通道处理「检查更新」、文件选择、压缩包工具、哈希、ZIP 压缩与访达定位 |
+| `macos/Sources/ArchiveTools.swift` | 本机文件工具实现：调用系统 `tar`（libarchive）列出 / 解压压缩包、`ditto` 压缩目录为 ZIP、CryptoKit 分块计算 MD5 / SHA-1 / SHA-256 / SHA-512 |
 | `macos/Info.plist` | 应用信息模板（`__VERSION__` / `__BUILD__` 由构建脚本替换） |
 | `macos/scripts/build-macos.sh` | 构建 `ClipNest.app`（arm64 + x86_64 通用二进制）、临时签名、打包 `.zip` 与 `.dmg` |
 | `scripts/check.mjs` | 项目自检：JSON 可解析、版本与产物名一致、页面引用与关键资源存在 |
@@ -46,16 +49,19 @@
    - 查看识别结果、置信度与可编辑输入框；
    - 点击「重新识别」可看到置信度从 92% 变为 68%，提示先核对；
    - 点击「填入验证码」回到目标窗口，验证码已填入；也可点「复制验证码」手动粘贴。
-6. 页面底部「原型场景」可直接跳转到：剪贴板 / 保险箱三栏 / 填充 HUD / 填充失败 / 验证码 HUD，并可切换深浅色。
-7. 设置页底部「关于与更新」卡片可点「检查更新」「下载更新」，并进入产品首页与部署说明。
+6. 点击左侧「常用工具」：文本工具（Base64 / JSON / 时间戳 / 随机密码）在网页版即可使用；压缩包、哈希与 ZIP 压缩在 macOS 安装包内使用。
+7. 网页版页面底部「场景演示」可直接跳转到：剪贴板 / 保险箱三栏 / 填充 HUD / 填充失败 / 验证码 HUD，并可切换深浅色；安装包内自动隐藏该演示条。
+8. 设置页底部「关于与更新」卡片显示版本号与运行方式，可点「检查更新」「下载更新」「打赏支持」，并进入产品首页与部署说明。
 
 ### macOS 安装包
 
 - 从 [Releases](https://github.com/chao2949717794-arch/clipnest/releases) 下载 `ClipNest-<版本>.dmg`，打开后把 `ClipNest` 拖入「应用程序」。
 - 安装包为**临时签名（ad-hoc）**、未做 Apple 开发者签名与公证，首次打开请右键 → 打开；或执行 `xattr -dr com.apple.quarantine /Applications/ClipNest.app`。
 - 应用窗口 1280×860，最小 980×660；菜单含「编辑（剪切 / 拷贝 / 粘贴 / 全选）」「显示（回到主界面 / 重新载入）」「窗口」。
+- 安装包内注入 `window.__CLIPNEST_NATIVE__` 并给 `<html>` 加 `native-app` 类：隐藏底部演示场景条，标题栏与「关于与更新」显示真实版本号与「macOS 安装包 · 本机工具可用」。
 - 应用内的网页资源打包在 `ClipNest.app/Contents/Resources/web/`；站内 `file://` 链接留在窗口内，`http(s)` 链接（Releases、在线地址等）交给默认浏览器打开。
 - 应用内「检查更新」通过原生通道读取 `https://<owner>.github.io/<repo>/version.json`，不受 `file://` 下 `fetch` 限制；离线直接双击 `index.html` 时仍显示「离线或本地预览」。
+- 文件类工具通过同一原生通道（`window.webkit.messageHandlers.clipnest`）调用本机能力，文件不上传、不联网。
 - 本地复现：`bash macos/scripts/build-macos.sh`，产物在 `release/`。
 
 ## 下载 / 部署 / 更新按钮
@@ -97,7 +103,7 @@
    - `web`（ubuntu）：校验标签与 `version.json` 一致 → 语法 / 自检 / 配方 Schema 校验 → 构建 `dist/` → 打包 `ClipNest-web-<版本>.zip`、`ClipNest-<版本>.icns`、`ClipNest-<版本>-icon.png`、`version.json`；
    - `macos`（macos-latest）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
    - `publish`（ubuntu）：合并两个任务的产物，生成 `SHA256SUMS.txt`，创建或更新 GitHub Release（含上述全部文件）。
-5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.4.0`）。
+5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.5.0`）。
 
 > `dist/`、`build/`、`release/` 已被 `.gitignore` 忽略，构建产物只存在于 CI 与本地构建，不进入版本库。
 
@@ -117,6 +123,19 @@
 - **应用内**：设置页「关于与更新」卡片新增「打赏支持」按钮，点击打开打赏弹窗（二维码 + 微信扫码支付 + 自愿说明）；支持 Esc、点击遮罩、关闭按钮三种方式关闭，关闭后焦点回到按钮。
 - 收款码为静态图片，不发起任何网络请求、不接入支付 SDK；打赏完全自愿，不影响任何功能。
 
+## 常用工具
+
+侧边栏「常用工具」包含四张卡片，文件类工具只在 macOS 安装包内可用，网页版会显示提示并禁用选择按钮；文本工具在网页版与安装包内都可用。
+
+| 工具 | 能力 | 实现 |
+| --- | --- | --- |
+| 解压压缩包 | 选择压缩包后先列出前 500 个条目与总数，可改解压目录（默认在同目录新建去后缀文件夹，重名自动加序号），一键解压并显示文件数 | `ArchiveTools.listEntries` / `extract` 调用系统 `/usr/bin/tar`（bsdtar + libarchive，支持 zip、7z、rar4/rar5、tar、gz、bz2、xz 等） |
+| 压缩为 ZIP | 选择文件夹后在同目录生成 `<文件夹名>.zip`，完成后可在访达中显示 | `ArchiveTools.zipFolder` 调用 `/usr/bin/ditto -c -k --keepParent --norsrc --noextattr --noacl`，避免 `._*` 资源分叉条目 |
+| 文件哈希校验 | 选择任意文件，计算并展示 MD5 / SHA-1 / SHA-256 / SHA-512，逐项可复制 | `ArchiveTools.hashes` 用 CryptoKit 分块（1 MB）读取 |
+| 文本工具 | Base64 编解码（UTF-8，支持中文）、JSON 格式化 / 压缩与错误定位、Unix 时间戳 ↔ 本地 / UTC 时间、随机密码（可选长度与字符类别，`crypto.getRandomValues` + 拒绝采样，保证每类至少一个） | 纯前端 `tools.js`，不联网 |
+
+原生通道协议：前端 `postMessage({ action, callId, ...params })`，Swift 完成后回调 `window.__clipnestNativeResolve({ id, payload, error })`；支持 `fetchVersion`、`pickArchive`、`pickFile`、`pickFolder`、`chooseFolder`、`listArchive`、`extractArchive`、`hashFile`、`zipFolder`、`reveal`。解压 / 压缩 / 哈希在后台队列执行，错误统一转成中文提示（无法识别格式、已加密、文件不完整、找不到文件等）。
+
 ## 本地保存
 
 - 数据存放在浏览器 `localStorage` 的 `clipnest.local.v1` 键，一份 JSON 包含 `systems`、`clipboardItems` 与 `settings`；主题单独存在 `clipnest-theme`。
@@ -135,12 +154,13 @@
 
 ## 验证
 
-- 原型已用无头 Chrome 走通：剪贴板筛选 / 搜索 / 固定 / 删除 / 清空 → 保险箱免登录打开 → 管理员确认 → 填充 → 验证码识别 / 低置信度 → 填入，控制台无报错。
+- 应用已用无头 Chrome 走通：剪贴板筛选 / 搜索 / 固定 / 删除 / 清空 → 保险箱免登录打开 → 管理员确认 → 填充 → 验证码识别 / 低置信度 → 填入，控制台无报错。
 - 手动复制回退已验证（41 项断言）：填充失败场景自动展开面板、账号 / 密码 / 动态码复制与提示、密码显示切换、文本可选中、复制面板与验证码复制、正常填充不受影响，控制台无报错。
 - 本地保存已验证（35 项断言）：修改后刷新页面，剪贴板、收藏、最近使用、开关与保留时长均恢复；恢复演示数据后回到初始状态。
 - 打赏功能已验证（22 项断言）：首页导航 / 页脚入口、打赏区块与二维码加载（835px）、移动端无横向溢出、应用内弹窗打开 / Esc / 遮罩 / 关闭按钮关闭与焦点回归，深浅色截图检查正常。
+- 常用工具已验证：网页版文本工具（Base64 中文往返、JSON 格式化 / 压缩 / 错误提示、时间戳双向转换、随机密码长度与字符类别）、网页版文件工具提示与按钮禁用、原生通道桩测试压缩包列表 / 解压 / 哈希 / ZIP 压缩与错误提示；`ArchiveTools.swift` 冒烟测试（7z / rar4 / rar5 列出与解压、默认目录、哈希长度、ZIP 压缩可再次列出、非法格式与目录报错）全部通过。
 - 发布与更新已验证（43 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新，控制台无报错。
 - `node scripts/check.mjs` 全部通过；`node scripts/build.mjs` 生成 `dist/`；三个 workflow 的 YAML 解析通过。
 - macOS 应用已在本机构建验证：通用二进制（arm64 + x86_64）、`codesign --verify --strict` 通过、实际启动后窗口正常加载 ClipNest 界面；`.dmg` 与 `.app.zip` 由 `release.yml` 的 macOS 任务在 GitHub 托管机上构建并校验。
 
-> 所有账号、密码、TOTP、验证码、系统域名均为虚构测试数据；原型不会访问真实剪贴板、辅助功能或屏幕录制，也不请求外部服务（「检查更新」只读取同目录或线上的 `version.json`）。
+> 所有账号、密码、TOTP、验证码、系统域名均为虚构测试数据；应用不会访问真实剪贴板、辅助功能或屏幕录制，也不请求外部服务（「检查更新」只读取同目录或线上的 `version.json`；常用工具的文件处理全部在本机完成）。

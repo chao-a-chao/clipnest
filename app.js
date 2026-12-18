@@ -163,11 +163,17 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.4.0';
+  const current = api ? api.currentVersion : '0.5.0';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
-  if (aboutVersion) aboutVersion.textContent = `${current} (prototype)`;
+  if (aboutVersion) aboutVersion.textContent = current;
+  const aboutPlatform = $('#aboutPlatform');
+  if (aboutPlatform) {
+    aboutPlatform.textContent = api && api.native
+      ? 'macOS 安装包 · 本机工具可用'
+      : '网页版 · 文件工具需安装包';
+  }
   const link = $('#downloadUpdateBtn');
   if (link) {
     const urls = api ? api.urls() : { configured: false };
@@ -734,8 +740,8 @@ function handleDetailAction(action) {
     showToast(account.favorite ? `已收藏 ${account.username}` : '已取消收藏');
     return;
   }
-  if (action === 'edit') { showToast('编辑表单为原型简化；完整字段模型见设计规格'); return; }
-  if (action === 'more') { showToast(`账号操作：复制、移动到系统、查看审计记录（原型）`); return; }
+  if (action === 'edit') { showToast('编辑表单为简化版；完整字段模型见设计规格'); return; }
+  if (action === 'more') { showToast(`账号操作：复制、移动到系统、查看审计记录（演示）`); return; }
   if (action === 'copy-system') { copyText(system.name, '系统名称已复制'); }
 }
 
@@ -1301,8 +1307,8 @@ function bindEvents() {
     handleDetailAction(button.dataset.detailAction);
   });
   $('#healthBtn').addEventListener('click', () => showToast('建议：优先更新 2 个相似密码，并为高权限账号开启 Touch ID 确认。'));
-  $('#addSystemBtn').addEventListener('click', () => showToast('新建系统：原型已省略表单，数据结构见设计规格'));
-  $('#addAccountBtn').addEventListener('click', () => showToast('新建账号：原型已省略表单，数据结构见设计规格'));
+  $('#addSystemBtn').addEventListener('click', () => showToast('新建系统：当前版本已省略表单，数据结构见设计规格'));
+  $('#addAccountBtn').addEventListener('click', () => showToast('新建账号：当前版本已省略表单，数据结构见设计规格'));
 
   // settings
   $$('.switch').forEach((toggle) => toggle.addEventListener('click', () => {
@@ -1345,7 +1351,7 @@ function bindEvents() {
   $('#hudConfirmCancel').addEventListener('click', hideHudConfirm);
   $('#hudConfirmOk').addEventListener('click', confirmHudAccount);
   $('#targetDoneBtn').addEventListener('click', () => closeFillOverlay());
-  $('#targetLoginBtn').addEventListener('click', () => showToast('原型不会真正提交登录表单；请由用户手动确认。'));
+  $('#targetLoginBtn').addEventListener('click', () => showToast('不会真正提交登录表单；请由用户手动确认。'));
   $('#openCaptchaFromTarget').addEventListener('click', () => {
     const accountId = state.lastFillAccountId || state.selectedAccountId;
     openCaptchaOverlay({ accountId, fromFill: true });
@@ -1399,7 +1405,7 @@ function bindEvents() {
     copyText(value, '验证码已复制，去登录页按 ⌘V 粘贴');
   });
   $('#manualCaptchaBtn').addEventListener('click', () => { const input = $('#ocrInput'); input.focus(); input.select(); showToast('请手动修改识别结果，再点击“填入验证码”'); });
-  $('#capTargetLoginBtn').addEventListener('click', () => showToast('原型不会真正提交登录表单；请由用户手动确认。'));
+  $('#capTargetLoginBtn').addEventListener('click', () => showToast('不会真正提交登录表单；请由用户手动确认。'));
 
   // dock & theme
   $$('.dock-chip[data-scene]').forEach((chip) => chip.addEventListener('click', () => handleDockScene(chip.dataset.scene)));

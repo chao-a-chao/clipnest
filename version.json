@@ -1,17 +1,18 @@
 {
   "name": "ClipNest",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "releasedAt": "2026-12-18",
   "notes": [
-    "新增「打赏支持」：产品首页打赏区块与应用内「关于与更新」打赏弹窗（微信扫码，金额随意）",
-    "首页导航与页脚新增「打赏支持」入口",
-    "打赏完全自愿，不影响任何功能；账号与剪贴板数据仍只保存在本机",
-    "macOS 安装包、离线网页包与 GitHub Pages 部署保持不变"
+    "去掉「原型」字样：应用内版本号与运行方式如实显示（网页版 / macOS 安装包）",
+    "新增「常用工具」：解压常见压缩包（ZIP、RAR、7Z、TAR、GZ、BZ2、XZ 等），可预览条目并选择解压目录",
+    "新增「压缩为 ZIP」「文件哈希校验（MD5 / SHA-1 / SHA-256 / SHA-512）」",
+    "新增文本工具：Base64 编解码、JSON 格式化与压缩、时间戳转换、随机密码生成",
+    "文件类工具在本机处理，不联网上传；网页版仅开放文本工具并提示安装 macOS 安装包"
   ],
   "assets": {
-    "dmg": "ClipNest-0.4.0.dmg",
-    "macos": "ClipNest-0.4.0-macos.zip",
-    "web": "ClipNest-web-0.4.0.zip",
-    "icon": "ClipNest-0.4.0.icns"
+    "dmg": "ClipNest-0.5.0.dmg",
+    "macos": "ClipNest-0.5.0-macos.zip",
+    "web": "ClipNest-web-0.5.0.zip",
+    "icon": "ClipNest-0.5.0.icns"
   }
 }

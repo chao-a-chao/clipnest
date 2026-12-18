@@ -15,6 +15,7 @@ const FILES = [
   'design-spec.html',
   'styles.css',
   'app.js',
+  'tools.js',
   'config.js',
   'release.js',
   'manifest.webmanifest',

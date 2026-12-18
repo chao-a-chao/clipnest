@@ -845,3 +845,108 @@ kbd {
 [data-theme="dark"] .donate-pay { color: #4cd27f; }
 .donate-pay-dot { width: 7px; height: 7px; border-radius: 50%; background: #1aad19; box-shadow: 0 0 0 3px rgba(26, 173, 25, 0.16); }
 .donate-note { margin: 10px 0 0 !important; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px !important; line-height: 1.55; color: var(--text-3) !important; }
+
+/* ---------- 常用工具 ---------- */
+.tools-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 26px 28px; }
+.tools-note { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 12px; padding: 11px 13px; border-radius: 12px; background: var(--orange-soft); color: var(--orange); border: 1px solid color-mix(in srgb, var(--orange) 22%, transparent); font-size: 12px; line-height: 1.55; }
+.tools-note .icon { flex: none; margin-top: 1px; }
+.tools-note strong { display: block; font-size: 12.5px; margin-bottom: 1px; }
+.tools-note span { color: var(--text-2); }
+.tools-note a { color: var(--accent-strong); text-decoration: underline; }
+.tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.tool-card { background: var(--surface); border: 1px solid var(--border); border-radius: 13px; padding: 14px 15px 14px; box-shadow: var(--shadow-card); min-width: 0; }
+.tool-card.wide { grid-column: 1 / -1; }
+.tool-head { display: flex; align-items: flex-start; gap: 9px; padding-bottom: 11px; border-bottom: 1px solid var(--border); }
+.tool-icon { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none; }
+.tool-icon .icon { width: 16px; height: 16px; }
+.tool-icon.blue { background: var(--accent-soft); color: var(--accent-strong); }
+.tool-icon.teal { background: rgba(48, 176, 199, 0.14); color: var(--teal); }
+.tool-icon.orange { background: var(--orange-soft); color: var(--orange); }
+.tool-icon.purple { background: rgba(175, 82, 222, 0.12); color: var(--purple); }
+.tool-head-copy { flex: 1; min-width: 0; }
+.tool-head-copy h3 { margin: 0; font-size: 13px; font-weight: 650; }
+.tool-head-copy p { margin: 2px 0 0; font-size: 10.5px; line-height: 1.45; color: var(--text-3); }
+.tool-head .badge { margin-top: 3px; flex: none; }
+.tool-drop { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 13px 12px; border: 1px dashed var(--border-strong); border-radius: 11px; background: var(--surface-2); }
+.tool-drop-icon { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); color: var(--text-2); flex: none; box-shadow: var(--shadow-card); }
+.tool-drop-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tool-drop-copy strong { font-size: 12px; font-weight: 600; }
+.tool-drop-copy span { font-size: 10.5px; color: var(--text-3); line-height: 1.4; }
+.tool-drop .btn { flex: none; }
+.tool-body { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.tool-file-row { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.tool-file-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface); color: var(--text-2); flex: none; border: 1px solid var(--border); }
+.tool-file-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tool-file-copy strong { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-file-copy span { font-size: 10.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-tip-list { margin: 11px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.tool-tip-list li { position: relative; padding-left: 13px; font-size: 11px; line-height: 1.55; color: var(--text-2); }
+.tool-tip-list li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--teal); }
+.tool-entries { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; max-height: 76px; overflow: hidden; }
+.tool-entries code { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--code-bg); color: var(--text-2); white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tool-entries .tool-entries-more { font-size: 10.5px; color: var(--text-3); align-self: center; }
+.tool-entries .tool-entries-error { color: var(--red); font-size: 11px; line-height: 1.5; }
+.tool-dest { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); }
+.tool-dest-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tool-label { font-size: 10px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-3); }
+.tool-path { font-family: var(--font-mono); font-size: 11px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.tool-actions .btn { height: 30px; }
+.tool-actions .btn[aria-busy="true"] { opacity: 0.7; pointer-events: none; }
+.tool-result { display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border-radius: 10px; font-size: 11.5px; line-height: 1.5; }
+.tool-result.ok { background: var(--green-soft); color: var(--green); }
+.tool-result.error { background: var(--red-soft); color: var(--red); }
+.tool-result .icon { flex: none; margin-top: 1px; }
+.tool-result strong { font-weight: 650; display: block; }
+.tool-result span { color: var(--text-2); display: block; word-break: break-all; }
+.tool-hint { min-height: 16px; font-size: 11px; color: var(--text-3); line-height: 1.5; word-break: break-word; }
+.tool-hint.ok { color: var(--green); }
+.tool-hint.error { color: var(--red); }
+.tool-browser-disabled { opacity: 0.55; }
+.tool-browser-disabled .btn { pointer-events: none; }
+
+.hash-rows { display: flex; flex-direction: column; gap: 6px; }
+.hash-row { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
+.hash-label { width: 52px; flex: none; font-size: 10px; font-weight: 650; color: var(--text-3); letter-spacing: 0.03em; }
+.hash-value { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 10.5px; color: var(--text); overflow-wrap: anywhere; line-height: 1.45; user-select: text; -webkit-user-select: text; }
+.hash-copy { flex: none; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); font-size: 10.5px; font-weight: 550; }
+.hash-copy:hover { background: var(--surface-3); color: var(--text); }
+.hash-copy.copied { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+
+.tool-tabs { display: inline-flex; gap: 2px; margin-top: 12px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.tool-tab { height: 26px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text-2); font-size: 11.5px; font-weight: 550; white-space: nowrap; }
+.tool-tab:hover { color: var(--text); }
+.tool-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); font-weight: 650; }
+.tool-panel { display: none; margin-top: 12px; flex-direction: column; gap: 9px; }
+.tool-panel.active { display: flex; }
+.text-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.text-tool-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.text-tool-field > span { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+.text-tool-field textarea, .text-tool-output, .tool-input { width: 100%; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); color: var(--text); font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55; padding: 8px 10px; resize: vertical; outline: none; }
+.text-tool-field textarea:focus, .text-tool-output:focus, .tool-input:focus { border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-softer); }
+.text-tool-field textarea[readonly], .text-tool-output { background: var(--surface); }
+.tool-inline { display: flex; gap: 7px; }
+.tool-inline .tool-input { flex: 1; min-width: 0; height: 32px; }
+.tool-inline .btn { flex: none; }
+.time-now { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.time-now > div { display: flex; flex-direction: column; gap: 1px; }
+.time-now strong { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.time-now code { font-family: var(--font-mono); font-size: 12px; color: var(--accent-strong); }
+.time-now .btn { margin-left: auto; }
+.password-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
+.password-length { display: inline-flex; align-items: center; gap: 8px; }
+.password-length input[type="range"] { width: 120px; accent-color: var(--accent); }
+.password-length strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.pwd-opt { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.pwd-opt input { accent-color: var(--accent); }
+.password-out { display: flex; align-items: center; gap: 8px; }
+.password-out code { flex: 1; min-width: 0; padding: 9px 11px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.02em; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+/* 安装包内隐藏原型场景 Dock，让窗口更像正式应用 */
+.native-app .prototype-dock { display: none; }
+.native-app .desktop { padding-bottom: 22px; }
+
+@media (max-width: 1120px) {
+  .tools-grid { grid-template-columns: 1fr; }
+  .text-tool-grid { grid-template-columns: 1fr; }
+}

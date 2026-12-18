@@ -36,7 +36,7 @@ const root = process.argv[2];
 const out = process.argv[3];
 const files = [
   'index.html', 'home.html', 'design-spec.html', 'styles.css', 'app.js',
-  'config.js', 'release.js', 'manifest.webmanifest', 'version.json',
+  'tools.js', 'config.js', 'release.js', 'manifest.webmanifest', 'version.json',
   'fill-recipe.schema.json', 'fill-recipes.example.json'
 ];
 fs.mkdirSync(out, { recursive: true });
@@ -69,7 +69,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 SWIFT_FLAGS=(-O -swift-version 5 -framework Cocoa -framework WebKit)
 for arch in arm64 x86_64; do
   echo "==> swiftc ($arch)"
-  swiftc "${SWIFT_FLAGS[@]}" -target "${arch}-apple-macos${MIN_MACOS}" "$ROOT/macos/Sources/main.swift" -o "$BUILD_DIR/ClipNest-$arch"
+  swiftc "${SWIFT_FLAGS[@]}" -target "${arch}-apple-macos${MIN_MACOS}" "$ROOT/macos/Sources/ArchiveTools.swift" "$ROOT/macos/Sources/main.swift" -o "$BUILD_DIR/ClipNest-$arch"
 done
 lipo -create -output "$APP/Contents/MacOS/ClipNest" "$BUILD_DIR/ClipNest-arm64" "$BUILD_DIR/ClipNest-x86_64"
 chmod +x "$APP/Contents/MacOS/ClipNest"
@@ -84,7 +84,7 @@ rm -f "$OUT/ClipNest-$VERSION-macos.zip" "$OUT/ClipNest-$VERSION.dmg"
 ditto -c -k --keepParent "$APP" "$OUT/ClipNest-$VERSION-macos.zip"
 
 mkdir -p "$DMG_STAGE"
-cp -R "$APP" "$DMG_STAGE/$APP_NAME.app"
+ditto "$APP" "$DMG_STAGE/$APP_NAME.app"
 ln -s /Applications "$DMG_STAGE/Applications"
 hdiutil create -quiet -volname "$APP_NAME $VERSION" -srcfolder "$DMG_STAGE" -ov -format UDZO "$OUT/ClipNest-$VERSION.dmg"
 

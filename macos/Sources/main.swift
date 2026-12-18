@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let controller = WKUserContentController()
         controller.add(self, name: "clipnest")
         controller.addUserScript(WKUserScript(
-            source: "window.__CLIPNEST_NATIVE__ = { platform: 'macos', version: '\(version)' };",
+            source: "window.__CLIPNEST_NATIVE__ = { platform: 'macos', version: '\(version)' }; document.documentElement.classList.add('native-app');",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
@@ -114,15 +114,172 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         return nil
     }
 
-    // MARK: - 原生通道：应用内「检查更新」通过 URLSession 读取线上 version.json
+    // MARK: - 原生通道：检查更新 / 本机工具（解压、压缩、哈希、选择文件）
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "clipnest",
               let body = message.body as? [String: Any],
               let action = body["action"] as? String else { return }
-        if action == "fetchVersion", let urlString = body["url"] as? String, let url = URL(string: urlString) {
-            fetchVersion(url: url)
+        let callId = body["callId"] as? String ?? ""
+
+        switch action {
+        case "fetchVersion":
+            if let urlString = body["url"] as? String, let url = URL(string: urlString) {
+                fetchVersion(url: url)
+            }
+        case "pickArchive":
+            pickArchive(callId: callId)
+        case "pickFile":
+            pickFile(callId: callId)
+        case "pickFolder":
+            pickFolder(callId: callId)
+        case "chooseFolder":
+            chooseFolder(callId: callId)
+        case "listArchive":
+            guard let path = body["path"] as? String else { resolveCall(callId, error: "缺少文件路径"); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch ArchiveTools.listEntries(archive: path) {
+                case .success(let entries):
+                    let preview = Array(entries.prefix(500))
+                    self.resolveCall(callId, payload: ["entries": preview, "total": entries.count])
+                case .failure(let error):
+                    self.resolveCall(callId, error: error.message)
+                }
+            }
+        case "extractArchive":
+            guard let path = body["path"] as? String, let dest = body["dest"] as? String else {
+                resolveCall(callId, error: "缺少压缩包或目标路径")
+                return
+            }
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch ArchiveTools.extract(archive: path, to: dest) {
+                case .success(let result):
+                    self.resolveCall(callId, payload: ["dest": result.dest, "files": result.files])
+                case .failure(let error):
+                    self.resolveCall(callId, error: error.message)
+                }
+            }
+        case "hashFile":
+            guard let path = body["path"] as? String else { resolveCall(callId, error: "缺少文件路径"); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch ArchiveTools.hashes(file: path) {
+                case .success(let hashes):
+                    self.resolveCall(callId, payload: [
+                        "name": hashes.name,
+                        "size": hashes.size,
+                        "md5": hashes.md5,
+                        "sha1": hashes.sha1,
+                        "sha256": hashes.sha256,
+                        "sha512": hashes.sha512
+                    ])
+                case .failure(let error):
+                    self.resolveCall(callId, error: error.message)
+                }
+            }
+        case "zipFolder":
+            guard let path = body["path"] as? String else { resolveCall(callId, error: "缺少文件夹路径"); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                switch ArchiveTools.zipFolder(path) {
+                case .success(let result):
+                    self.resolveCall(callId, payload: [
+                        "path": result.path,
+                        "name": URL(fileURLWithPath: result.path).lastPathComponent,
+                        "size": result.size
+                    ])
+                case .failure(let error):
+                    self.resolveCall(callId, error: error.message)
+                }
+            }
+        case "reveal":
+            if let path = body["path"] as? String, FileManager.default.fileExists(atPath: path) {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+            }
+            resolveCall(callId)
+        default:
+            break
         }
+    }
+
+    private func resolveCall(_ callId: String, payload: Any? = nil, error: String? = nil) {
+        let object: [String: Any] = [
+            "id": callId,
+            "payload": payload ?? NSNull(),
+            "error": error ?? NSNull()
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: object),
+              let json = String(data: data, encoding: .utf8) else { return }
+        let js = "window.__clipnestNativeResolve && window.__clipnestNativeResolve(\(json));"
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    private func fileInfo(for url: URL) -> [String: Any] {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? 0
+        return ["path": url.path, "name": url.lastPathComponent, "size": size]
+    }
+
+    private func pickArchive(callId: String) {
+        let panel = NSOpenPanel()
+        panel.title = "选择压缩包"
+        panel.message = "支持 ZIP、RAR、7Z、TAR、GZ、BZ2、XZ、TGZ、CAB、ISO 等常见格式"
+        panel.prompt = "选择"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else {
+            resolveCall(callId, payload: NSNull())
+            return
+        }
+        var info = fileInfo(for: url)
+        info["defaultDest"] = ArchiveTools.defaultDestination(for: url.path)
+        resolveCall(callId, payload: info)
+    }
+
+    private func pickFile(callId: String) {
+        let panel = NSOpenPanel()
+        panel.title = "选择要校验的文件"
+        panel.message = "将在本机分块读取并计算 MD5、SHA-1、SHA-256、SHA-512"
+        panel.prompt = "选择"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else {
+            resolveCall(callId, payload: NSNull())
+            return
+        }
+        resolveCall(callId, payload: fileInfo(for: url))
+    }
+
+    private func pickFolder(callId: String) {
+        let panel = NSOpenPanel()
+        panel.title = "选择要压缩的文件夹"
+        panel.message = "将在文件夹旁边生成同名 .zip"
+        panel.prompt = "选择"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else {
+            resolveCall(callId, payload: NSNull())
+            return
+        }
+        resolveCall(callId, payload: ["path": url.path, "name": url.lastPathComponent])
+    }
+
+    private func chooseFolder(callId: String) {
+        let panel = NSOpenPanel()
+        panel.title = "选择解压位置"
+        panel.prompt = "选择"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else {
+            resolveCall(callId, payload: NSNull())
+            return
+        }
+        resolveCall(callId, payload: ["path": url.path])
     }
 
     private func fetchVersion(url: URL) {

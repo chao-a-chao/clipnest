@@ -128,6 +128,7 @@ button { font: inherit; cursor: pointer; }
 .repo-hint code { font-family: "SF Mono", Menlo, Monaco, monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
 .repo-hint[hidden] { display: none; }
 
+.feature.wide { grid-column: 1 / -1; }
 /* changelog */
 .changelog { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
 .changelog .ver { display: flex; flex-direction: column; gap: 5px; }
@@ -206,9 +207,9 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.4.0</span> · <span data-released>2026-12-18</span> 发布</span>
-      <h1>剪贴板历史、账号保险箱，<br>和一次<em>安静的回填</em>。</h1>
-      <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充与验证码助手收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.5.0</span> · <span data-released>2026-12-18</span> 发布</span>
+      <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
+      <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
         <a class="btn primary" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载 macOS 安装包</a>
         <a class="btn secondary" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.8 13H11l-1 8.5L18.2 11H13l0-8.5z"/></svg>在线使用</a>
@@ -216,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.4.0</span></span>
+        <span>当前版本 <span data-version>v0.5.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -262,6 +263,11 @@ button { font: inherit; cursor: pointer; }
         <h3>手动复制兜底</h3>
         <p>遇到无法自动填充的页面（如小程序、跨域 iframe），逐项复制账号 / 密码 / 动态码，文本可直接选中，粘贴即用。</p>
       </article>
+      <article class="feature wide">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6M9 13h6M9 17h3"/></svg></div>
+        <h3>常用工具</h3>
+        <p>解压 ZIP / RAR / 7Z / TAR / GZ 等常见压缩包、压缩为 ZIP、计算文件哈希（MD5 / SHA-1 / SHA-256 / SHA-512），以及 Base64、JSON、时间戳、随机密码等文本工具。文件类工具全部在本机完成，不联网上传。</p>
+      </article>
       <article class="feature">
         <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8h14M7 12h10M9 16h6"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></div>
         <h3>本地保存</h3>
@@ -284,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.4.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.5.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.4.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.5.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -366,14 +372,15 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.4.0</strong>
+        <strong data-version>v0.5.0</strong>
         <span data-released>2026-12-18</span>
       </div>
       <ul>
-        <li>新增「打赏支持」：产品首页打赏区块与应用内「关于与更新」打赏弹窗（微信扫码，金额随意）。</li>
-        <li>首页导航与页脚新增「打赏支持」入口。</li>
-        <li>打赏完全自愿，不影响任何功能；账号与剪贴板数据仍只保存在本机。</li>
-        <li>macOS 安装包、离线网页包与 GitHub Pages 部署保持不变。</li>
+        <li>去掉「原型」字样：应用内版本号与运行方式如实显示，安装包内隐藏演示场景 Dock。</li>
+        <li>新增「常用工具」：解压常见压缩包（ZIP、RAR、7Z、TAR、GZ、BZ2、XZ 等），可预览条目并选择解压目录。</li>
+        <li>新增「压缩为 ZIP」「文件哈希校验（MD5 / SHA-1 / SHA-256 / SHA-512）」。</li>
+        <li>新增文本工具：Base64 编解码、JSON 格式化与压缩、时间戳转换、随机密码生成。</li>
+        <li>文件类工具在本机处理、不联网上传；网页版仅开放文本工具并提示安装 macOS 安装包。</li>
       </ul>
     </div>
   </div>
