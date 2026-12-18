@@ -78,7 +78,7 @@
 2. 推送代码到 GitHub 的 `main` 分支。
 3. 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
 
-之后每次推送到 `main`：`ci.yml` 自动校验网页并在 `macos-14` 上构建 `ClipNest.app` 与 `.dmg`（验证签名、通用二进制与 dmg 完整性）；`pages.yml` 自动把 `dist/` 部署到 GitHub Pages。
+之后每次推送到 `main`：`ci.yml` 自动校验网页并在 `macos-latest` 上构建 `ClipNest.app` 与 `.dmg`（验证签名、通用二进制与 dmg 完整性）；`pages.yml` 自动把 `dist/` 部署到 GitHub Pages。
 
 ### 发布新版本
 
@@ -94,7 +94,7 @@
 
 4. `release.yml` 触发，三个任务：
    - `web`（ubuntu）：校验标签与 `version.json` 一致 → 语法 / 自检 / 配方 Schema 校验 → 构建 `dist/` → 打包 `ClipNest-web-<版本>.zip`、`ClipNest-<版本>.icns`、`ClipNest-<版本>-icon.png`、`version.json`；
-   - `macos`（macos-14）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
+   - `macos`（macos-latest）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
    - `publish`（ubuntu）：合并两个任务的产物，生成 `SHA256SUMS.txt`，创建或更新 GitHub Release（含上述全部文件）。
 5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.3.0`）。
 
