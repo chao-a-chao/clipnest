@@ -188,17 +188,17 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.2.0</span> · <span data-released>2026-12-18</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.3.0</span> · <span data-released>2026-12-18</span> 发布</span>
       <h1>剪贴板历史、账号保险箱，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充与验证码助手收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
-        <a class="btn primary" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载 macOS 版</a>
+        <a class="btn primary" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载 macOS 安装包</a>
         <a class="btn secondary" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.8 13H11l-1 8.5L18.2 11H13l0-8.5z"/></svg>在线使用</a>
         <button class="btn ghost" type="button" data-check-update><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 5v6h-6"/></svg>检查更新</button>
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.2.0</span></span>
+        <span>当前版本 <span data-version>v0.3.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -258,20 +258,21 @@ button { font: inherit; cursor: pointer; }
     <div class="section-head">
       <div class="kicker">Download · Deploy · Update</div>
       <h2>下载、部署与更新</h2>
-      <p>所有发布由 GitHub Actions 自动构建：推送 <code>v*</code> 标签生成 Release 发布包，推送主分支自动部署 GitHub Pages。</p>
+      <p>所有发布由 GitHub Actions 自动构建：推送 <code>v*</code> 标签生成 Release 发布包（macOS 安装包 <code>.dmg</code>、离线网页包 <code>.zip</code> 与图标资源），推送主分支自动部署 GitHub Pages。</p>
     </div>
     <div class="deploy-grid">
       <article class="deploy-card">
         <div class="top">
           <img src="assets/icon.svg" alt="">
           <div>
-            <h3>下载发布包</h3>
-            <div class="meta">ClipNest-web-<span data-version-plain>0.2.0</span>.zip · 离线网页包 + 图标资源</div>
+            <h3>下载 macOS 安装包</h3>
+            <div class="meta">ClipNest-<span data-version-plain>0.3.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载最新构建产物，解压后双击 <code>index.html</code> 即可离线使用，也可直接部署到任意静态托管。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.3.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
-          <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载最新发布</a>
+          <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
+          <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
           <a class="btn ghost small" href="#" data-link="releases">全部发布记录</a>
         </div>
       </article>
@@ -323,14 +324,14 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.2.0</strong>
+        <strong data-version>v0.3.0</strong>
         <span data-released>2026-12-18</span>
       </div>
       <ul>
-        <li>全新品牌：ClipNest 名称与新图标（剪贴板 + 钥匙孔 + 完成对勾）。</li>
-        <li>新增产品首页 <code>home.html</code>：下载、部署与检查更新按钮。</li>
-        <li>应用内设置新增「关于与更新」：检查更新、下载更新、产品首页与部署入口。</li>
-        <li>新增 GitHub Actions 流水线：校验、构建 <code>dist/</code>、发布 Release 并部署 GitHub Pages。</li>
+        <li>新增 macOS 安装包：Swift + WKWebView 原生外壳，通用二进制（Apple 芯片与 Intel）。</li>
+        <li>Release 流水线新增 macOS 任务：自动编译、临时签名、打包 <code>.dmg</code> 与 <code>.app.zip</code> 并上传。</li>
+        <li>应用内「检查更新」在安装包中通过原生通道读取线上 <code>version.json</code>。</li>
+        <li>网页离线包与 GitHub Pages 部署保持不变；全部发布由 GitHub Actions 自动完成。</li>
       </ul>
     </div>
   </div>
@@ -386,7 +387,7 @@ button { font: inherit; cursor: pointer; }
 
   document.querySelectorAll('[data-download]').forEach(function (link) {
     if (urls.configured) {
-      link.href = urls.latest;
+      link.href = urls.dmg || urls.latest;
       link.target = '_blank';
       link.rel = 'noopener';
     } else {
@@ -397,7 +398,7 @@ button { font: inherit; cursor: pointer; }
         event.preventDefault();
         showToast('尚未配置发布仓库：在 config.js 填写 repo 后即可直链下载');
       } else {
-        showToast('正在前往 GitHub Releases 下载最新版本…');
+        showToast('正在下载 ClipNest v' + R.currentVersion + ' macOS 安装包（.dmg）…');
       }
     });
   });
@@ -415,7 +416,8 @@ button { font: inherit; cursor: pointer; }
       if (result.hasUpdate) {
         status.dataset.state = 'new';
         status.innerHTML = '<span class="dot"></span>发现新版本 v' + result.remote + '（当前 v' + result.current + '）';
-        showToast('发现新版本 v' + result.remote + '，点击「下载 macOS 版」获取');
+        document.querySelectorAll('[data-download]').forEach(function (link) { if (urls.configured) link.href = urls.latest; });
+        showToast('发现新版本 v' + result.remote + '，点击「下载 macOS 安装包」获取');
       } else {
         status.dataset.state = 'ok';
         status.innerHTML = '<span class="dot"></span>已是最新版本 v' + result.current;

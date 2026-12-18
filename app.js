@@ -163,7 +163,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.2.0';
+  const current = api ? api.currentVersion : '0.3.0';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
@@ -172,8 +172,8 @@ function initReleaseUI() {
   if (link) {
     const urls = api ? api.urls() : { configured: false };
     if (urls.configured) {
-      link.href = urls.latest;
-      link.title = `前往 GitHub Releases 下载最新版本（${urls.repo}）`;
+      link.href = urls.dmg || urls.latest;
+      link.title = `下载 ClipNest v${current} macOS 安装包 .dmg（${urls.repo}）`;
     } else {
       link.href = '#';
       link.title = '尚未配置 GitHub 仓库：在 config.js 填写 repo';
@@ -189,7 +189,7 @@ function handleDownloadClick(event) {
     showToast('尚未配置发布仓库：在 config.js 填写 repo 后即可直链下载');
     return;
   }
-  showToast('正在前往 GitHub Releases 下载最新版本…');
+  showToast(`正在下载 ClipNest v${api.currentVersion} macOS 安装包（.dmg）…`);
 }
 
 async function checkForUpdate() {
@@ -206,6 +206,9 @@ async function checkForUpdate() {
     const result = await api.checkUpdate();
     if (result.hasUpdate) {
       status.textContent = `发现新版本 v${result.remote}`;
+      const link = $('#downloadUpdateBtn');
+      const urls = api.urls();
+      if (link && urls.configured) link.href = urls.latest;
       showToast(`发现新版本 v${result.remote}，可点击「下载更新」`);
     } else {
       status.textContent = `已是最新版本 v${result.current}`;

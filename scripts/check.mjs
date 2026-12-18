@@ -26,11 +26,22 @@ async function main() {
   }
 
   // 2. version consistency
-  const version = JSON.parse(await readFile(path.join(root, 'version.json'), 'utf8')).version;
+  const versionData = JSON.parse(await readFile(path.join(root, 'version.json'), 'utf8'));
+  const version = versionData.version;
   const config = await readFile(path.join(root, 'config.js'), 'utf8');
   const cfgVersion = (config.match(/version:\s*['"]([^'"]+)['"]/) || [])[1];
   if (cfgVersion === version) ok(`config.js version matches version.json (${version})`);
   else fail(`config.js version (${cfgVersion}) !== version.json (${version})`);
+
+  const assets = versionData.assets || {};
+  for (const key of ['dmg', 'macos', 'web', 'icon']) {
+    const name = assets[key];
+    if (!name) fail(`version.json assets.${key} is missing`);
+    else if (!name.includes(version)) fail(`version.json assets.${key} (${name}) does not match version ${version}`);
+  }
+  if (['dmg', 'macos', 'web', 'icon'].every((key) => (assets[key] || '').includes(version))) {
+    ok(`version.json asset names match ${version}`);
+  }
 
   for (const page of ['index.html', 'home.html']) {
     const html = await readFile(path.join(root, page), 'utf8');
@@ -61,6 +72,7 @@ async function main() {
     'assets/icon-256.png', 'assets/icon-192.png', 'assets/icon-maskable-512.png',
     'assets/apple-touch-icon.png', 'assets/favicon-32.png',
     'config.js', 'release.js', 'version.json', 'manifest.webmanifest',
+    'macos/Sources/main.swift', 'macos/Info.plist', 'macos/scripts/build-macos.sh',
     '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',
     'scripts/build.mjs'
   ];

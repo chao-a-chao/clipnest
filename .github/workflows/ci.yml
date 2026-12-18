@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   validate:
-    name: Validate & build
+    name: Validate & build web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -52,4 +52,39 @@ jobs:
         with:
           name: clipnest-dist
           path: dist/
+          retention-days: 7
+
+  macos:
+    name: Build macOS app & dmg
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - name: Build dist and ClipNest.app
+        run: |
+          node scripts/check.mjs
+          node scripts/build.mjs
+          bash macos/scripts/build-macos.sh
+
+      - name: Verify app bundle
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./version.json').version")
+          mkdir -p build/verify
+          ditto -x -k "release/ClipNest-${VERSION}-macos.zip" build/verify
+          codesign --verify --strict "build/verify/ClipNest.app"
+          lipo -info "build/verify/ClipNest.app/Contents/MacOS/ClipNest"
+          hdiutil verify "release/ClipNest-${VERSION}.dmg" >/dev/null
+          echo "macOS bundle verified"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: clipnest-macos
+          path: |
+            release/ClipNest-*.dmg
+            release/ClipNest-*-macos.zip
           retention-days: 7

@@ -1,15 +1,17 @@
 {
   "name": "ClipNest",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "releasedAt": "2026-12-18",
   "notes": [
-    "全新品牌：ClipNest 名称与新图标（剪贴板 + 钥匙孔 + 完成对勾）",
-    "新增产品首页 home.html：下载、部署与检查更新按钮",
-    "应用内设置新增「关于与更新」：检查更新、下载更新、产品首页与部署入口",
-    "新增 GitHub Actions 流水线：校验、构建 dist、发布 Release 并部署 GitHub Pages"
+    "新增 macOS 安装包：Swift + WKWebView 原生外壳，通用二进制（Apple 芯片与 Intel）",
+    "Release 流水线新增 macOS 任务：自动编译、临时签名、打包 .dmg 与 .app.zip 并上传",
+    "应用内「检查更新」在安装包中通过原生通道读取线上 version.json",
+    "网页离线包与 GitHub Pages 部署保持不变"
   ],
   "assets": {
-    "web": "ClipNest-web-0.2.0.zip",
-    "icon": "ClipNest-0.2.0.icns"
+    "dmg": "ClipNest-0.3.0.dmg",
+    "macos": "ClipNest-0.3.0-macos.zip",
+    "web": "ClipNest-web-0.3.0.zip",
+    "icon": "ClipNest-0.3.0.icns"
   }
 }
