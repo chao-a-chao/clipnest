@@ -56,6 +56,7 @@
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></symbol>
   <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M12 3c3.2 1.8 5 5 5 9l-2.5 2.5h-5L7 12c0-4 1.8-7.2 5-9z"/><circle cx="12" cy="10" r="1.6"/><path d="M9.5 14.5L7 18l2.8-.6M14.5 14.5L17 18l-2.8-.6M12 17v3.5"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5V19h11V9.5"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.2S4.8 15.8 4.8 10.3A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.2 2.7c0 5.5-7.2 9.9-7.2 9.9z"/></symbol>
 </svg>
 
 <div class="desktop">
@@ -66,7 +67,7 @@
       <div class="titlebar-title">ClipNest</div>
       <div class="titlebar-right">
         <span class="titlebar-chip"><svg class="icon icon-12"><use href="#i-check-circle"></use></svg>本地保存</span>
-        <span class="titlebar-version">v0.3.0 原型</span>
+        <span class="titlebar-version">v0.4.0 原型</span>
       </div>
     </header>
 
@@ -123,7 +124,7 @@
           <svg class="icon"><use href="#i-settings"></use></svg>
           <span class="nav-text">设置</span>
         </button>
-        <div class="sidebar-foot">ClipNest 0.3.0 · 仅本机存储</div>
+        <div class="sidebar-foot">ClipNest 0.4.0 · 仅本机存储</div>
       </aside>
 
       <main class="main" id="main">
@@ -270,13 +271,13 @@
               </div>
 
               <div class="settings-card">
-                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.3.0 · 高保真原型</p></div></div>
+                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.4.0 · 高保真原型</p></div></div>
                 <div class="about-brand">
                   <img src="assets/icon.svg" alt="ClipNest 图标">
                   <div class="about-brand-copy"><strong>ClipNest</strong><span>剪贴板与账号保险箱</span></div>
-                  <span class="version-pill" id="appVersion">v0.3.0</span>
+                  <span class="version-pill" id="appVersion">v0.4.0</span>
                 </div>
-                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.3.0 (prototype)</span></div>
+                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.4.0 (prototype)</span></div>
                 <div class="about-row"><span>更新状态</span><span id="updateStatus">尚未检查</span></div>
                 <div class="about-row"><span>数据位置</span><span>本机浏览器 localStorage</span></div>
                 <div class="about-row"><span>数据说明</span><span>测试数据 · 无需加密</span></div>
@@ -285,6 +286,7 @@
                   <a class="btn secondary small" id="downloadUpdateBtn" href="#" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-download"></use></svg>下载更新</a>
                 </div>
                 <div class="about-actions">
+                  <button class="btn ghost small donate-entry" type="button" id="donateBtn"><svg class="icon icon-14"><use href="#i-heart"></use></svg>打赏支持</button>
                   <a class="btn ghost small" href="home.html"><svg class="icon icon-14"><use href="#i-home"></use></svg>产品首页</a>
                   <a class="btn ghost small" href="home.html#deploy"><svg class="icon icon-14"><use href="#i-rocket"></use></svg>部署与发布</a>
                   <a class="btn ghost small" href="design-spec.html" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-external"></use></svg>设计规格</a>
@@ -478,6 +480,29 @@
           <button class="btn secondary small" type="button" id="confirmCancel">取消</button>
           <button class="btn danger small" type="button" id="confirmOk">确认</button>
         </div>
+      </div>
+    </div>
+
+    <!-- 打赏弹窗 -->
+    <div class="modal-layer hidden" id="donateModal" aria-hidden="true">
+      <div class="modal-backdrop" id="donateBackdrop"></div>
+      <div class="modal-card donate-card" role="dialog" aria-modal="true" aria-labelledby="donateTitle">
+        <div class="donate-head">
+          <span class="donate-badge"><svg class="icon icon-16"><use href="#i-heart"></use></svg></span>
+          <div class="donate-head-copy">
+            <h3 id="donateTitle">打赏支持 ClipNest</h3>
+            <p>如果它帮到了你，欢迎请作者喝杯咖啡</p>
+          </div>
+          <button class="donate-close" type="button" id="donateClose" aria-label="关闭打赏弹窗"><svg class="icon icon-14"><use href="#i-x"></use></svg></button>
+        </div>
+        <div class="donate-qr-wrap">
+          <img class="donate-qr" src="assets/donate-wechat.jpg" alt="微信收款二维码，扫码打赏 ClipNest 作者">
+        </div>
+        <div class="donate-meta">
+          <span class="donate-pay"><span class="donate-pay-dot"></span>微信扫码支付</span>
+          <span>金额随意 · 感谢支持</span>
+        </div>
+        <p class="donate-note">完全自愿，不影响任何功能：ClipNest 没有付费版，也没有广告，数据始终只保存在你的本机。</p>
       </div>
     </div>
 

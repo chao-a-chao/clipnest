@@ -163,7 +163,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.3.0';
+  const current = api ? api.currentVersion : '0.4.0';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
@@ -437,6 +437,23 @@ function closeConfirm() {
   $('#confirmModal').classList.add('hidden');
   $('#confirmModal').setAttribute('aria-hidden', 'true');
   state.confirmCallback = null;
+}
+
+function openDonate() {
+  const modal = $('#donateModal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  modal.setAttribute('aria-hidden', 'false');
+  setTimeout(() => $('#donateClose')?.focus(), 30);
+}
+
+function closeDonate() {
+  const modal = $('#donateModal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  modal.classList.add('hidden');
+  modal.setAttribute('aria-hidden', 'true');
+  const trigger = $('#donateBtn');
+  if (trigger) trigger.focus();
 }
 
 function clearUnpinned() {
@@ -1249,6 +1266,14 @@ function bindEvents() {
     if (callback) callback();
   });
 
+  // donate modal
+  const donateBtn = $('#donateBtn');
+  if (donateBtn) donateBtn.addEventListener('click', openDonate);
+  const donateClose = $('#donateClose');
+  if (donateClose) donateClose.addEventListener('click', closeDonate);
+  const donateBackdrop = $('#donateBackdrop');
+  if (donateBackdrop) donateBackdrop.addEventListener('click', closeDonate);
+
   // vault systems & tags
   $('#systemList').addEventListener('click', (event) => {
     const row = event.target.closest('.system-row');
@@ -1402,6 +1427,7 @@ function bindEvents() {
       return;
     }
     if (event.key === 'Escape') {
+      if (!$('#donateModal').classList.contains('hidden')) { closeDonate(); return; }
       if (!$('#confirmModal').classList.contains('hidden')) { closeConfirm(); return; }
       if (!$('#captchaOverlay').classList.contains('hidden')) { closeCaptchaOverlay(); return; }
       if (!$('#fillOverlay').classList.contains('hidden')) {

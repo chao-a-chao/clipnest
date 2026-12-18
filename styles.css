@@ -822,3 +822,26 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+/* ---------- 打赏支持 ---------- */
+.donate-entry { color: #d6336c; }
+.donate-entry:hover { background: rgba(214, 51, 108, 0.08); }
+[data-theme="dark"] .donate-entry { color: #ff8fb0; }
+[data-theme="dark"] .donate-entry:hover { background: rgba(255, 143, 176, 0.12); }
+
+.donate-card { width: 316px; padding: 17px 17px 15px; }
+.donate-head { display: flex; align-items: flex-start; gap: 10px; }
+.donate-badge { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; background: rgba(214, 51, 108, 0.11); color: #d6336c; }
+[data-theme="dark"] .donate-badge { background: rgba(255, 143, 176, 0.14); color: #ff8fb0; }
+.donate-head-copy { flex: 1; min-width: 0; }
+.donate-head-copy h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.donate-head-copy p { margin: 2px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--text-2); }
+.donate-close { flex: none; width: 26px; height: 26px; border-radius: 8px; border: 0; background: transparent; color: var(--text-3); display: grid; place-items: center; margin: -2px -4px 0 0; }
+.donate-close:hover { background: var(--surface-3); color: var(--text); }
+.donate-qr-wrap { margin: 13px 0 11px; padding: 8px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); display: grid; place-items: center; }
+.donate-qr { display: block; width: 208px; height: auto; border-radius: 10px; background: #ffffff; }
+.donate-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--text-2); }
+.donate-pay { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #12994a; }
+[data-theme="dark"] .donate-pay { color: #4cd27f; }
+.donate-pay-dot { width: 7px; height: 7px; border-radius: 50%; background: #1aad19; box-shadow: 0 0 0 3px rgba(26, 173, 25, 0.16); }
+.donate-note { margin: 10px 0 0 !important; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px !important; line-height: 1.55; color: var(--text-3) !important; }

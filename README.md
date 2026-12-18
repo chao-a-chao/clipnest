@@ -6,6 +6,7 @@
 - **应用原型** `index.html`：剪贴板历史、账号保险箱三栏、填充 HUD、验证码 HUD、设置
 - **设计规格** `design-spec.html`：四个页面线框图、本地存储结构、填充配方格式、交互约定
 - **macOS 应用** `macos/`：Swift + WKWebView 外壳，由流水线编译、临时签名并打包为 `.app` / `.dmg`
+- **打赏支持**：产品首页打赏区块与应用内打赏弹窗，展示微信收款码，金额随意、完全自愿
 
 ## 文件
 
@@ -22,7 +23,7 @@
 | `design-spec.html` | 设计规格：线框图、本地存储结构、填充配方格式、交互约定 |
 | `fill-recipe.schema.json` | 填充配方 JSON Schema（Draft 2020-12） |
 | `fill-recipes.example.json` | 企业微信、两步登录 OA 两份示例配方 |
-| `assets/` | 品牌图标：`icon.svg`、`icon-maskable.svg`、多尺寸 PNG（32–1024）、`apple-touch-icon.png`、`icon.icns` |
+| `assets/` | 品牌图标：`icon.svg`、`icon-maskable.svg`、多尺寸 PNG（32–1024）、`apple-touch-icon.png`、`icon.icns`；打赏收款码 `donate-wechat.jpg`（已裁剪到二维码白卡区域） |
 | `macos/Sources/main.swift` | macOS 外壳：NSWindow + WKWebView 加载内置网页；外链交默认浏览器；「检查更新」走原生 URLSession 通道 |
 | `macos/Info.plist` | 应用信息模板（`__VERSION__` / `__BUILD__` 由构建脚本替换） |
 | `macos/scripts/build-macos.sh` | 构建 `ClipNest.app`（arm64 + x86_64 通用二进制）、临时签名、打包 `.zip` 与 `.dmg` |
@@ -87,8 +88,8 @@
 3. 提交并打标签：
 
    ```bash
-   git commit -am "release: v0.4.0"
-   git tag v0.4.0
+   git commit -am "release: v0.5.0"
+   git tag v0.5.0
    git push origin main --tags
    ```
 
@@ -96,7 +97,7 @@
    - `web`（ubuntu）：校验标签与 `version.json` 一致 → 语法 / 自检 / 配方 Schema 校验 → 构建 `dist/` → 打包 `ClipNest-web-<版本>.zip`、`ClipNest-<版本>.icns`、`ClipNest-<版本>-icon.png`、`version.json`；
    - `macos`（macos-latest）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
    - `publish`（ubuntu）：合并两个任务的产物，生成 `SHA256SUMS.txt`，创建或更新 GitHub Release（含上述全部文件）。
-5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.3.0`）。
+5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.4.0`）。
 
 > `dist/`、`build/`、`release/` 已被 `.gitignore` 忽略，构建产物只存在于 CI 与本地构建，不进入版本库。
 
@@ -109,6 +110,12 @@
 - **填充失败场景**：Dock 的「填充失败」模拟无法自动填充的登录页——目标窗口与 HUD 显示“无法自动填充”，HUD 自动展开手动复制面板；此时在列表选账号只会打开复制面板，不会假装填入成功。
 - **验证码 HUD**：识别结果可先修改，再点「复制验证码」粘贴到登录页。
 - 每次复制都用 Toast 说明下一步（“已复制，去登录页按 ⌘V 粘贴”），密码复制提示 30 秒后自动清除剪贴板且不写入历史。
+
+## 打赏支持
+
+- **产品首页**：导航「打赏支持」与页脚链接跳到 `#donate` 区块——左侧说明（完全免费、无付费版、不收集信息），右侧微信收款码卡片（`assets/donate-wechat.jpg`），移动端自动改为单列。
+- **应用内**：设置页「关于与更新」卡片新增「打赏支持」按钮，点击打开打赏弹窗（二维码 + 微信扫码支付 + 自愿说明）；支持 Esc、点击遮罩、关闭按钮三种方式关闭，关闭后焦点回到按钮。
+- 收款码为静态图片，不发起任何网络请求、不接入支付 SDK；打赏完全自愿，不影响任何功能。
 
 ## 本地保存
 
@@ -131,6 +138,7 @@
 - 原型已用无头 Chrome 走通：剪贴板筛选 / 搜索 / 固定 / 删除 / 清空 → 保险箱免登录打开 → 管理员确认 → 填充 → 验证码识别 / 低置信度 → 填入，控制台无报错。
 - 手动复制回退已验证（41 项断言）：填充失败场景自动展开面板、账号 / 密码 / 动态码复制与提示、密码显示切换、文本可选中、复制面板与验证码复制、正常填充不受影响，控制台无报错。
 - 本地保存已验证（35 项断言）：修改后刷新页面，剪贴板、收藏、最近使用、开关与保留时长均恢复；恢复演示数据后回到初始状态。
+- 打赏功能已验证（22 项断言）：首页导航 / 页脚入口、打赏区块与二维码加载（835px）、移动端无横向溢出、应用内弹窗打开 / Esc / 遮罩 / 关闭按钮关闭与焦点回归，深浅色截图检查正常。
 - 发布与更新已验证（43 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新，控制台无报错。
 - `node scripts/check.mjs` 全部通过；`node scripts/build.mjs` 生成 `dist/`；三个 workflow 的 YAML 解析通过。
 - macOS 应用已在本机构建验证：通用二进制（arm64 + x86_64）、`codesign --verify --strict` 通过、实际启动后窗口正常加载 ClipNest 界面；`.dmg` 与 `.app.zip` 由 `release.yml` 的 macOS 任务在 GitHub 托管机上构建并校验。

@@ -70,7 +70,7 @@ async function main() {
   const required = [
     'assets/icon.svg', 'assets/icon.icns', 'assets/icon-1024.png', 'assets/icon-512.png',
     'assets/icon-256.png', 'assets/icon-192.png', 'assets/icon-maskable-512.png',
-    'assets/apple-touch-icon.png', 'assets/favicon-32.png',
+    'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'assets/donate-wechat.jpg',
     'config.js', 'release.js', 'version.json', 'manifest.webmanifest',
     'macos/Sources/main.swift', 'macos/Info.plist', 'macos/scripts/build-macos.sh',
     '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',

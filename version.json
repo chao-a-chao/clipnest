@@ -1,17 +1,17 @@
 {
   "name": "ClipNest",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "releasedAt": "2026-12-18",
   "notes": [
-    "新增 macOS 安装包：Swift + WKWebView 原生外壳，通用二进制（Apple 芯片与 Intel）",
-    "Release 流水线新增 macOS 任务：自动编译、临时签名、打包 .dmg 与 .app.zip 并上传",
-    "应用内「检查更新」在安装包中通过原生通道读取线上 version.json",
-    "网页离线包与 GitHub Pages 部署保持不变"
+    "新增「打赏支持」：产品首页打赏区块与应用内「关于与更新」打赏弹窗（微信扫码，金额随意）",
+    "首页导航与页脚新增「打赏支持」入口",
+    "打赏完全自愿，不影响任何功能；账号与剪贴板数据仍只保存在本机",
+    "macOS 安装包、离线网页包与 GitHub Pages 部署保持不变"
   ],
   "assets": {
-    "dmg": "ClipNest-0.3.0.dmg",
-    "macos": "ClipNest-0.3.0-macos.zip",
-    "web": "ClipNest-web-0.3.0.zip",
-    "icon": "ClipNest-0.3.0.icns"
+    "dmg": "ClipNest-0.4.0.dmg",
+    "macos": "ClipNest-0.4.0-macos.zip",
+    "web": "ClipNest-web-0.4.0.zip",
+    "icon": "ClipNest-0.4.0.icns"
   }
 }

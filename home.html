@@ -148,11 +148,26 @@ button { font: inherit; cursor: pointer; }
 .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); z-index: 60; max-width: min(92vw, 520px); padding: 10px 16px; border-radius: 12px; background: rgba(22, 28, 40, 0.92); color: #fff; font-size: 13px; font-weight: 500; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* donate */
+.donate-panel { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 30px; align-items: center; padding: 32px; border-radius: 24px; background: linear-gradient(135deg, rgba(40, 184, 76, 0.10), rgba(47, 124, 246, 0.08) 58%, rgba(90, 91, 230, 0.08)); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.donate-copy .kicker { margin-bottom: 8px; }
+.donate-copy h2 { margin: 0 0 10px; font-size: clamp(24px, 2.4vw, 30px); font-weight: 720; letter-spacing: -0.025em; line-height: 1.2; }
+.donate-copy > p { margin: 0 0 16px; font-size: 14px; line-height: 1.75; color: var(--ink-2); max-width: 46ch; }
+.donate-points { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+.donate-points li { display: flex; gap: 9px; font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+.donate-points li::before { content: ""; flex-shrink: 0; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%; background: var(--green-soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2328b84c' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center / 11px no-repeat; }
+.donate-card { margin: 0; justify-self: center; width: min(100%, 268px); padding: 12px 12px 14px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); text-align: center; }
+.donate-card img { display: block; width: 100%; height: auto; border-radius: 14px; background: #fff; }
+.donate-card figcaption { display: flex; flex-direction: column; gap: 2px; padding-top: 11px; }
+.donate-card figcaption strong { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: #12994a; }
+.donate-card figcaption span { font-size: 11.5px; color: var(--ink-3); }
+
 @media (max-width: 960px) {
   .hero-grid { grid-template-columns: 1fr; gap: 28px; }
   .hero-art { min-height: 280px; }
   .feature-grid, .deploy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav-links { display: none; }
+  .donate-panel { grid-template-columns: 1fr; gap: 22px; padding: 26px 22px; }
 }
 @media (max-width: 640px) {
   .wrap { width: calc(100% - 28px); }
@@ -166,6 +181,8 @@ button { font: inherit; cursor: pointer; }
   .changelog { grid-template-columns: 1fr; gap: 12px; }
   .section { padding: 44px 0; }
   .footer nav { margin-left: 0; flex-wrap: wrap; }
+  .donate-panel { padding: 22px 18px; border-radius: 20px; }
+  .donate-card { width: min(100%, 240px); }
 }
 </style>
 </head>
@@ -177,6 +194,7 @@ button { font: inherit; cursor: pointer; }
     <div class="nav-links">
       <a href="#features">功能特性</a>
       <a href="#deploy">下载与部署</a>
+      <a href="#donate">打赏支持</a>
       <a href="#changelog">更新日志</a>
       <a href="design-spec.html" target="_blank" rel="noopener">设计规格</a>
     </div>
@@ -188,7 +206,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.3.0</span> · <span data-released>2026-12-18</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.4.0</span> · <span data-released>2026-12-18</span> 发布</span>
       <h1>剪贴板历史、账号保险箱，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充与验证码助手收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -198,7 +216,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.3.0</span></span>
+        <span>当前版本 <span data-version>v0.4.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -266,10 +284,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.3.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.4.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.3.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.4.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -315,6 +333,30 @@ button { font: inherit; cursor: pointer; }
   </div>
 </section>
 
+<section class="section" id="donate">
+  <div class="wrap">
+    <div class="donate-panel">
+      <div class="donate-copy">
+        <div class="kicker">Support</div>
+        <h2>如果 ClipNest 帮到了你</h2>
+        <p>ClipNest 完全免费，没有付费版，也没有广告。如果它替你省下了几次翻找和输入，欢迎扫码打赏，金额随意，全凭自愿。</p>
+        <ul class="donate-points">
+          <li>打赏不影响任何功能，所有功能对所有人开放</li>
+          <li>不收集任何信息，账号与剪贴板数据始终只保存在你的本机</li>
+          <li>你的支持会用于后续版本：系统级剪贴板监听、更多填充配方与验证码优化</li>
+        </ul>
+      </div>
+      <figure class="donate-card">
+        <img src="assets/donate-wechat.jpg" alt="微信收款二维码，扫码打赏 ClipNest 作者" loading="lazy" width="835" height="895">
+        <figcaption>
+          <strong>微信扫码打赏</strong>
+          <span>金额随意 · 感谢支持</span>
+        </figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
 <section class="section" id="changelog">
   <div class="wrap">
     <div class="section-head">
@@ -324,14 +366,14 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.3.0</strong>
+        <strong data-version>v0.4.0</strong>
         <span data-released>2026-12-18</span>
       </div>
       <ul>
-        <li>新增 macOS 安装包：Swift + WKWebView 原生外壳，通用二进制（Apple 芯片与 Intel）。</li>
-        <li>Release 流水线新增 macOS 任务：自动编译、临时签名、打包 <code>.dmg</code> 与 <code>.app.zip</code> 并上传。</li>
-        <li>应用内「检查更新」在安装包中通过原生通道读取线上 <code>version.json</code>。</li>
-        <li>网页离线包与 GitHub Pages 部署保持不变；全部发布由 GitHub Actions 自动完成。</li>
+        <li>新增「打赏支持」：产品首页打赏区块与应用内「关于与更新」打赏弹窗（微信扫码，金额随意）。</li>
+        <li>首页导航与页脚新增「打赏支持」入口。</li>
+        <li>打赏完全自愿，不影响任何功能；账号与剪贴板数据仍只保存在本机。</li>
+        <li>macOS 安装包、离线网页包与 GitHub Pages 部署保持不变。</li>
       </ul>
     </div>
   </div>
@@ -343,6 +385,7 @@ button { font: inherit; cursor: pointer; }
     <span>本地静态站点 · 数据只保存在本机 · 测试数据无需加密</span>
     <nav>
       <a href="index.html">在线使用</a>
+      <a href="#donate">打赏支持</a>
       <a href="design-spec.html" target="_blank" rel="noopener">设计规格</a>
       <a href="#" data-link="releases">GitHub Releases</a>
       <a href="README.md" target="_blank" rel="noopener">发布说明</a>
