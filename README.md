@@ -62,7 +62,7 @@
 
 ### 首次上线（三步）
 
-1. 在 `config.js` 填入仓库：`repo: '你的账号/clipnest'`（`pagesUrl` 可留空，默认 `https://<owner>.github.io/<repo>/`）。
+1. 在 `config.js` 填入仓库：`repo: 'chao2949717794-arch/clipnest'`（当前已填好；`pagesUrl` 留空，默认 `https://chao2949717794-arch.github.io/clipnest/`）。
 2. 推送代码到 GitHub 的 `main` 分支。
 3. 仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**。
 
