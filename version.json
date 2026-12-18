@@ -1,8 +1,9 @@
 {
   "name": "ClipNest",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "releasedAt": "2026-12-18",
   "notes": [
+    "修复：安装包内底部演示场景条未隐藏的问题（原生注入增加 DOMContentLoaded 兜底，并同步在 release.js 标记 native-app）",
     "去掉「原型」字样：应用内版本号与运行方式如实显示（网页版 / macOS 安装包）",
     "新增「常用工具」：解压常见压缩包（ZIP、RAR、7Z、TAR、GZ、BZ2、XZ 等），可预览条目并选择解压目录",
     "新增「压缩为 ZIP」「文件哈希校验（MD5 / SHA-1 / SHA-256 / SHA-512）」",
@@ -10,9 +11,9 @@
     "文件类工具在本机处理，不联网上传；网页版仅开放文本工具并提示安装 macOS 安装包"
   ],
   "assets": {
-    "dmg": "ClipNest-0.5.0.dmg",
-    "macos": "ClipNest-0.5.0-macos.zip",
-    "web": "ClipNest-web-0.5.0.zip",
-    "icon": "ClipNest-0.5.0.icns"
+    "dmg": "ClipNest-0.5.1.dmg",
+    "macos": "ClipNest-0.5.1-macos.zip",
+    "web": "ClipNest-web-0.5.1.zip",
+    "icon": "ClipNest-0.5.1.icns"
   }
 }

@@ -2,7 +2,7 @@
  * 在 macOS 安装包（WKWebView）中通过原生通道读取线上 version.json，避免 file:// 下 fetch 受限。 */
 (function () {
   var cfg = window.CLIPNEST_CONFIG || {};
-  var CURRENT_VERSION = String(cfg.version || '0.5.0').replace(/^v/i, '');
+  var CURRENT_VERSION = String(cfg.version || '0.5.1').replace(/^v/i, '');
 
   function resolveRepo() {
     var repo = String(cfg.repo || '').trim()
@@ -67,6 +67,17 @@
   function hasNativeBridge() {
     return !!(window.__CLIPNEST_NATIVE__ && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.clipnest);
   }
+
+  /* 安装包内隐藏底部演示场景条（原生注入失败时的兜底） */
+  function markNativeClass() {
+    if (!hasNativeBridge()) return;
+    var mark = function () {
+      if (document.documentElement) document.documentElement.classList.add('native-app');
+    };
+    if (document.documentElement) mark();
+    else document.addEventListener('DOMContentLoaded', mark);
+  }
+  markNativeClass();
 
   function fetchVersionViaNative(url) {
     return new Promise(function (resolve, reject) {

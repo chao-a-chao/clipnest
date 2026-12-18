@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let controller = WKUserContentController()
         controller.add(self, name: "clipnest")
         controller.addUserScript(WKUserScript(
-            source: "window.__CLIPNEST_NATIVE__ = { platform: 'macos', version: '\(version)' }; document.documentElement.classList.add('native-app');",
+            source: "window.__CLIPNEST_NATIVE__ = { platform: 'macos', version: '\(version)' }; (function () { function mark() { if (document.documentElement) document.documentElement.classList.add('native-app'); } if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark); })();",
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))

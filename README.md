@@ -94,8 +94,8 @@
 3. 提交并打标签：
 
    ```bash
-   git commit -am "release: v0.5.0"
-   git tag v0.5.0
+   git commit -am "release: v0.5.1"
+   git tag v0.5.1
    git push origin main --tags
    ```
 
@@ -103,7 +103,7 @@
    - `web`（ubuntu）：校验标签与 `version.json` 一致 → 语法 / 自检 / 配方 Schema 校验 → 构建 `dist/` → 打包 `ClipNest-web-<版本>.zip`、`ClipNest-<版本>.icns`、`ClipNest-<版本>-icon.png`、`version.json`；
    - `macos`（macos-latest）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
    - `publish`（ubuntu）：合并两个任务的产物，生成 `SHA256SUMS.txt`，创建或更新 GitHub Release（含上述全部文件）。
-5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.5.0`）。
+5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.5.1`）。
 
 > `dist/`、`build/`、`release/` 已被 `.gitignore` 忽略，构建产物只存在于 CI 与本地构建，不进入版本库。
 
@@ -158,8 +158,8 @@
 - 手动复制回退已验证（41 项断言）：填充失败场景自动展开面板、账号 / 密码 / 动态码复制与提示、密码显示切换、文本可选中、复制面板与验证码复制、正常填充不受影响，控制台无报错。
 - 本地保存已验证（35 项断言）：修改后刷新页面，剪贴板、收藏、最近使用、开关与保留时长均恢复；恢复演示数据后回到初始状态。
 - 打赏功能已验证（22 项断言）：首页导航 / 页脚入口、打赏区块与二维码加载（835px）、移动端无横向溢出、应用内弹窗打开 / Esc / 遮罩 / 关闭按钮关闭与焦点回归，深浅色截图检查正常。
-- 常用工具已验证：网页版文本工具（Base64 中文往返、JSON 格式化 / 压缩 / 错误提示、时间戳双向转换、随机密码长度与字符类别）、网页版文件工具提示与按钮禁用、原生通道桩测试压缩包列表 / 解压 / 哈希 / ZIP 压缩与错误提示；`ArchiveTools.swift` 冒烟测试（7z / rar4 / rar5 列出与解压、默认目录、哈希长度、ZIP 压缩可再次列出、非法格式与目录报错）全部通过。
-- 发布与更新已验证（43 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新，控制台无报错。
+- 常用工具已验证（69 项断言）：网页版文本工具（Base64 中文往返、JSON 格式化 / 压缩 / 错误提示、时间戳双向转换、随机密码长度与字符类别）、网页版文件工具提示与按钮禁用、原生通道桩测试压缩包列表 / 解压 / 哈希 / ZIP 压缩与错误提示；`ArchiveTools.swift` 冒烟测试（7z / rar4 / rar5 列出与解压、默认目录、哈希长度、ZIP 压缩可再次列出、非法格式与目录报错）全部通过。
+- 发布与更新已验证（47 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新、原生环境自动加 `native-app` 类隐藏演示条，控制台无报错。
 - `node scripts/check.mjs` 全部通过；`node scripts/build.mjs` 生成 `dist/`；三个 workflow 的 YAML 解析通过。
 - macOS 应用已在本机构建验证：通用二进制（arm64 + x86_64）、`codesign --verify --strict` 通过、实际启动后窗口正常加载 ClipNest 界面；`.dmg` 与 `.app.zip` 由 `release.yml` 的 macOS 任务在 GitHub 托管机上构建并校验。
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClipNest · 设计规格 v0.5</title>
+<title>ClipNest · 设计规格 v0.5.1</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <style>
   :root {
@@ -314,7 +314,7 @@
 
 <header class="spec-top">
   <div class="spec-top-inner">
-    <a class="spec-brand" href="home.html"><img class="spec-logo" src="assets/icon.svg" alt="ClipNest 图标">ClipNest <span class="slash">/</span> 设计规格 <span class="spec-version">v0.5</span></a>
+    <a class="spec-brand" href="home.html"><img class="spec-logo" src="assets/icon.svg" alt="ClipNest 图标">ClipNest <span class="slash">/</span> 设计规格 <span class="spec-version">v0.5.1</span></a>
     <div class="spec-top-actions">
       <a class="btn" href="fill-recipes.example.json" target="_blank" rel="noopener">示例配方</a>
       <a class="btn primary" href="index.html">打开高保真原型 →</a>
@@ -323,7 +323,7 @@
 </header>
 
 <section class="hero">
-  <div class="eyebrow">Product design specification · v0.5</div>
+  <div class="eyebrow">Product design specification · v0.5.1</div>
   <h1>剪贴板、账号保险箱与自动回填</h1>
   <p class="lede">四个核心界面、一份保存在本机的 JSON 数据，以及一份“配方不含密码”的声明式填充协议。目标是把 ClipNest 从剪贴板历史工具扩展为打开即用的账号工作台：不设登录，不依赖数据库与后端，同时保持 macOS 原生体验。</p>
   <div class="meta-row">
@@ -969,7 +969,7 @@
         <div class="rule"><h4><span class="dot green"></span>版本与运行方式</h4><p>应用内不再出现“原型”字样：标题栏与“关于与更新”显示真实版本号，运行方式按环境显示为“macOS 安装包 · 本机工具可用”或“网页版 · 文件工具需安装包”；安装包通过 <code>document.documentElement.classList.add('native-app')</code> 隐藏底部演示场景条。</p></div>
         <div class="rule"><h4><span class="dot"></span>构建流水线</h4><p><code>.github/workflows/</code> 含三条流水线：<code>ci.yml</code> 在推送与 PR 时校验网页，并在 <code>macos-latest</code> 上构建与验证 <code>ClipNest.app</code> / <code>.dmg</code>；<code>pages.yml</code> 在 <code>main</code> 更新时部署 GitHub Pages；<code>release.yml</code> 在推送 <code>v*</code> 标签时由 <code>web</code> 与 <code>macos</code> 两个任务分别产出网页包与安装包，再由 <code>publish</code> 汇总校验和并创建 GitHub Release。本地可用 <code>node scripts/check.mjs</code>、<code>node scripts/build.mjs</code> 与 <code>bash macos/scripts/build-macos.sh</code> 复现。</p></div>
       </div>
-      <div class="footer-note"><span>ClipNest 设计规格 v0.5 · 2026-12-18 · 界面与文档均为本地静态文件</span><span><a href="home.html">产品首页</a> · <a href="index.html">打开应用</a> · <a href="fill-recipe.schema.json">配方 Schema</a> · <a href="fill-recipes.example.json">示例配方</a></span></div>
+      <div class="footer-note"><span>ClipNest 设计规格 v0.5.1 · 2026-12-18 · 界面与文档均为本地静态文件</span><span><a href="home.html">产品首页</a> · <a href="index.html">打开应用</a> · <a href="fill-recipe.schema.json">配方 Schema</a> · <a href="fill-recipes.example.json">示例配方</a></span></div>
     </section>
 
   </main>
