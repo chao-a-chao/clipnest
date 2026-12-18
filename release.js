@@ -2,7 +2,7 @@
  * 在 macOS 安装包（WKWebView）中通过原生通道读取线上 version.json，避免 file:// 下 fetch 受限。 */
 (function () {
   var cfg = window.CLIPNEST_CONFIG || {};
-  var CURRENT_VERSION = String(cfg.version || '0.5.1').replace(/^v/i, '');
+  var CURRENT_VERSION = String(cfg.version || '0.6.0').replace(/^v/i, '');
 
   function resolveRepo() {
     var repo = String(cfg.repo || '').trim()

@@ -950,3 +950,5 @@ kbd {
   .tools-grid { grid-template-columns: 1fr; }
   .text-tool-grid { grid-template-columns: 1fr; }
 }
+
+.switch:disabled { opacity: 0.45; cursor: not-allowed; }

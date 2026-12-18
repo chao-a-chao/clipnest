@@ -66,7 +66,7 @@ sed -e "s/__VERSION__/$VERSION/g" -e "s/__BUILD__/$BUILD/g" "$ROOT/macos/Info.pl
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
 # 3. 编译通用二进制（arm64 + x86_64）
-SWIFT_FLAGS=(-O -swift-version 5 -framework Cocoa -framework WebKit)
+SWIFT_FLAGS=(-O -swift-version 5 -framework Cocoa -framework WebKit -framework ServiceManagement)
 for arch in arm64 x86_64; do
   echo "==> swiftc ($arch)"
   swiftc "${SWIFT_FLAGS[@]}" -target "${arch}-apple-macos${MIN_MACOS}" "$ROOT/macos/Sources/ArchiveTools.swift" "$ROOT/macos/Sources/main.swift" -o "$BUILD_DIR/ClipNest-$arch"

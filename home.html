@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.5.1</span> · <span data-released>2026-12-18</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.6.0</span> · <span data-released>2026-12-18</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.5.1</span></span>
+        <span>当前版本 <span data-version>v0.6.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -290,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.5.1</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.6.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.5.1</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.6.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -372,10 +372,13 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.5.1</strong>
+        <strong data-version>v0.6.0</strong>
         <span data-released>2026-12-18</span>
       </div>
       <ul>
+        <li>改为菜单栏应用：不在程序坞（Dock）显示图标，只在屏幕顶部菜单栏右侧显示小图标；仍可在启动台、「应用程序」与访达中找到。</li>
+        <li>点击菜单栏图标，或从启动台 / 应用程序 / 访达再次打开，即展开控制面板；关闭面板只隐藏，应用继续在菜单栏待命；右键菜单可打开面板、切换登录时自动启动与退出。</li>
+        <li>新增「登录时自动启动」：设置页「启动与后台」或菜单栏右键切换；随 macOS 登录拉起时只在后台待命，不弹出面板。</li>
         <li>修复：安装包内底部演示场景条未隐藏的问题（原生注入增加兜底，安装包内彻底隐藏演示条）。</li>
         <li>去掉「原型」字样：应用内版本号与运行方式如实显示，安装包内隐藏演示场景 Dock。</li>
         <li>新增「常用工具」：解压常见压缩包（ZIP、RAR、7Z、TAR、GZ、BZ2、XZ 等），可预览条目并选择解压目录。</li>

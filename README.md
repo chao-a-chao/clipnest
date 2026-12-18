@@ -6,7 +6,7 @@
 - **应用界面** `index.html`：剪贴板历史、账号保险箱三栏、填充 HUD、验证码 HUD、常用工具、设置
 - **设计规格** `design-spec.html`：四个页面线框图、本地存储结构、填充配方格式、交互约定
 - **常用工具**：解压常见压缩包（ZIP / RAR / 7Z / TAR / GZ / BZ2 / XZ 等）、压缩为 ZIP、文件哈希校验、Base64 / JSON / 时间戳 / 随机密码
-- **macOS 应用** `macos/`：Swift + WKWebView 外壳（含本机文件工具），由流水线编译、临时签名并打包为 `.app` / `.dmg`
+- **macOS 应用** `macos/`：Swift + WKWebView 菜单栏应用（不在程序坞显示图标，含本机文件工具与登录时自动启动），由流水线编译、临时签名并打包为 `.app` / `.dmg`
 - **打赏支持**：产品首页打赏区块与应用内打赏弹窗，展示微信收款码，金额随意、完全自愿
 
 ## 文件
@@ -26,9 +26,9 @@
 | `fill-recipe.schema.json` | 填充配方 JSON Schema（Draft 2020-12） |
 | `fill-recipes.example.json` | 企业微信、两步登录 OA 两份示例配方 |
 | `assets/` | 品牌图标：`icon.svg`、`icon-maskable.svg`、多尺寸 PNG（32–1024）、`apple-touch-icon.png`、`icon.icns`；打赏收款码 `donate-wechat.jpg`（已裁剪到二维码白卡区域） |
-| `macos/Sources/main.swift` | macOS 外壳：NSWindow + WKWebView 加载内置网页；外链交默认浏览器；原生通道处理「检查更新」、文件选择、压缩包工具、哈希、ZIP 压缩与访达定位 |
+| `macos/Sources/main.swift` | macOS 外壳：菜单栏图标（NSStatusItem）+ 控制面板窗口（WKWebView）；点击图标 / 再次打开应用展开面板，关闭只隐藏；右键菜单与「登录时自动启动」（SMAppService）；外链交默认浏览器；原生通道处理「检查更新」、文件选择、压缩包工具、哈希、ZIP 压缩、访达定位与登录项 |
 | `macos/Sources/ArchiveTools.swift` | 本机文件工具实现：调用系统 `tar`（libarchive）列出 / 解压压缩包、`ditto` 压缩目录为 ZIP、CryptoKit 分块计算 MD5 / SHA-1 / SHA-256 / SHA-512 |
-| `macos/Info.plist` | 应用信息模板（`__VERSION__` / `__BUILD__` 由构建脚本替换） |
+| `macos/Info.plist` | 应用信息模板（`LSUIElement` 隐藏程序坞图标；`__VERSION__` / `__BUILD__` 由构建脚本替换） |
 | `macos/scripts/build-macos.sh` | 构建 `ClipNest.app`（arm64 + x86_64 通用二进制）、临时签名、打包 `.zip` 与 `.dmg` |
 | `scripts/check.mjs` | 项目自检：JSON 可解析、版本与产物名一致、页面引用与关键资源存在 |
 | `scripts/build.mjs` | 生成 `dist/` 静态站点并写入构建信息（commit / ref / runId / builtAt） |
@@ -59,6 +59,10 @@
 - 安装包为**临时签名（ad-hoc）**、未做 Apple 开发者签名与公证，首次打开请右键 → 打开；或执行 `xattr -dr com.apple.quarantine /Applications/ClipNest.app`。
 - 应用窗口 1280×860，最小 980×660；菜单含「编辑（剪切 / 拷贝 / 粘贴 / 全选）」「显示（回到主界面 / 重新载入）」「窗口」。
 - 安装包内注入 `window.__CLIPNEST_NATIVE__` 并给 `<html>` 加 `native-app` 类：隐藏底部演示场景条，标题栏与「关于与更新」显示真实版本号与「macOS 安装包 · 本机工具可用」。
+- **菜单栏应用**：`Info.plist` 设 `LSUIElement`，不在程序坞（Dock）显示图标，只在屏幕顶部菜单栏右侧显示小图标（SF Symbol `clipboard` 模板图标）；仍会出现在启动台、「应用程序」与访达中。
+- **控制面板**：点击菜单栏图标展开 / 收起（面板可见且应用在前台时收起）；从启动台 / 应用程序 / 访达打开，或应用已在运行时再点一次（`applicationShouldHandleReopen`），都会自动展开面板；点窗口关闭按钮只隐藏面板（`windowShouldClose` 返回 `false`），应用继续在菜单栏待命。
+- **菜单栏右键菜单**：打开 / 隐藏控制面板、登录时自动启动（勾选态）、退出 ClipNest。
+- **登录时自动启动**：设置页「启动与后台」开关或右键菜单切换，底层为 `SMAppService.mainApp`（macOS 13+）；通过登录项拉起时（`keyAELaunchedAsLogInItem` 事件或 `--autostart` 参数）只在后台待命、不弹出面板。若应用不在「应用程序」文件夹，注册会失败并给出中文提示。
 - 应用内的网页资源打包在 `ClipNest.app/Contents/Resources/web/`；站内 `file://` 链接留在窗口内，`http(s)` 链接（Releases、在线地址等）交给默认浏览器打开。
 - 应用内「检查更新」通过原生通道读取 `https://<owner>.github.io/<repo>/version.json`，不受 `file://` 下 `fetch` 限制；离线直接双击 `index.html` 时仍显示「离线或本地预览」。
 - 文件类工具通过同一原生通道（`window.webkit.messageHandlers.clipnest`）调用本机能力，文件不上传、不联网。
@@ -94,8 +98,8 @@
 3. 提交并打标签：
 
    ```bash
-   git commit -am "release: v0.5.1"
-   git tag v0.5.1
+   git commit -am "release: v0.6.0"
+   git tag v0.6.0
    git push origin main --tags
    ```
 
@@ -103,7 +107,7 @@
    - `web`（ubuntu）：校验标签与 `version.json` 一致 → 语法 / 自检 / 配方 Schema 校验 → 构建 `dist/` → 打包 `ClipNest-web-<版本>.zip`、`ClipNest-<版本>.icns`、`ClipNest-<版本>-icon.png`、`version.json`；
    - `macos`（macos-latest）：构建 `dist/` → `macos/scripts/build-macos.sh` 编译通用二进制、临时签名、打包 `ClipNest-<版本>.dmg` 与 `ClipNest-<版本>-macos.zip` → 解压 zip 校验签名 / 架构 / 版本号、`hdiutil verify` 校验 dmg；
    - `publish`（ubuntu）：合并两个任务的产物，生成 `SHA256SUMS.txt`，创建或更新 GitHub Release（含上述全部文件）。
-5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.5.1`）。
+5. 需要重发某个已存在标签时，在 Actions 里手动运行 **Release** 并填写 `tag`（如 `v0.6.0`）。
 
 > `dist/`、`build/`、`release/` 已被 `.gitignore` 忽略，构建产物只存在于 CI 与本地构建，不进入版本库。
 
@@ -156,10 +160,10 @@
 
 - 应用已用无头 Chrome 走通：剪贴板筛选 / 搜索 / 固定 / 删除 / 清空 → 保险箱免登录打开 → 管理员确认 → 填充 → 验证码识别 / 低置信度 → 填入，控制台无报错。
 - 手动复制回退已验证（41 项断言）：填充失败场景自动展开面板、账号 / 密码 / 动态码复制与提示、密码显示切换、文本可选中、复制面板与验证码复制、正常填充不受影响，控制台无报错。
-- 本地保存已验证（35 项断言）：修改后刷新页面，剪贴板、收藏、最近使用、开关与保留时长均恢复；恢复演示数据后回到初始状态。
+- 本地保存已验证（36 项断言）：修改后刷新页面，剪贴板、收藏、最近使用、开关与保留时长均恢复；恢复演示数据后回到初始状态。
 - 打赏功能已验证（22 项断言）：首页导航 / 页脚入口、打赏区块与二维码加载（835px）、移动端无横向溢出、应用内弹窗打开 / Esc / 遮罩 / 关闭按钮关闭与焦点回归，深浅色截图检查正常。
-- 常用工具已验证（69 项断言）：网页版文本工具（Base64 中文往返、JSON 格式化 / 压缩 / 错误提示、时间戳双向转换、随机密码长度与字符类别）、网页版文件工具提示与按钮禁用、原生通道桩测试压缩包列表 / 解压 / 哈希 / ZIP 压缩与错误提示；`ArchiveTools.swift` 冒烟测试（7z / rar4 / rar5 列出与解压、默认目录、哈希长度、ZIP 压缩可再次列出、非法格式与目录报错）全部通过。
-- 发布与更新已验证（47 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新、原生环境自动加 `native-app` 类隐藏演示条，控制台无报错。
+- 常用工具已验证（79 项断言，含设置页登录项开关）：网页版文本工具（Base64 中文往返、JSON 格式化 / 压缩 / 错误提示、时间戳双向转换、随机密码长度与字符类别）、网页版文件工具提示与按钮禁用、原生通道桩测试压缩包列表 / 解压 / 哈希 / ZIP 压缩与错误提示；`ArchiveTools.swift` 冒烟测试（7z / rar4 / rar5 列出与解压、默认目录、哈希长度、ZIP 压缩可再次列出、非法格式与目录报错）全部通过。
+- 发布与更新已验证（49 项断言）：`.dmg` / 离线网页包直链、未配置仓库提示、发现新版本 / 已是最新 / 离线三种状态、发现新版本后下载按钮切换到 `releases/latest`、安装包内原生通道（`window.webkit.messageHandlers.clipnest`）检查更新、原生环境自动加 `native-app` 类隐藏演示条，控制台无报错。
 - `node scripts/check.mjs` 全部通过；`node scripts/build.mjs` 生成 `dist/`；三个 workflow 的 YAML 解析通过。
 - macOS 应用已在本机构建验证：通用二进制（arm64 + x86_64）、`codesign --verify --strict` 通过、实际启动后窗口正常加载 ClipNest 界面；`.dmg` 与 `.app.zip` 由 `release.yml` 的 macOS 任务在 GitHub 托管机上构建并校验。
 

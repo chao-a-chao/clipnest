@@ -83,7 +83,7 @@ function loadLocalData() {
 }
 
 function collectSwitchStates() {
-  return $$('.switch').map((toggle) => toggle.getAttribute('aria-checked') === 'true');
+  return $$('.switch').filter((toggle) => toggle.id !== 'loginItemToggle').map((toggle) => toggle.getAttribute('aria-checked') === 'true');
 }
 
 function localDataPayload() {
@@ -125,7 +125,7 @@ function saveLocalData() {
 function applySavedSettings() {
   const retentionSelect = $('#retentionSelect');
   if (retentionSelect) retentionSelect.value = String(state.retentionDays || 30);
-  $$('.switch').forEach((toggle, index) => {
+  $$('.switch').filter((toggle) => toggle.id !== 'loginItemToggle').forEach((toggle, index) => {
     if (typeof SAVED_SWITCHES[index] === 'boolean' && toggle.getAttribute('aria-disabled') !== 'true') {
       toggle.setAttribute('aria-checked', String(SAVED_SWITCHES[index]));
       toggle.classList.toggle('on', SAVED_SWITCHES[index]);
@@ -163,7 +163,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.5.1';
+  const current = api ? api.currentVersion : '0.6.0';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
@@ -1311,7 +1311,7 @@ function bindEvents() {
   $('#addAccountBtn').addEventListener('click', () => showToast('新建账号：当前版本已省略表单，数据结构见设计规格'));
 
   // settings
-  $$('.switch').forEach((toggle) => toggle.addEventListener('click', () => {
+  $$('.switch').filter((toggle) => toggle.id !== 'loginItemToggle').forEach((toggle) => toggle.addEventListener('click', () => {
     if (toggle.getAttribute('aria-disabled') === 'true') {
       showToast('v1 固定关闭：最终提交始终由用户完成');
       return;
@@ -1455,6 +1455,42 @@ function bindEvents() {
   });
 }
 
+function initLoginItemUI() {
+  const toggle = $('#loginItemToggle');
+  if (!toggle) return;
+  const statusEl = $('#loginItemStatus');
+  const api = releaseApi();
+  const nativeApi = window.ClipNestNative || null;
+  const defaultText = statusEl ? statusEl.textContent : '';
+  if (!api || !api.native || !nativeApi) {
+    toggle.disabled = true;
+    toggle.setAttribute('aria-disabled', 'true');
+    if (statusEl) statusEl.textContent = '仅 macOS 安装包可用：开启后随登录在菜单栏后台待命，不弹出面板';
+    return;
+  }
+  const apply = (payload) => {
+    const enabled = !!(payload && payload.enabled);
+    toggle.setAttribute('aria-checked', String(enabled));
+    toggle.classList.toggle('on', enabled);
+    if (!statusEl) return;
+    if (enabled) statusEl.textContent = '已开启 · 登录后在菜单栏后台待命，不弹出面板';
+    else if (payload && payload.status === 'requiresApproval') statusEl.textContent = '等待允许：请在 系统设置 → 通用 → 登录项 中打开 ClipNest';
+    else statusEl.textContent = defaultText;
+  };
+  nativeApi.call('getLoginItem').then(apply).catch(() => {});
+  toggle.addEventListener('click', () => {
+    if (toggle.disabled || toggle.getAttribute('aria-disabled') === 'true') return;
+    const want = toggle.getAttribute('aria-checked') !== 'true';
+    toggle.disabled = true;
+    nativeApi.call('setLoginItem', { enabled: want }).then((payload) => {
+      apply(payload);
+      showToast(payload && payload.enabled ? '已开启登录时自动启动：登录后只在菜单栏待命' : '已关闭登录时自动启动');
+    }).catch((error) => {
+      showToast(error && error.message ? error.message : '设置失败，请稍后重试');
+    }).then(() => { toggle.disabled = false; });
+  });
+}
+
 function init() {
   try {
     const savedTheme = localStorage.getItem('clipnest-theme');
@@ -1464,6 +1500,7 @@ function init() {
   applySavedSettings();
   updateStorageStatus();
   initReleaseUI();
+  initLoginItemUI();
   bindEvents();
   updateSidebarStatus();
   renderClipboard();

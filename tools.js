@@ -533,6 +533,8 @@
     generatePassword();
   }
 
+  window.ClipNestNative = { isNative: isNative, call: nativeCall };
+
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTools);
   else initTools();
 })();

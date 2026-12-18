@@ -72,7 +72,7 @@
       <div class="titlebar-title">ClipNest</div>
       <div class="titlebar-right">
         <span class="titlebar-chip"><svg class="icon icon-12"><use href="#i-check-circle"></use></svg>本地保存</span>
-        <span class="titlebar-version">v0.5.1</span>
+        <span class="titlebar-version">v0.6.0</span>
       </div>
     </header>
 
@@ -134,7 +134,7 @@
           <svg class="icon"><use href="#i-settings"></use></svg>
           <span class="nav-text">设置</span>
         </button>
-        <div class="sidebar-foot">ClipNest 0.5.1 · 仅本机存储</div>
+        <div class="sidebar-foot">ClipNest 0.6.0 · 仅本机存储</div>
       </aside>
 
       <main class="main" id="main">
@@ -463,14 +463,20 @@
                 <div class="setting-row"><div><div class="setting-title">恢复演示数据</div><div class="setting-desc">清除本机保存的内容并还原初始示例</div></div><button class="btn secondary small danger-text" type="button" id="resetLocalBtn">恢复默认</button></div>
               </div>
 
+              <div class="settings-card" id="startupCard">
+                <div class="settings-card-head"><span class="settings-icon teal"><svg class="icon"><use href="#i-toolbox"></use></svg></span><div><h3>启动与后台</h3><p>菜单栏常驻与登录时自动启动</p></div></div>
+                <div class="setting-row"><div><div class="setting-title">登录时自动启动</div><div class="setting-desc" id="loginItemStatus">开启后随 macOS 登录在菜单栏后台待命，不弹出面板</div></div><button class="switch" type="button" role="switch" aria-checked="false" id="loginItemToggle" aria-label="登录时自动启动"><span></span></button></div>
+                <div class="setting-row"><div><div class="setting-title">关闭面板后仍在菜单栏待命</div><div class="setting-desc">点窗口关闭按钮只隐藏面板；点击菜单栏图标或从启动台、应用程序、访达再次打开即展开控制面板</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>安装包</span></div>
+              </div>
+
               <div class="settings-card">
-                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.5.1</p></div></div>
+                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.6.0</p></div></div>
                 <div class="about-brand">
                   <img src="assets/icon.svg" alt="ClipNest 图标">
-                  <div class="about-brand-copy"><strong>ClipNest</strong><span>剪贴板与账号保险箱</span></div>
-                  <span class="version-pill" id="appVersion">v0.5.1</span>
+                  <div class="about-brand-copy"><strong>ClipNest</strong><span>剪贴板 · 保险箱 · 常用工具</span></div>
+                  <span class="version-pill" id="appVersion">v0.6.0</span>
                 </div>
-                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.5.1</span></div>
+                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.6.0</span></div>
                 <div class="about-row"><span>运行方式</span><span id="aboutPlatform">网页版</span></div>
                 <div class="about-row"><span>更新状态</span><span id="updateStatus">尚未检查</span></div>
                 <div class="about-row"><span>数据位置</span><span>本机浏览器 localStorage</span></div>
