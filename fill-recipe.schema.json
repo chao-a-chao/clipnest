@@ -1,0 +1,267 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipnest.local/schema/fill-recipe.v1.json",
+  "title": "ClipNest Fill Recipe v1",
+  "description": "声明式填充配方。配方内绝不保存任何凭据；只引用 username / password / totp / extra:<key>。最终提交永远由用户完成。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "systemId", "targets", "steps"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "systemId": {
+      "type": "string",
+      "pattern": "^sys_[a-z0-9_]{2,64}$",
+      "description": "对应 systems.id；由保险库生成，不信任外部输入。"
+    },
+    "displayName": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/target"
+      }
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 24,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    },
+    "submit": {
+      "const": "manual",
+      "description": "v1 固定为 manual；配方不能授权自动提交。"
+    },
+    "fallbacks": {
+      "type": "array",
+      "uniqueItems": true,
+      "default": ["axSetValue", "syntheticKey", "clipboardWithConsent"],
+      "items": {
+        "enum": ["axSetValue", "syntheticKey", "clipboardWithConsent"]
+      },
+      "description": "仅原生应用使用。clipboardWithConsent 必须由用户显式确认。"
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 500
+    }
+  },
+  "$defs": {
+    "target": {
+      "oneOf": [
+        { "$ref": "#/$defs/macTarget" },
+        { "$ref": "#/$defs/windowsTarget" },
+        { "$ref": "#/$defs/webTarget" }
+      ]
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 50,
+      "description": "同一目标命中多个系统时用于排序，不替代用户确认。"
+    },
+    "macTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "bundleId"],
+      "properties": {
+        "type": { "const": "macos" },
+        "bundleId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{3,120}$"
+        },
+        "windowTitlePattern": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "ICU 正则，仅用于缩小范围；匹配失败不得单独作为填充依据。"
+        },
+        "priority": { "$ref": "#/$defs/priority" }
+      }
+    },
+    "windowsTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "processName"],
+      "properties": {
+        "type": { "const": "windows" },
+        "processName": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._ -]{1,120}$"
+        },
+        "windowTitlePattern": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "priority": { "$ref": "#/$defs/priority" }
+      }
+    },
+    "webTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "origins"],
+      "properties": {
+        "type": { "const": "web" },
+        "origins": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/origin" }
+        },
+        "pathPrefix": {
+          "type": "string",
+          "pattern": "^/.*$",
+          "maxLength": 200,
+          "description": "可选路径前缀，仅用于匹配；不得包含查询串或片段。"
+        },
+        "priority": { "$ref": "#/$defs/priority" }
+      }
+    },
+    "origin": {
+      "type": "string",
+      "pattern": "^(https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?|http://localhost(:[0-9]{1,5})?)$",
+      "description": "精确 origin：scheme + host + 可选端口。禁止通配符、路径、查询串和 userinfo；默认只允许 https，localhost 例外。"
+    },
+    "valueRef": {
+      "oneOf": [
+        { "enum": ["username", "password", "totp"] },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["extra"],
+          "properties": {
+            "extra": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+              "description": "引用账号 payload.extraFields 中的字段，例如 tenant / company / pin。"
+            }
+          }
+        }
+      ]
+    },
+    "fieldLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "ax": { "$ref": "#/$defs/axLocator" },
+        "web": { "$ref": "#/$defs/webLocator" },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "同一层级同类字段中的序号，作为辅助消歧。"
+        },
+        "nearText": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "字段附近可见文本，用于辅助定位，不单独作为唯一依据。"
+        }
+      },
+      "anyOf": [
+        { "required": ["ax"] },
+        { "required": ["web"] }
+      ]
+    },
+    "axLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "role": { "type": "string", "maxLength": 60 },
+        "subrole": { "type": "string", "maxLength": 60 },
+        "identifier": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 120 },
+        "placeholder": { "type": "string", "maxLength": 120 },
+        "index": { "type": "integer", "minimum": 0, "maximum": 50 }
+      }
+    },
+    "webLocator": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "css": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "受限 CSS 选择器；禁止 :has()、伪元素与脚本。"
+        },
+        "autocomplete": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 120 },
+        "id": { "type": "string", "maxLength": 120 },
+        "label": { "type": "string", "maxLength": 120 },
+        "placeholder": { "type": "string", "maxLength": 120 },
+        "frame": {
+          "enum": ["top", "same-origin", "any"],
+          "default": "same-origin",
+          "description": "any 需要用户对该系统显式开启；跨域 iframe 仍需单独校验 origin。"
+        },
+        "index": { "type": "integer", "minimum": 0, "maximum": 50 }
+      }
+    },
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "action"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,31}$"
+        },
+        "action": {
+          "enum": ["fill", "next", "waitFor", "assistCaptcha"]
+        },
+        "value": { "$ref": "#/$defs/valueRef" },
+        "field": { "$ref": "#/$defs/fieldLocator" },
+        "auto": {
+          "type": "boolean",
+          "default": false,
+          "description": "仅 next 动作使用：true 才允许自动点击非最终提交的“下一步/继续”控件。"
+        },
+        "optional": {
+          "type": "boolean",
+          "default": false
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 200,
+          "maximum": 15000,
+          "default": 4000
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "fill" } } },
+          "then": { "required": ["value", "field"] }
+        },
+        {
+          "if": { "properties": { "action": { "const": "next" } } },
+          "then": {
+            "required": ["field"],
+            "description": "next 只能指向“下一步/继续/切换账套”等非最终提交控件，禁止指向“登录/提交/确认”按钮。"
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "waitFor" } } },
+          "then": { "required": ["field"] }
+        },
+        {
+          "if": { "properties": { "action": { "const": "assistCaptcha" } } },
+          "then": {
+            "required": ["field"],
+            "description": "验证码助手只能由用户触发，不自动循环、不自动提交。"
+          }
+        }
+      ]
+    }
+  }
+}

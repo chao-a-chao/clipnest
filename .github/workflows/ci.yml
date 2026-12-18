@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check
+        run: |
+          node --check app.js
+          node --check release.js
+          node --check config.js
+
+      - name: Validate JSON and fill recipes
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 - <<'PY'
+          import json, pathlib
+          from jsonschema import Draft202012Validator
+
+          root = pathlib.Path('.')
+          schema = json.loads((root / 'fill-recipe.schema.json').read_text(encoding='utf-8'))
+          recipes = json.loads((root / 'fill-recipes.example.json').read_text(encoding='utf-8'))['recipes']
+          validator = Draft202012Validator(schema)
+          for recipe in recipes:
+              validator.validate(recipe)
+          print(f'recipes ok: {len(recipes)}')
+          PY
+
+      - name: Project checks
+        run: node scripts/check.mjs
+
+      - name: Build static site
+        run: node scripts/build.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipnest-dist
+          path: dist/
+          retention-days: 7

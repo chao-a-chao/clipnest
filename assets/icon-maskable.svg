@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>ClipNest</title>
+  <defs>
+    <linearGradient id="bg" x1="0.06" y1="0" x2="0.94" y2="1">
+      <stop offset="0" stop-color="#4DB2FF"/>
+      <stop offset="0.46" stop-color="#2F7CF6"/>
+      <stop offset="1" stop-color="#5A5BE6"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0.03"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8F0FF"/>
+    </linearGradient>
+    <linearGradient id="key" gradientUnits="userSpaceOnUse" x1="360" y1="300" x2="560" y2="640">
+      <stop offset="0" stop-color="#2F7CF6"/>
+      <stop offset="1" stop-color="#5A5BE6"/>
+    </linearGradient>
+    <linearGradient id="badge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4CD964"/>
+      <stop offset="1" stop-color="#28B84C"/>
+    </linearGradient>
+  </defs>
+  <!-- full-bleed square for maskable / apple-touch icons -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#gloss)"/>
+  <g transform="translate(512 512) scale(0.74) translate(-512 -512)">
+    <rect x="286" y="300" width="452" height="500" rx="96" fill="url(#sheet)"/>
+    <rect x="398" y="226" width="228" height="150" rx="66" fill="#FFFFFF"/>
+    <rect x="446" y="264" width="132" height="44" rx="22" fill="#C9DCFB"/>
+    <circle cx="512" cy="512" r="84" fill="url(#key)"/>
+    <path d="M512 548c-26 0-44 16-48 40l-16 92c-3 18 10 32 28 32h72c18 0 31-14 28-32l-16-92c-4-24-22-40-48-40z" fill="url(#key)"/>
+    <rect x="432" y="738" width="160" height="24" rx="12" fill="#D7E4FA"/>
+    <circle cx="744" cy="744" r="110" fill="url(#badge)" stroke="#FFFFFF" stroke-width="26"/>
+    <path d="M690 746l37 37 70-78" fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

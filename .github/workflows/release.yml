@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要（重新）发布的已有标签，例如 v0.2.0'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Resolve version and verify tag
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./version.json').version")
+          TAG="v${VERSION}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${TAG}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} 与 version.json (${VERSION}) 不一致，请先把 version.json 改成对应版本并提交"
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Releasing ClipNest ${TAG}"
+
+      - name: Syntax & project checks
+        run: |
+          node --check app.js
+          node --check release.js
+          node --check config.js
+          node scripts/check.mjs
+
+      - name: Validate recipes
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 - <<'PY'
+          import json, pathlib
+          from jsonschema import Draft202012Validator
+          root = pathlib.Path('.')
+          schema = json.loads((root / 'fill-recipe.schema.json').read_text(encoding='utf-8'))
+          recipes = json.loads((root / 'fill-recipes.example.json').read_text(encoding='utf-8'))['recipes']
+          v = Draft202012Validator(schema)
+          for r in recipes:
+              v.validate(r)
+          print(f'recipes ok: {len(recipes)}')
+          PY
+
+      - name: Build dist
+        run: node scripts/build.mjs
+
+      - name: Package release assets
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.meta.outputs.version }}"
+          mkdir -p release
+          (cd dist && zip -qr "../release/ClipNest-web-${VERSION}.zip" .)
+          cp "assets/icon.icns" "release/ClipNest-${VERSION}.icns"
+          cp "assets/icon-1024.png" "release/ClipNest-${VERSION}-icon.png"
+          cp "version.json" "release/version.json"
+          (cd release && sha256sum ./* > SHA256SUMS.txt)
+          ls -lh release
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipNest-${{ steps.meta.outputs.tag }}
+          path: release/
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          NOTES=$(node -e "const v=require('./version.json'); console.log((v.notes||[]).map(n=>'- '+n).join('\n'))")
+          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-web-%s.zip`：离线网页包（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> 数据只保存在本机；所有账号与密码均为测试数据。' "$TAG" "$NOTES" "$VERSION" "$VERSION")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --title "ClipNest ${TAG}" --notes "$BODY"
+          else
+            gh release create "$TAG" release/* --title "ClipNest ${TAG}" --notes "$BODY" --verify-tag=false
+          fi

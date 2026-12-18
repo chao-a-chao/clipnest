@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>ClipNest · 剪贴板历史、账号保险箱与一键回填</title>
+<meta name="description" content="ClipNest：剪贴板历史、账号保险箱、快捷填充与验证码助手。无需登录，打开即用，数据只保存在本机。">
+<meta name="theme-color" content="#2F7CF6">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<script>if (/^https?:$/.test(location.protocol)) { var m = document.createElement('link'); m.rel = 'manifest'; m.href = 'manifest.webmanifest'; document.head.appendChild(m); }</script>
+<style>
+:root {
+  --ink: #0f172a; --ink-2: #475569; --ink-3: #8a94a6;
+  --bg: #f5f7fb; --surface: #ffffff; --surface-2: #f3f6fb; --line: #e4e9f2;
+  --blue: #2f7cf6; --blue-2: #5a5be6; --blue-soft: #eaf2ff; --blue-ink: #1b5fd0;
+  --green: #28b84c; --green-soft: #e8f8ec; --orange: #ff9f0a; --orange-soft: #fff4e2;
+  --shadow: 0 18px 50px rgba(15, 23, 42, 0.10), 0 2px 8px rgba(15, 23, 42, 0.05);
+  --shadow-sm: 0 6px 18px rgba(15, 23, 42, 0.07);
+  --radius: 18px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f1f5fb; --ink-2: #b3bdcd; --ink-3: #7e8a9c;
+    --bg: #0b1018; --surface: #121925; --surface-2: #172131; --line: #223047;
+    --blue: #4d9bff; --blue-2: #7c7df2; --blue-soft: rgba(77, 155, 255, 0.14); --blue-ink: #8ec0ff;
+    --green: #3fd066; --green-soft: rgba(63, 208, 102, 0.14); --orange-soft: rgba(255, 159, 10, 0.14);
+    --shadow: 0 22px 60px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
+    --shadow-sm: 0 8px 22px rgba(0, 0, 0, 0.32);
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased; line-height: 1.6;
+}
+a { color: inherit; text-decoration: none; }
+button { font: inherit; cursor: pointer; }
+.wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
+
+/* nav */
+.nav { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); border-bottom: 1px solid color-mix(in srgb, var(--line) 75%, transparent); }
+.nav-inner { display: flex; align-items: center; gap: 18px; height: 62px; }
+.nav-brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; letter-spacing: -0.01em; }
+.nav-brand img { width: 30px; height: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(47, 124, 246, 0.28); }
+.nav-links { display: flex; gap: 4px; margin-left: 14px; }
+.nav-links a { padding: 7px 11px; border-radius: 9px; font-size: 13px; color: var(--ink-2); font-weight: 500; transition: background 0.15s ease, color 0.15s ease; }
+.nav-links a:hover { background: var(--surface-2); color: var(--ink); }
+.nav-spacer { flex: 1; }
+.nav-cta { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 600; box-shadow: 0 6px 16px rgba(47, 124, 246, 0.30); transition: transform 0.15s ease, background 0.15s ease; }
+.nav-cta:hover { background: #1f6fe8; transform: translateY(-1px); }
+.nav-cta svg { width: 14px; height: 14px; }
+
+/* hero */
+.hero { position: relative; overflow: hidden; padding: 76px 0 64px; }
+.hero::before { content: ""; position: absolute; inset: -30% -10% auto -10%; height: 620px; background: radial-gradient(48% 58% at 22% 30%, rgba(77, 178, 255, 0.26), transparent 70%), radial-gradient(42% 52% at 80% 18%, rgba(90, 91, 230, 0.22), transparent 70%); filter: blur(6px); pointer-events: none; }
+.hero-grid { position: relative; display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr); gap: 44px; align-items: center; }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.hero h1 { margin: 18px 0 14px; font-size: clamp(32px, 3.9vw, 46px); line-height: 1.12; letter-spacing: -0.035em; font-weight: 750; text-wrap: balance; }
+.hero h1 em { font-style: normal; background: linear-gradient(100deg, var(--blue), var(--blue-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero .lede { margin: 0 0 26px; max-width: 520px; font-size: 16px; line-height: 1.7; color: var(--ink-2); }
+.hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 42px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent; font-size: 14px; font-weight: 600; white-space: nowrap; transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease; }
+.btn svg { width: 16px; height: 16px; flex-shrink: 0; }
+.btn:hover { transform: translateY(-1px); }
+.btn:disabled { opacity: 0.65; pointer-events: none; }
+.btn.primary { background: linear-gradient(135deg, var(--blue), var(--blue-2)); color: #fff; box-shadow: 0 10px 24px rgba(47, 124, 246, 0.32); }
+.btn.secondary { background: var(--surface); border-color: var(--line); color: var(--ink); box-shadow: var(--shadow-sm); }
+.btn.secondary:hover { border-color: color-mix(in srgb, var(--blue) 45%, var(--line)); }
+.btn.ghost { background: transparent; color: var(--blue-ink); }
+.btn.ghost:hover { background: var(--blue-soft); }
+.btn.small { height: 34px; padding: 0 13px; font-size: 12.5px; border-radius: 10px; }
+.btn.small svg { width: 14px; height: 14px; }
+.update-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--ink-3); }
+.update-line .status { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-weight: 600; }
+.update-line .status[data-state="ok"] { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--line)); background: var(--green-soft); }
+.update-line .status[data-state="new"] { color: #b25e00; border-color: #f2c886; background: var(--orange-soft); }
+.update-line .status[data-state="offline"] { color: var(--ink-2); }
+.update-line .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+.hero-art { position: relative; display: flex; align-items: center; justify-content: center; min-height: 360px; }
+.hero-glow { position: absolute; width: 320px; height: 320px; border-radius: 50%; background: radial-gradient(circle, rgba(77, 178, 255, 0.35), rgba(90, 91, 230, 0.16) 55%, transparent 72%); filter: blur(10px); }
+.hero-icon { position: relative; width: 232px; height: 232px; border-radius: 54px; box-shadow: 0 34px 70px rgba(24, 64, 150, 0.32), 0 6px 18px rgba(24, 64, 150, 0.18); animation: float 6s ease-in-out infinite; }
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-9px); } }
+.hero-chip { position: absolute; display: flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.hero-chip svg { width: 14px; height: 14px; color: var(--blue); }
+.hero-chip.c1 { top: 18px; left: 4px; }
+.hero-chip.c2 { right: 0; top: 46%; }
+.hero-chip.c3 { bottom: 22px; left: 16%; }
+.hero-chip.c2 svg { color: var(--green); }
+
+/* sections */
+.section { padding: 62px 0; }
+.section-head { max-width: 640px; margin-bottom: 28px; }
+.kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue-ink); }
+.section-head h2 { margin: 8px 0 10px; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.03em; line-height: 1.15; font-weight: 730; }
+.section-head p { margin: 0; color: var(--ink-2); font-size: 15px; }
+
+.feature-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.feature { padding: 20px 20px 18px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.feature .ico { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue-ink); margin-bottom: 12px; }
+.feature .ico svg { width: 19px; height: 19px; }
+.feature:nth-child(2) .ico { background: rgba(48, 176, 199, 0.14); color: #1b8ea3; }
+.feature:nth-child(3) .ico { background: var(--orange-soft); color: #c87400; }
+.feature:nth-child(4) .ico { background: rgba(175, 82, 222, 0.13); color: #8e44c9; }
+.feature:nth-child(5) .ico { background: var(--green-soft); color: var(--green); }
+.feature:nth-child(6) .ico { background: rgba(255, 59, 48, 0.10); color: #d93a30; }
+.feature h3 { margin: 0 0 5px; font-size: 15px; font-weight: 680; letter-spacing: -0.01em; }
+.feature p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ink-2); }
+
+/* deploy */
+.deploy-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.deploy-card { display: flex; flex-direction: column; gap: 12px; padding: 22px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.deploy-card .top { display: flex; align-items: center; gap: 11px; }
+.deploy-card .top img { width: 38px; height: 38px; border-radius: 11px; box-shadow: 0 6px 14px rgba(47, 124, 246, 0.24); }
+.deploy-card .top .step { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--blue-soft); color: var(--blue-ink); }
+.deploy-card .top .step svg { width: 19px; height: 19px; }
+.deploy-card h3 { margin: 0; font-size: 16px; font-weight: 690; letter-spacing: -0.015em; }
+.deploy-card .meta { font-size: 11.5px; color: var(--ink-3); font-family: "SF Mono", Menlo, Monaco, monospace; }
+.deploy-card p { margin: 0; font-size: 13px; line-height: 1.65; color: var(--ink-2); flex: 1; }
+.deploy-card .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.repo-hint { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; padding: 11px 13px; border-radius: 12px; background: var(--orange-soft); border: 1px solid color-mix(in srgb, var(--orange) 38%, var(--line)); font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
+.repo-hint code { font-family: "SF Mono", Menlo, Monaco, monospace; font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
+.repo-hint[hidden] { display: none; }
+
+/* changelog */
+.changelog { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 24px; padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+.changelog .ver { display: flex; flex-direction: column; gap: 5px; }
+.changelog .ver strong { font-size: 20px; letter-spacing: -0.02em; }
+.changelog .ver span { font-size: 12px; color: var(--ink-3); font-family: "SF Mono", Menlo, Monaco, monospace; }
+.changelog ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+.changelog li { display: flex; gap: 9px; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.changelog li::before { content: ""; flex-shrink: 0; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: linear-gradient(135deg, var(--blue), var(--blue-2)); }
+
+/* footer */
+.footer { padding: 30px 0 42px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 12.5px; }
+.footer-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.footer-brand { display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-weight: 600; }
+.footer-brand img { width: 22px; height: 22px; border-radius: 6px; }
+.footer nav { margin-left: auto; display: flex; gap: 14px; }
+.footer a:hover { color: var(--ink); }
+
+.toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); z-index: 60; max-width: min(92vw, 520px); padding: 10px 16px; border-radius: 12px; background: rgba(22, 28, 40, 0.92); color: #fff; font-size: 13px; font-weight: 500; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28); opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease; text-align: center; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 960px) {
+  .hero-grid { grid-template-columns: 1fr; gap: 28px; }
+  .hero-art { min-height: 280px; }
+  .feature-grid, .deploy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-links { display: none; }
+}
+@media (max-width: 640px) {
+  .wrap { width: calc(100% - 28px); }
+  .hero { padding: 44px 0 36px; }
+  .hero-actions .btn { flex: 1 1 auto; }
+  .hero-icon { width: 176px; height: 176px; border-radius: 42px; }
+  .hero-chip.c1 { left: 0; top: 6px; }
+  .hero-chip.c2 { right: 0; }
+  .hero-chip.c3 { left: 6%; bottom: 4px; }
+  .feature-grid, .deploy-grid { grid-template-columns: 1fr; }
+  .changelog { grid-template-columns: 1fr; gap: 12px; }
+  .section { padding: 44px 0; }
+  .footer nav { margin-left: 0; flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+
+<nav class="nav">
+  <div class="wrap nav-inner">
+    <a class="nav-brand" href="home.html"><img src="assets/icon.svg" alt="ClipNest 图标">ClipNest</a>
+    <div class="nav-links">
+      <a href="#features">功能特性</a>
+      <a href="#deploy">下载与部署</a>
+      <a href="#changelog">更新日志</a>
+      <a href="design-spec.html" target="_blank" rel="noopener">设计规格</a>
+    </div>
+    <span class="nav-spacer"></span>
+    <a class="nav-cta" href="index.html">在线使用<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.2.0</span> · <span data-released>2026-12-18</span> 发布</span>
+      <h1>剪贴板历史、账号保险箱，<br>和一次<em>安静的回填</em>。</h1>
+      <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充与验证码助手收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
+      <div class="hero-actions">
+        <a class="btn primary" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载 macOS 版</a>
+        <a class="btn secondary" href="index.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.8 13H11l-1 8.5L18.2 11H13l0-8.5z"/></svg>在线使用</a>
+        <button class="btn ghost" type="button" data-check-update><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 5v6h-6"/></svg>检查更新</button>
+      </div>
+      <div class="update-line">
+        <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
+        <span>当前版本 <span data-version>v0.2.0</span></span>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <div class="hero-glow"></div>
+      <img class="hero-icon" src="assets/icon.svg" alt="">
+      <span class="hero-chip c1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 10h6M9 14h6"/></svg>剪贴板历史</span>
+      <span class="hero-chip c2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.8v5.4c0 4.4-2.9 7.6-7 9.8-4.1-2.2-7-5.4-7-9.8V5.8L12 3z"/><path d="M9.2 12l2 2 3.6-3.8"/></svg>账号保险箱</span>
+      <span class="hero-chip c3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.8 13H11l-1 8.5L18.2 11H13l0-8.5z"/></svg>一键回填 · 不自动提交</span>
+    </div>
+  </div>
+</header>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">Features</div>
+      <h2>一个面板，装下复制与登录的琐事</h2>
+      <p>界面遵循 Apple 设计规范，深浅色自适应。所有内容都在本机，不需要账号体系。</p>
+    </div>
+    <div class="feature-grid">
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="5" width="12" height="16" rx="2"/><path d="M9 5V3.8h6V5"/><path d="M9 10h6M9 14h6M9 18h4"/></svg></div>
+        <h3>剪贴板历史</h3>
+        <p>自动记录最近复制的文本、图片、链接与文件，支持类型筛选、搜索、固定与清理；密码管理器内容默认排除。</p>
+      </article>
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 2.8v5.4c0 4.4-2.9 7.6-7 9.8-4.1-2.2-7-5.4-7-9.8V5.8L12 3z"/><path d="M9.2 12l2 2 3.6-3.8"/></svg></div>
+        <h3>账号保险箱</h3>
+        <p>按「系统 → 账号」三栏管理，每个系统下按角色分组：管理员、财务、只读……点开即用，无需主密码或登录。</p>
+      </article>
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2.5L5.8 13H11l-1 8.5L18.2 11H13l0-8.5z"/></svg></div>
+        <h3>快捷填充 HUD</h3>
+        <p>非激活浮层显示目标系统与账号列表，↑↓ 选择、Enter 填充；高权限账号先确认，填完即停，不自动提交。</p>
+      </article>
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 015.5 4H8M16 4h2.5A1.5 1.5 0 0120 5.5V8M20 16v2.5a1.5 1.5 0 01-1.5 1.5H16M8 20H5.5A1.5 1.5 0 014 18.5V16"/><path d="M7 12h10"/></svg></div>
+        <h3>验证码助手</h3>
+        <p>用户触发的本地识别，显示置信度与可编辑结果；低置信度先核对再填入，识别结果也可复制手动粘贴。</p>
+      </article>
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v9a2 2 0 002 2h2"/></svg></div>
+        <h3>手动复制兜底</h3>
+        <p>遇到无法自动填充的页面（如小程序、跨域 iframe），逐项复制账号 / 密码 / 动态码，文本可直接选中，粘贴即用。</p>
+      </article>
+      <article class="feature">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8h14M7 12h10M9 16h6"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></div>
+        <h3>本地保存</h3>
+        <p>数据写入本机 localStorage，不联网、不上传；支持导出 JSON 与恢复演示数据，清除站点数据即彻底清除。</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="deploy">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">Download · Deploy · Update</div>
+      <h2>下载、部署与更新</h2>
+      <p>所有发布由 GitHub Actions 自动构建：推送 <code>v*</code> 标签生成 Release 发布包，推送主分支自动部署 GitHub Pages。</p>
+    </div>
+    <div class="deploy-grid">
+      <article class="deploy-card">
+        <div class="top">
+          <img src="assets/icon.svg" alt="">
+          <div>
+            <h3>下载发布包</h3>
+            <div class="meta">ClipNest-web-<span data-version-plain>0.2.0</span>.zip · 离线网页包 + 图标资源</div>
+          </div>
+        </div>
+        <p>从 GitHub Releases 下载最新构建产物，解压后双击 <code>index.html</code> 即可离线使用，也可直接部署到任意静态托管。</p>
+        <div class="actions">
+          <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载最新发布</a>
+          <a class="btn ghost small" href="#" data-link="releases">全部发布记录</a>
+        </div>
+      </article>
+
+      <article class="deploy-card">
+        <div class="top">
+          <span class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c3.2 1.8 5 5 5 9l-2.5 2.5h-5L7 12c0-4 1.8-7.2 5-9z"/><circle cx="12" cy="10" r="1.6"/><path d="M9.5 14.5L7 18l2.8-.6M14.5 14.5L17 18l-2.8-.6M12 17v3.5"/></svg></span>
+          <div>
+            <h3>在线使用与部署</h3>
+            <div class="meta">GitHub Pages · 静态站点</div>
+          </div>
+        </div>
+        <p>无需安装，直接打开网页版体验；或把仓库推到 GitHub，Actions 会自动构建 <code>dist/</code> 并部署到 Pages，生成属于你的在线地址。</p>
+        <div class="actions">
+          <a class="btn primary small" href="index.html">打开网页版</a>
+          <a class="btn secondary small" href="#" data-link="pages">在线地址</a>
+          <a class="btn ghost small" href="#" data-link="actions">构建流水线</a>
+        </div>
+      </article>
+
+      <article class="deploy-card">
+        <div class="top">
+          <span class="step"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 5v6h-6"/></svg></span>
+          <div>
+            <h3>检查更新</h3>
+            <div class="meta">version.json · 语义化版本比较</div>
+          </div>
+        </div>
+        <p>首页与应用内设置都可检查更新：读取仓库中的 <code>version.json</code>，若远端版本更高会提示发现新版本并指向 Releases 下载。</p>
+        <div class="actions">
+          <button class="btn secondary small" type="button" data-check-update><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 10-2.3 6.3"/><path d="M20 5v6h-6"/></svg>立即检查更新</button>
+          <a class="btn ghost small" href="#" data-link="latest">前往下载更新</a>
+        </div>
+      </article>
+    </div>
+    <div class="repo-hint" id="repoHint" hidden>
+      <span>ⓘ</span>
+      <div>当前尚未配置发布仓库：在 <code>config.js</code> 填写 <code>repo: '你的账号/仓库名'</code> 后，下载、部署与更新按钮会自动指向 GitHub Releases、GitHub Pages 与 Actions；部署到 GitHub Pages 后也可从域名自动推导。</div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="changelog">
+  <div class="wrap">
+    <div class="section-head">
+      <div class="kicker">Changelog</div>
+      <h2>更新日志</h2>
+      <p>版本信息以仓库根目录的 <code>version.json</code> 为准，发布新版本时同步更新。</p>
+    </div>
+    <div class="changelog">
+      <div class="ver">
+        <strong data-version>v0.2.0</strong>
+        <span data-released>2026-12-18</span>
+      </div>
+      <ul>
+        <li>全新品牌：ClipNest 名称与新图标（剪贴板 + 钥匙孔 + 完成对勾）。</li>
+        <li>新增产品首页 <code>home.html</code>：下载、部署与检查更新按钮。</li>
+        <li>应用内设置新增「关于与更新」：检查更新、下载更新、产品首页与部署入口。</li>
+        <li>新增 GitHub Actions 流水线：校验、构建 <code>dist/</code>、发布 Release 并部署 GitHub Pages。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <span class="footer-brand"><img src="assets/icon.svg" alt="">ClipNest</span>
+    <span>本地静态站点 · 数据只保存在本机 · 测试数据无需加密</span>
+    <nav>
+      <a href="index.html">在线使用</a>
+      <a href="design-spec.html" target="_blank" rel="noopener">设计规格</a>
+      <a href="#" data-link="releases">GitHub Releases</a>
+      <a href="README.md" target="_blank" rel="noopener">发布说明</a>
+    </nav>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="release.js"></script>
+<script>
+(function () {
+  var R = window.ClipNestRelease;
+  var urls = R.urls();
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+  function showToast(message) {
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 2800);
+  }
+
+  document.querySelectorAll('[data-version]').forEach(function (el) { el.textContent = 'v' + R.currentVersion; });
+  document.querySelectorAll('[data-version-plain]').forEach(function (el) { el.textContent = R.currentVersion; });
+
+  document.querySelectorAll('[data-link]').forEach(function (link) {
+    var key = link.dataset.link;
+    if (urls.configured && urls[key]) {
+      link.href = urls[key];
+      link.target = '_blank';
+      link.rel = 'noopener';
+    } else {
+      link.href = '#';
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        showToast('尚未配置发布仓库：在 config.js 填写 repo 后即可跳转');
+      });
+    }
+  });
+
+  document.querySelectorAll('[data-download]').forEach(function (link) {
+    if (urls.configured) {
+      link.href = urls.latest;
+      link.target = '_blank';
+      link.rel = 'noopener';
+    } else {
+      link.href = '#';
+    }
+    link.addEventListener('click', function (event) {
+      if (!urls.configured) {
+        event.preventDefault();
+        showToast('尚未配置发布仓库：在 config.js 填写 repo 后即可直链下载');
+      } else {
+        showToast('正在前往 GitHub Releases 下载最新版本…');
+      }
+    });
+  });
+
+  if (!urls.configured) document.getElementById('repoHint').hidden = false;
+
+  var status = document.getElementById('updateStatus');
+  var buttons = Array.prototype.slice.call(document.querySelectorAll('[data-check-update]'));
+  function check() {
+    if (buttons.some(function (b) { return b.disabled; })) return;
+    buttons.forEach(function (b) { b.disabled = true; });
+    status.dataset.state = 'busy';
+    status.innerHTML = '<span class="dot"></span>正在检查更新…';
+    R.checkUpdate().then(function (result) {
+      if (result.hasUpdate) {
+        status.dataset.state = 'new';
+        status.innerHTML = '<span class="dot"></span>发现新版本 v' + result.remote + '（当前 v' + result.current + '）';
+        showToast('发现新版本 v' + result.remote + '，点击「下载 macOS 版」获取');
+      } else {
+        status.dataset.state = 'ok';
+        status.innerHTML = '<span class="dot"></span>已是最新版本 v' + result.current;
+        showToast('当前已是最新版本 v' + result.current);
+      }
+    }).catch(function () {
+      status.dataset.state = 'offline';
+      status.innerHTML = '<span class="dot"></span>当前 v' + R.currentVersion + ' · 离线或本地预览，部署后可联网检查';
+      showToast('无法获取更新信息：本地预览或离线环境');
+    }).then(function () {
+      buttons.forEach(function (b) { b.disabled = false; });
+    });
+  }
+  buttons.forEach(function (b) { b.addEventListener('click', check); });
+
+  R.fetchVersion().then(function (data) {
+    if (data && data.releasedAt) {
+      document.querySelectorAll('[data-released]').forEach(function (el) { el.textContent = data.releasedAt; });
+    }
+  }).catch(function () { /* 本地 file:// 预览时忽略 */ });
+})();
+</script>
+</body>
+</html>

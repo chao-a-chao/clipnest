@@ -1,0 +1,175 @@
+{
+  "recipes": [
+    {
+      "schemaVersion": 1,
+      "systemId": "sys_wecom",
+      "displayName": "企业微信",
+      "targets": [
+        {
+          "type": "macos",
+          "bundleId": "com.tencent.WeWorkMac",
+          "windowTitlePattern": "企业微信|WeCom",
+          "priority": 80
+        },
+        {
+          "type": "web",
+          "origins": ["https://work.weixin.qq.com"],
+          "pathPrefix": "/wework_admin/",
+          "priority": 60
+        }
+      ],
+      "steps": [
+        {
+          "id": "account",
+          "action": "fill",
+          "value": "username",
+          "field": {
+            "ax": {
+              "role": "AXTextField",
+              "identifier": "login_account"
+            },
+            "web": {
+              "css": "input[name=\"account\"]",
+              "autocomplete": "username"
+            }
+          },
+          "timeoutMs": 3000
+        },
+        {
+          "id": "password",
+          "action": "fill",
+          "value": "password",
+          "field": {
+            "ax": {
+              "role": "AXSecureTextField",
+              "index": 0
+            },
+            "web": {
+              "css": "input[type=\"password\"]",
+              "autocomplete": "current-password"
+            }
+          },
+          "timeoutMs": 3000
+        },
+        {
+          "id": "otp",
+          "action": "fill",
+          "value": "totp",
+          "field": {
+            "ax": {
+              "role": "AXTextField",
+              "placeholder": "验证码"
+            },
+            "web": {
+              "autocomplete": "one-time-code",
+              "css": "input[name=\"otp\"]"
+            }
+          },
+          "optional": true,
+          "timeoutMs": 3000
+        },
+        {
+          "id": "captcha",
+          "action": "assistCaptcha",
+          "field": {
+            "ax": {
+              "role": "AXTextField",
+              "identifier": "captcha_input"
+            },
+            "web": {
+              "css": "input[name=\"captcha\"]"
+            }
+          },
+          "optional": true
+        }
+      ],
+      "submit": "manual",
+      "fallbacks": ["axSetValue", "syntheticKey", "clipboardWithConsent"],
+      "notes": "账号与密码在同一页时一次填完；出现验证码时只打开助手，由用户确认后填入，最终提交由用户完成。"
+    },
+    {
+      "schemaVersion": 1,
+      "systemId": "sys_oa",
+      "displayName": "公司 OA（两步登录示例）",
+      "targets": [
+        {
+          "type": "web",
+          "origins": ["https://oa.example.com"],
+          "pathPrefix": "/login",
+          "priority": 70
+        }
+      ],
+      "steps": [
+        {
+          "id": "account",
+          "action": "fill",
+          "value": "username",
+          "field": {
+            "web": {
+              "css": "input[name=\"username\"]",
+              "autocomplete": "username"
+            }
+          }
+        },
+        {
+          "id": "next",
+          "action": "next",
+          "field": {
+            "web": {
+              "css": "button.next-step",
+              "label": "下一步"
+            }
+          },
+          "auto": true,
+          "timeoutMs": 3000
+        },
+        {
+          "id": "wait_password",
+          "action": "waitFor",
+          "field": {
+            "web": {
+              "css": "input[type=\"password\"]",
+              "autocomplete": "current-password"
+            }
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "password",
+          "action": "fill",
+          "value": "password",
+          "field": {
+            "web": {
+              "css": "input[type=\"password\"]",
+              "autocomplete": "current-password"
+            }
+          }
+        },
+        {
+          "id": "company",
+          "action": "fill",
+          "value": { "extra": "company" },
+          "field": {
+            "web": {
+              "css": "input[name=\"companyCode\"]",
+              "label": "公司代码"
+            }
+          },
+          "optional": true
+        },
+        {
+          "id": "captcha",
+          "action": "assistCaptcha",
+          "field": {
+            "web": {
+              "css": "input[name=\"captcha\"]"
+            }
+          },
+          "optional": true
+        }
+      ],
+      "submit": "manual",
+      "notes": "next 指向的是“下一步”，不是最终“登录”按钮；若页面结构变化，配方失败会停在当前步骤并提示用户，不会自动重试提交。"
+    }
+  ]
+}

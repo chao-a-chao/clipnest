@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipNest · 设计规格 v0.2</title>
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+    --bg: #f4f5f7;
+    --paper: #ffffff;
+    --ink: #1c1c1e;
+    --ink-2: #5c5f66;
+    --ink-3: #8a8d94;
+    --line: #e2e5ea;
+    --line-2: #d2d7df;
+    --blue: #0a84ff;
+    --blue-dark: #0066d6;
+    --blue-soft: rgba(10, 132, 255, 0.10);
+    --green: #248a3d;
+    --green-soft: rgba(52, 199, 89, 0.13);
+    --orange: #b25000;
+    --orange-soft: rgba(255, 159, 10, 0.15);
+    --red: #d70015;
+    --purple: #8944ab;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; line-height: 1.6; }
+  a { color: var(--blue-dark); text-decoration: none; }
+  a:hover { text-decoration: underline; text-underline-offset: 2px; }
+  code { font-family: var(--font-mono); font-size: 0.9em; }
+  .spec-top {
+    position: sticky; top: 0; z-index: 20; height: 56px;
+    background: rgba(255, 255, 255, 0.88); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 1px solid var(--line);
+  }
+  .spec-top-inner { max-width: 1180px; height: 100%; margin: 0 auto; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .spec-brand { display: flex; align-items: center; gap: 9px; font-size: 13px; font-weight: 600; color: var(--ink); }
+  .spec-brand:hover { text-decoration: none; }
+  .spec-logo { width: 26px; height: 26px; border-radius: 7px; display: block; box-shadow: 0 3px 8px rgba(47, 124, 246, 0.28); }
+  .spec-brand .slash { color: var(--ink-3); font-weight: 400; }
+  .spec-version { font-size: 10.5px; font-weight: 600; color: var(--ink-2); background: #eef1f5; border-radius: 999px; padding: 2px 7px; }
+  .spec-top-actions { display: flex; align-items: center; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-2); background: #fff; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: #f7f8fa; text-decoration: none; }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #0071e3; }
+  .hero { max-width: 1180px; margin: 0 auto; padding: 54px 24px 30px; }
+  .eyebrow { font-size: 11px; font-weight: 700; color: var(--blue-dark); letter-spacing: 0.09em; text-transform: uppercase; margin-bottom: 10px; }
+  .hero h1 { margin: 0; max-width: 840px; font-size: clamp(32px, 4.4vw, 46px); line-height: 1.12; letter-spacing: -0.035em; font-weight: 750; }
+  .lede { max-width: 760px; margin: 16px 0 0; font-size: 16px; line-height: 1.7; color: var(--ink-2); }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 22px; }
+  .meta-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--ink-2); font-size: 11.5px; font-weight: 550; }
+  .meta-chip i { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: inline-block; }
+  .layout { max-width: 1180px; margin: 0 auto; padding: 8px 24px 90px; display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 38px; align-items: start; }
+  .toc { position: sticky; top: 82px; }
+  .toc-title { font-size: 10.5px; font-weight: 700; color: var(--ink-3); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 9px; }
+  .toc a { display: flex; align-items: center; gap: 8px; padding: 6px 9px; margin: 1px 0; border-radius: 7px; font-size: 12.5px; font-weight: 550; color: var(--ink-2); }
+  .toc a:hover { background: #fff; color: var(--ink); text-decoration: none; }
+  .toc a .num { font-size: 10px; color: var(--ink-3); font-variant-numeric: tabular-nums; width: 16px; }
+  .toc-note { margin-top: 18px; padding: 10px 11px; border-radius: 10px; background: #fff; border: 1px solid var(--line); font-size: 10.5px; line-height: 1.55; color: var(--ink-3); }
+  .toc-note strong { display: block; color: var(--ink-2); font-size: 11px; margin-bottom: 3px; }
+  .content { min-width: 0; }
+  .doc-section { scroll-margin-top: 78px; margin-bottom: 70px; }
+  .section-head { margin-bottom: 20px; }
+  .section-head h2 { margin: 0; font-size: 27px; letter-spacing: -0.025em; line-height: 1.2; font-weight: 720; }
+  .section-head p { max-width: 760px; margin: 8px 0 0; font-size: 13.5px; line-height: 1.7; color: var(--ink-2); }
+  .kicker { display: inline-block; margin-bottom: 6px; font-size: 10.5px; font-weight: 700; color: var(--blue-dark); letter-spacing: 0.08em; text-transform: uppercase; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03); }
+
+  /* wireframes */
+  .wf-card { padding: 18px; margin-bottom: 16px; }
+  .wf-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+  .wf-title-row { display: flex; align-items: center; gap: 9px; }
+  .wf-num { width: 24px; height: 24px; border-radius: 7px; background: var(--blue-soft); color: var(--blue-dark); display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; }
+  .wf-card h3 { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+  .wf-sub { margin: 3px 0 0 33px; font-size: 11.5px; color: var(--ink-3); line-height: 1.5; }
+  .wf-chips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+  .wf-chip { font-size: 10px; font-weight: 600; color: var(--ink-2); background: #f1f3f6; border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+  .wf-scroll { overflow-x: auto; border-radius: 11px; }
+  .wireframe { min-width: 640px; background: #f8f9fb; border: 1px solid #cfd5de; border-radius: 10px; overflow: hidden; color: #5f6672; }
+  .wf-titlebar { height: 24px; display: flex; align-items: center; gap: 8px; padding: 0 9px; background: #eef1f5; border-bottom: 1px solid #d5dbe4; position: relative; }
+  .wf-dots { display: flex; gap: 4px; }
+  .wf-dots i { width: 6px; height: 6px; border-radius: 50%; background: #c0c7d2; display: block; }
+  .wf-title { position: absolute; left: 50%; transform: translateX(-50%); font-size: 8px; font-weight: 700; color: #8a929e; letter-spacing: 0.03em; }
+  .wf-body { display: flex; min-height: 322px; }
+  .wf-side { width: 98px; flex-shrink: 0; padding: 9px 7px; background: #eef1f5; border-right: 1px solid #d5dbe4; display: flex; flex-direction: column; }
+  .wf-side.slim { width: 50px; align-items: center; padding: 8px 5px; gap: 6px; }
+  .wf-side-brand { display: flex; align-items: center; gap: 5px; margin-bottom: 12px; padding: 0 3px; }
+  .wf-sq { width: 10px; height: 10px; border-radius: 3px; background: #b8c1ce; display: inline-block; flex-shrink: 0; }
+  .wf-sq.blue { background: #0a84ff; }
+  .wf-sq.lg { width: 17px; height: 17px; border-radius: 5px; }
+  .wf-sq.soft { background: #e2e8f1; }
+  .wf-nav { display: flex; align-items: center; gap: 4px; padding: 4px 4px; border-radius: 4px; margin-bottom: 3px; }
+  .wf-nav.active { background: #e1ecfb; }
+  .wf-nav .wf-line { flex: 1; }
+  .wf-side-card { margin-top: auto; padding: 6px; border: 1px dashed #c3cad4; border-radius: 6px; background: rgba(255, 255, 255, 0.5); }
+  .wf-side-card .wf-line + .wf-line { margin-top: 4px; }
+  .wf-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 11px 0; }
+  .wf-line { display: block; height: 5px; border-radius: 3px; background: #d8dde5; }
+  .wf-line + .wf-line { margin-top: 4px; }
+  .wf-line.strong { height: 8px; background: #aab2bf; }
+  .wf-line.dark { background: #8e97a5; }
+  .wf-line.blue { background: #8bbcf8; }
+  .wf-line.w10 { width: 10%; } .wf-line.w15 { width: 15%; } .wf-line.w20 { width: 20%; } .wf-line.w25 { width: 25%; } .wf-line.w30 { width: 30%; } .wf-line.w35 { width: 35%; } .wf-line.w40 { width: 40%; } .wf-line.w45 { width: 45%; } .wf-line.w50 { width: 50%; } .wf-line.w55 { width: 55%; } .wf-line.w60 { width: 60%; } .wf-line.w65 { width: 65%; } .wf-line.w70 { width: 70%; } .wf-line.w75 { width: 75%; } .wf-line.w80 { width: 80%; } .wf-line.w90 { width: 90%; } .wf-line.w100 { width: 100%; }
+  .wf-tag { display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: #0a84ff; color: #fff; font-size: 8px; font-weight: 700; line-height: 1; flex-shrink: 0; font-family: var(--font-sans); }
+  .wf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .wf-search { width: 120px; height: 20px; border: 1px solid #cfd6e0; border-radius: 5px; background: #fff; display: flex; align-items: center; justify-content: flex-end; padding: 0 4px; flex-shrink: 0; }
+  .wf-tabs { display: flex; align-items: center; gap: 4px; margin-bottom: 7px; }
+  .wf-pill { height: 15px; width: 38px; border-radius: 999px; background: #e4e8ee; display: inline-block; }
+  .wf-pill.active { background: #0a84ff; }
+  .wf-pill.long { width: 54px; }
+  .wf-meta { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+  .wf-card-row { border: 1px solid #d3d9e2; border-radius: 6px; background: #fff; padding: 6px 7px; margin-bottom: 6px; }
+  .wf-card-row.selected { border-color: #0a84ff; box-shadow: 0 0 0 1px #0a84ff; }
+  .wf-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 5px; }
+  .wf-row-top .left { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+  .wf-row-body { display: flex; gap: 7px; align-items: flex-start; }
+  .wf-thumb { width: 46px; height: 34px; border-radius: 4px; background: #e9f2fe; border: 1px solid #cfdff3; flex-shrink: 0; display: grid; place-items: center; }
+  .wf-thumb i { width: 18px; height: 12px; border-radius: 3px; background: #b9d6fb; display: block; }
+  .wf-row-lines { flex: 1; min-width: 0; padding-top: 2px; }
+  .wf-row-actions { display: flex; align-items: center; gap: 4px; margin-top: 5px; }
+  .wf-btn { height: 12px; width: 32px; border-radius: 4px; background: #0a84ff; display: inline-block; }
+  .wf-btn.ghost { background: #e8ebf0; }
+  .wf-btn.wide { width: 100%; height: 17px; border-radius: 5px; }
+  .wf-btn.outline { background: #fff; border: 1px solid #cfd6e0; }
+  .wf-status { margin-top: auto; height: 22px; display: flex; align-items: center; gap: 6px; border-top: 1px solid #d5dbe4; background: #f0f2f5; margin-left: -11px; margin-right: -11px; padding: 0 11px; }
+  .wf-status .wf-line { flex: 1; }
+  .wf-notes { list-style: none; margin: 13px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; }
+  .wf-notes li { display: flex; align-items: flex-start; gap: 7px; font-size: 11.5px; line-height: 1.55; color: var(--ink-2); }
+  .wf-notes .wf-tag { margin-top: 1px; background: #e6f0fd; color: var(--blue-dark); }
+  .wf-notes strong { color: var(--ink); font-weight: 650; }
+  .wf-canvas { min-width: 640px; background: #e8ecf2; border: 1px solid #cfd5de; border-radius: 10px; padding: 14px; display: flex; align-items: flex-start; gap: 14px; }
+  .wf-target { width: 46%; background: #fff; border: 1px solid #cfd6e0; border-radius: 8px; padding: 10px 11px; flex-shrink: 0; }
+  .wf-target-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .wf-target-logo { width: 20px; height: 20px; border-radius: 6px; background: #b9d6fb; margin: 0 auto 6px; }
+  .wf-target-title { display: flex; justify-content: center; gap: 4px; margin-bottom: 3px; }
+  .wf-target-sub { display: flex; justify-content: center; margin-bottom: 9px; }
+  .wf-field { margin-bottom: 6px; }
+  .wf-field .wf-line { margin-bottom: 3px; }
+  .wf-input { height: 17px; border: 1px solid #cfd6e0; border-radius: 4px; background: #fff; }
+  .wf-input.filled { background: #eef8f0; border-color: #9bd5a8; }
+  .wf-captcha-row { display: flex; gap: 5px; align-items: flex-end; margin-bottom: 4px; }
+  .wf-captcha-row .wf-field { flex: 1; margin-bottom: 0; }
+  .wf-captcha-box { width: 48px; height: 17px; border-radius: 4px; background: #e9f1fb; border: 1px solid #cfdff3; display: grid; place-items: center; font-family: var(--font-mono); font-size: 8px; font-weight: 700; color: #1d2b4f; letter-spacing: 0.06em; }
+  .wf-link-line { display: flex; justify-content: flex-end; margin-bottom: 7px; }
+  .wf-link-line .wf-line { width: 34px; background: #8bbcf8; }
+  .wf-hud { width: 46%; background: #fff; border: 1px solid #cfd6e0; border-radius: 10px; box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12); padding: 9px; flex-shrink: 0; }
+  .wf-hud-head { display: flex; align-items: center; gap: 6px; margin-bottom: 7px; }
+  .wf-hud-head .wf-sq { width: 17px; height: 17px; border-radius: 5px; }
+  .wf-hud-head .lines { flex: 1; }
+  .wf-hud-search { height: 20px; border: 1px solid #cfd6e0; border-radius: 5px; background: #fafbfc; display: flex; align-items: center; gap: 4px; padding: 0 5px; margin-bottom: 7px; }
+  .wf-hud-search .wf-line { flex: 1; }
+  .wf-group-label { display: flex; align-items: center; gap: 4px; margin: 6px 2px 4px; }
+  .wf-group-badge { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 999px; background: #e3f0fe; color: #0a5fbf; font-size: 8px; font-weight: 700; line-height: 1.2; }
+  .wf-group-badge.gray { background: #edf0f4; color: #68707c; }
+  .wf-hud-row { display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 5px; margin-bottom: 2px; }
+  .wf-hud-row.selected { background: #e3f0fe; }
+  .wf-hud-row .lines { flex: 1; }
+  .wf-hud-foot { display: flex; align-items: center; gap: 5px; margin-top: 7px; padding-top: 6px; border-top: 1px solid #e0e4ea; }
+  .wf-hud-foot .wf-line { flex: 1; }
+  .wf-confirm-sheet { margin-top: 8px; border: 1px dashed #b9c3d0; border-radius: 6px; padding: 7px; background: #fafbfc; }
+  .wf-confirm-sheet .top { display: flex; align-items: center; gap: 5px; margin-bottom: 4px; }
+  .wf-confirm-sheet .wf-btn { width: 42px; height: 13px; }
+  .wf-confirm-sheet .actions { display: flex; justify-content: center; gap: 4px; margin-top: 6px; }
+  .wf-captcha-frame { height: 54px; border-radius: 5px; background: #e9f1fb; border: 1px solid #cfdff3; display: grid; place-items: center; margin-bottom: 4px; position: relative; }
+  .wf-captcha-frame span.big { font-family: var(--font-mono); font-size: 20px; font-weight: 700; letter-spacing: 0.12em; color: #1d2b4f; }
+  .wf-captcha-frame::before, .wf-captcha-frame::after { content: ""; position: absolute; width: 9px; height: 9px; border: 1.5px solid #0a84ff; }
+  .wf-captcha-frame::before { left: 6px; top: 6px; border-right: 0; border-bottom: 0; }
+  .wf-captcha-frame::after { right: 6px; bottom: 6px; border-left: 0; border-top: 0; }
+  .wf-ocr { height: 23px; border: 1px solid #0a84ff; border-radius: 5px; display: grid; place-items: center; font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: #1d2b4f; margin: 4px 0; }
+  .wf-bar { height: 3px; border-radius: 999px; background: #e2e6ec; overflow: hidden; margin-bottom: 4px; }
+  .wf-bar i { display: block; height: 100%; width: 82%; background: #0a84ff; border-radius: 999px; }
+  .wf-mini-actions { display: flex; gap: 4px; margin-top: 5px; }
+  .wf-mini-actions .wf-btn { flex: 1; height: 13px; }
+  .wf-callout { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+  .wf-callout .wf-line { flex: 1; }
+
+  /* vault wireframe */
+  .wf-vault-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .wf-vault-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; border-bottom: 1px solid #d5dbe4; background: #fff; }
+  .wf-vault-top .left { display: flex; align-items: center; gap: 6px; }
+  .wf-vault-grid { display: grid; grid-template-columns: 112px 130px minmax(0, 1fr); flex: 1; min-height: 280px; background: #fff; }
+  .wf-col { padding: 8px 7px; border-right: 1px solid #dfe4ea; min-width: 0; }
+  .wf-col:last-child { border-right: 0; }
+  .wf-col.sys { background: #f6f8fa; }
+  .wf-col-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .wf-col-title { display: flex; align-items: center; gap: 4px; }
+  .wf-sys-row { display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 5px; margin-bottom: 3px; }
+  .wf-sys-row.active { background: #e3f0fe; }
+  .wf-sys-row .wf-sq { width: 12px; height: 12px; border-radius: 4px; }
+  .wf-sys-row .lines { flex: 1; }
+  .wf-mini-search { height: 18px; border: 1px solid #cfd6e0; border-radius: 4px; background: #fff; margin-bottom: 6px; }
+  .wf-tags { display: flex; flex-wrap: wrap; gap: 3px; margin: 6px 0 8px; }
+  .wf-tagmini { height: 11px; width: 25px; border-radius: 999px; background: #e4e8ee; display: inline-block; }
+  .wf-health { border: 1px dashed #c3cad4; border-radius: 5px; padding: 5px; }
+  .wf-target-chip { border: 1px solid #d9dfe8; border-radius: 5px; background: #f8f9fb; padding: 5px; display: flex; align-items: center; gap: 4px; margin-bottom: 7px; }
+  .wf-target-chip .wf-line { flex: 1; }
+  .wf-account-row { display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 5px; margin-bottom: 3px; border: 1px solid transparent; }
+  .wf-account-row.active { background: #e3f0fe; border-color: #a9cdf8; }
+  .wf-avatar { width: 15px; height: 15px; border-radius: 50%; background: #d7e0ec; flex-shrink: 0; display: grid; place-items: center; }
+  .wf-avatar.blue { background: #c7defb; }
+  .wf-account-row .lines { flex: 1; }
+  .wf-lock-dot { width: 8px; height: 8px; border-radius: 2px; border: 1.5px solid #c27a17; display: inline-block; }
+  .wf-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 5px; margin-bottom: 6px; }
+  .wf-detail-head .left { display: flex; align-items: center; gap: 5px; flex: 1; }
+  .wf-avatar.big { width: 22px; height: 22px; border-radius: 7px; background: #c7defb; }
+  .wf-detail-banner { display: flex; align-items: center; gap: 4px; padding: 5px 6px; border-radius: 5px; background: #fff3df; border: 1px solid #f0d4a6; margin-bottom: 6px; }
+  .wf-detail-banner .wf-line { flex: 1; background: #e7c891; }
+  .wf-detail-actions { display: flex; gap: 4px; margin-bottom: 7px; }
+  .wf-detail-actions .wf-btn { width: 48px; height: 14px; }
+  .wf-secret-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 7px; }
+  .wf-secret { border: 1px solid #d9dfe8; border-radius: 5px; background: #f8f9fb; padding: 5px; min-width: 0; }
+  .wf-secret .wf-line + .wf-line { margin-top: 4px; }
+  .wf-info-row { display: flex; align-items: center; gap: 6px; padding: 4px 0; border-bottom: 1px solid #e6e9ee; }
+  .wf-info-row .wf-line:first-child { width: 22%; background: #c6cdd7; flex-shrink: 0; }
+  .wf-info-row .wf-line:last-child { flex: 1; }
+  .wf-vault-foot { display: flex; align-items: center; gap: 4px; margin-top: 7px; }
+
+  /* schema */
+  .keyflow { padding: 16px; margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .kf-box { padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line); background: #f8f9fb; font-size: 11.5px; font-weight: 600; line-height: 1.3; }
+  .kf-box small { display: block; margin-top: 2px; font-size: 9.5px; font-weight: 500; color: var(--ink-3); }
+  .kf-box.blue { background: var(--blue-soft); border-color: #b9d8fb; color: var(--blue-dark); }
+  .kf-box.blue small { color: #3f7fc9; }
+  .kf-box.green { background: var(--green-soft); border-color: #b9e2c4; color: var(--green); }
+  .kf-box.green small { color: #3d8b53; }
+  .kf-arrow { color: var(--ink-3); font-size: 12px; }
+  .db-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .db-card { padding: 14px 15px; }
+  .db-card h3 { margin: 0 0 3px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
+  .db-card h3 code { font-size: 12px; background: #f1f3f6; padding: 1px 5px; border-radius: 5px; }
+  .db-card p { margin: 0 0 9px; font-size: 11.5px; line-height: 1.6; color: var(--ink-2); }
+  .db-card ul { margin: 0; padding: 0 0 0 16px; font-size: 11.5px; line-height: 1.7; color: var(--ink-2); }
+  .db-tag { display: inline-block; font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; margin-left: auto; white-space: nowrap; }
+  .db-tag.vault { background: var(--blue-soft); color: var(--blue-dark); }
+  .db-tag.history { background: var(--green-soft); color: var(--green); }
+  .tables-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .table-card { padding: 0; overflow: hidden; }
+  .table-card-head { padding: 11px 13px 9px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 7px; background: #fbfcfd; }
+  .table-card-head h4 { margin: 0; font-size: 12.5px; font-weight: 700; font-family: var(--font-mono); }
+  .table-card-head .db-tag { font-family: var(--font-sans); }
+  .table-card p { margin: 0; padding: 8px 13px 5px; font-size: 11px; line-height: 1.5; color: var(--ink-3); }
+  .col-table { width: 100%; border-collapse: collapse; font-size: 10.5px; }
+  .col-table th { text-align: left; font-weight: 600; color: var(--ink-3); padding: 4px 8px 4px 13px; font-size: 9.5px; letter-spacing: 0.04em; text-transform: uppercase; border-bottom: 1px solid var(--line); }
+  .col-table th:nth-child(2) { padding-left: 4px; }
+  .col-table td { padding: 4px 8px 4px 13px; border-bottom: 1px solid #f0f2f5; vertical-align: top; line-height: 1.45; color: var(--ink-2); }
+  .col-table tr:last-child td { border-bottom: 0; }
+  .col-table td:first-child { font-family: var(--font-mono); color: var(--ink); font-size: 10px; white-space: nowrap; }
+  .col-table td:nth-child(2) { font-family: var(--font-mono); color: var(--ink-3); font-size: 9.5px; white-space: nowrap; padding-left: 4px; }
+  .col-table td:last-child { padding-right: 12px; padding-bottom: 6px; }
+  .col-table tr td { padding-bottom: 5px; }
+  .rel-card { padding: 14px 16px; margin-top: 12px; }
+  .rel-card h4 { margin: 0 0 9px; font-size: 12.5px; font-weight: 650; }
+  .rel-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--ink-2); }
+  .rel-node { padding: 4px 8px; border-radius: 7px; background: #f5f7f9; border: 1px solid var(--line); font-family: var(--font-mono); font-size: 10.5px; }
+  .rel-node.blue { background: var(--blue-soft); border-color: #b9d8fb; color: var(--blue-dark); }
+  .rel-arrow { color: var(--ink-3); font-size: 11px; }
+  .rel-label { font-size: 9.5px; color: var(--ink-3); }
+  .payload-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+
+  /* code */
+  .code-wrap { position: relative; margin-top: 12px; border-radius: 12px; overflow: hidden; background: #15181d; border: 1px solid #2a2f37; }
+  .code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; background: #1c2026; border-bottom: 1px solid #2a2f37; color: #9aa3b2; font-size: 10.5px; font-family: var(--font-mono); }
+  .code-copy { border: 1px solid #3a404a; background: #242932; color: #c7ced9; font-family: var(--font-sans); font-size: 10px; font-weight: 600; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+  .code-copy:hover { background: #2d333d; color: #fff; }
+  .code-wrap pre { margin: 0; padding: 14px 15px; overflow-x: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: #d9dee8; tab-size: 2; }
+  .code-wrap code { font-family: inherit; font-size: inherit; }
+  .tok-k { color: #8ec5ff; } .tok-s { color: #a8e6c1; } .tok-n { color: #f4cd7a; } .tok-b { color: #e2a8f5; } .tok-c { color: #7f8a9b; }
+  .rule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .rule { padding: 12px 13px; border-radius: 12px; background: #fff; border: 1px solid var(--line); }
+  .rule h4 { margin: 0 0 4px; font-size: 12px; font-weight: 650; display: flex; align-items: center; gap: 6px; }
+  .rule p { margin: 0; font-size: 11.5px; line-height: 1.6; color: var(--ink-2); }
+  .rule .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: inline-block; flex-shrink: 0; }
+  .rule .dot.green { background: var(--green); } .rule .dot.orange { background: #ff9f0a; } .rule .dot.red { background: var(--red); }
+  .callout { display: flex; gap: 9px; padding: 11px 13px; border-radius: 11px; background: var(--blue-soft); border: 1px solid #c5ddfa; color: #164b86; font-size: 12px; line-height: 1.6; margin-top: 12px; }
+  .callout strong { color: #0c3f75; }
+  .callout.warn { background: var(--orange-soft); border-color: #f0d4a6; color: #7a4300; }
+  .callout.warn strong { color: #5d3300; }
+  .ref-table-wrap { overflow-x: auto; margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .ref-table { width: 100%; border-collapse: collapse; font-size: 11.5px; min-width: 560px; }
+  .ref-table th { text-align: left; padding: 9px 12px; background: #fbfcfd; border-bottom: 1px solid var(--line); font-size: 10px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); font-weight: 700; }
+  .ref-table td { padding: 8px 12px; border-bottom: 1px solid #f0f2f5; vertical-align: top; line-height: 1.55; color: var(--ink-2); }
+  .ref-table tr:last-child td { border-bottom: 0; }
+  .ref-table td:first-child { font-family: var(--font-mono); color: var(--ink); font-size: 10.5px; white-space: nowrap; }
+  .ref-table td:nth-child(2) { font-family: var(--font-mono); color: var(--blue-dark); font-size: 10.5px; white-space: nowrap; }
+  .footer-note { padding: 24px 0 0; border-top: 1px solid var(--line); font-size: 11px; color: var(--ink-3); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+  .footer-note a { color: var(--ink-2); }
+  @media (max-width: 960px) {
+    .layout { grid-template-columns: 1fr; gap: 18px; }
+    .toc { position: static; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+    .toc-title, .toc-note { display: none; }
+    .toc a { padding: 5px 8px; }
+    .wf-notes { grid-template-columns: 1fr; }
+    .tables-grid, .db-grid, .payload-grid, .rule-grid { grid-template-columns: 1fr; }
+    .hero { padding-top: 36px; }
+    .wf-card-head { flex-direction: column; }
+    .wf-chips { justify-content: flex-start; margin-left: 33px; }
+  }
+  @media (max-width: 640px) {
+    .spec-top-inner { padding: 0 14px; }
+    .spec-brand .slash, .spec-version { display: none; }
+    .hero { padding: 28px 16px 20px; }
+    .layout { padding: 6px 16px 60px; }
+    .wf-card { padding: 12px; }
+    .spec-top-actions .btn:not(.primary) { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="spec-top">
+  <div class="spec-top-inner">
+    <a class="spec-brand" href="home.html"><img class="spec-logo" src="assets/icon.svg" alt="ClipNest 图标">ClipNest <span class="slash">/</span> 设计规格 <span class="spec-version">v0.2</span></a>
+    <div class="spec-top-actions">
+      <a class="btn" href="fill-recipes.example.json" target="_blank" rel="noopener">示例配方</a>
+      <a class="btn primary" href="index.html">打开高保真原型 →</a>
+    </div>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="eyebrow">Product design specification · v0.2</div>
+  <h1>剪贴板、账号保险箱与自动回填</h1>
+  <p class="lede">四个核心界面、一份保存在本机的 JSON 数据，以及一份“配方不含密码”的声明式填充协议。目标是把 ClipNest 从剪贴板历史工具扩展为打开即用的账号工作台：不设登录，不依赖数据库与后端，同时保持 macOS 原生体验。</p>
+  <div class="meta-row">
+    <span class="meta-chip"><i></i>macOS 14+ · SwiftUI + AppKit</span>
+    <span class="meta-chip"><i></i>剪贴板历史 / 保险箱 / 填充 HUD / 验证码 HUD</span>
+    <span class="meta-chip"><i></i>无需登录 · 打开即用</span>
+    <span class="meta-chip"><i></i>本地优先 · 数据只存本机</span>
+    <span class="meta-chip"><i></i>原型可点击 · 数据均为虚构</span>
+  </div>
+</section>
+
+<div class="layout">
+  <nav class="toc" aria-label="文档目录">
+    <div class="toc-title">目录</div>
+    <a href="#wireframes"><span class="num">01</span>页面线框图</a>
+    <a href="#storage"><span class="num">02</span>本地存储结构</a>
+    <a href="#recipe"><span class="num">03</span>填充配方格式</a>
+    <a href="#rules"><span class="num">04</span>交互与数据约定</a>
+    <a href="#demo"><span class="num">05</span>原型使用说明</a>
+    <div class="toc-note"><strong>配套文件</strong>index.html 高保真原型<br>fill-recipe.schema.json<br>fill-recipes.example.json</div>
+  </nav>
+
+  <main class="content">
+
+    <!-- 01 wireframes -->
+    <section class="doc-section" id="wireframes">
+      <div class="section-head">
+        <span class="kicker">01 · Wireframes</span>
+        <h2>页面线框图</h2>
+        <p>线框图只表达信息层级与操作顺序，不追求视觉细节。蓝色只标记主操作、当前选中与关键确认；圆角数字对应下方的交互说明。四个界面共用左侧导航和同一套 HUD 语言：目标身份永远先于账号列表出现。</p>
+      </div>
+
+      <!-- WF1 clipboard -->
+      <article class="card wf-card">
+        <div class="wf-card-head">
+          <div>
+            <div class="wf-title-row"><span class="wf-num">01</span><h3>剪贴板页</h3></div>
+            <div class="wf-sub">保留现有 ClipNest 的信息架构，把自绘控件替换为原生 toolbar、segmented control 与 search field。</div>
+          </div>
+          <div class="wf-chips"><span class="wf-chip">默认落地页</span><span class="wf-chip">键盘优先</span><span class="wf-chip">敏感内容排除</span></div>
+        </div>
+        <div class="wf-scroll">
+          <div class="wireframe wf-clip">
+            <div class="wf-titlebar"><span class="wf-dots"><i></i><i></i><i></i></span><span class="wf-title">ClipNest</span></div>
+            <div class="wf-body">
+              <aside class="wf-side">
+                <div class="wf-side-brand"><span class="wf-sq blue lg"></span><span class="wf-line w50"></span></div>
+                <div class="wf-nav active"><span class="wf-sq"></span><span class="wf-line w50"></span><span class="wf-tag">A</span></div>
+                <div class="wf-nav"><span class="wf-sq"></span><span class="wf-line w55"></span></div>
+                <div class="wf-nav"><span class="wf-sq"></span><span class="wf-line w45"></span></div>
+                <div class="wf-nav"><span class="wf-sq"></span><span class="wf-line w60"></span></div>
+                <div class="wf-side-card"><div class="wf-line w80"></div><div class="wf-line w60"></div><div class="wf-line w70"></div><div class="wf-btn outline" style="width:100%;height:12px;margin-top:5px;"></div></div>
+              </aside>
+              <div class="wf-main">
+                <div class="wf-head">
+                  <div style="flex:1;"><div class="wf-line w20" style="margin-bottom:6px;"></div><div class="wf-line strong w35" style="margin-bottom:5px;"></div><div class="wf-line w55"></div></div>
+                  <div class="wf-search"><span class="wf-tag">B</span></div>
+                </div>
+                <div class="wf-tabs"><span class="wf-pill active"></span><span class="wf-pill"></span><span class="wf-pill"></span><span class="wf-pill"></span><span class="wf-pill long"></span><span class="wf-tag">C</span></div>
+                <div class="wf-meta"><span class="wf-line w15"></span><span class="wf-line w20"></span><span class="wf-line w10"></span></div>
+                <div class="wf-card-row selected">
+                  <div class="wf-row-top"><div class="left"><span class="wf-sq"></span><span class="wf-line w20"></span><span class="wf-line w25"></span><span class="wf-tag">D</span></div><div class="wf-line w15"></div></div>
+                  <div class="wf-row-body"><div class="wf-thumb"><i></i></div><div class="wf-row-lines"><div class="wf-line w55"></div><div class="wf-line w80" style="margin-top:5px;"></div><div class="wf-line w65"></div></div></div>
+                  <div class="wf-row-actions"><span class="wf-line w20" style="margin-right:auto;"></span><span class="wf-btn"></span><span class="wf-btn ghost"></span><span class="wf-btn ghost" style="width:16px;"></span></div>
+                </div>
+                <div class="wf-card-row">
+                  <div class="wf-row-top"><div class="left"><span class="wf-sq"></span><span class="wf-line w25"></span><span class="wf-line w30"></span></div><div class="wf-line w15"></div></div>
+                  <div class="wf-row-lines"><div class="wf-line w50"></div><div class="wf-line w70" style="margin-top:5px;"></div></div>
+                  <div class="wf-row-actions"><span class="wf-line w20" style="margin-right:auto;"></span><span class="wf-btn"></span><span class="wf-btn ghost"></span><span class="wf-btn ghost" style="width:16px;"></span></div>
+                </div>
+                <div class="wf-card-row">
+                  <div class="wf-row-top"><div class="left"><span class="wf-sq"></span><span class="wf-line w20"></span><span class="wf-line w25"></span></div><div class="wf-line w15"></div></div>
+                  <div class="wf-row-lines"><div class="wf-line w75"></div><div class="wf-line w55" style="margin-top:5px;"></div></div>
+                </div>
+                <div class="wf-status"><span class="wf-tag">E</span><span class="wf-line w20"></span><span class="wf-line w15"></span><span class="wf-line" style="flex:1;"></span><span class="wf-line w20"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="wf-notes">
+          <li><span class="wf-tag">A</span><div><strong>一级导航</strong> 剪贴板、账号保险箱、工具（快捷填充 / 验证码助手）、设置；底部卡片显示已保存的系统与账号数量。</div></li>
+          <li><span class="wf-tag">B</span><div><strong>标题与搜索</strong> 标题下常驻一行隐私说明；搜索框支持 ⌘K 聚焦，右侧垃圾桶只清理“未固定”记录。</div></li>
+          <li><span class="wf-tag">C</span><div><strong>类型分段</strong> 全部 / 文本 / 图片 / 链接 / 文件 / 已固定，每项带实时数量；切换筛选不离开当前页。</div></li>
+          <li><span class="wf-tag">D</span><div><strong>记录卡片</strong> 顶部是来源 App、类型与时间；中部是内容预览；底部是元信息与复制 / 翻译 / 删除。选中态只描边，不改变内容布局。</div></li>
+          <li><span class="wf-tag">E</span><div><strong>底部状态栏</strong> 监听状态、密码管理器排除、本地占用与保留周期；状态栏不承载操作按钮。</div></li>
+          <li><span class="wf-tag" style="background:#e6f0fd;color:#0066d6;">规则</span><div><strong>密码永不进入这里</strong> 自身复制密码时写 transient/concealed 标记并 30 秒清除；OTP、卡号等敏感内容默认不落盘。</div></li>
+        </ul>
+      </article>
+
+      <!-- WF2 vault -->
+      <article class="card wf-card">
+        <div class="wf-card-head">
+          <div>
+            <div class="wf-title-row"><span class="wf-num">02</span><h3>保险箱三栏</h3></div>
+            <div class="wf-sub">系统 → 角色分组 → 账号详情。左侧 App 导航不计入三栏；高权限账号在详情顶部和填充前各确认一次。</div>
+          </div>
+          <div class="wf-chips"><span class="wf-chip">系统 / 账号 / 详情</span><span class="wf-chip">角色标签</span><span class="wf-chip">无需登录</span></div>
+        </div>
+        <div class="wf-scroll">
+          <div class="wireframe wf-vault">
+            <div class="wf-titlebar"><span class="wf-dots"><i></i><i></i><i></i></span><span class="wf-title">ClipNest</span></div>
+            <div class="wf-body">
+              <aside class="wf-side slim">
+                <span class="wf-sq blue lg"></span>
+                <span class="wf-sq"></span><span class="wf-sq"></span><span class="wf-sq"></span>
+                <span class="wf-tag">A</span>
+                <div style="margin-top:auto;"><span class="wf-sq"></span></div>
+              </aside>
+              <div class="wf-vault-main">
+                <div class="wf-vault-top">
+                  <div class="left"><span class="wf-line strong w20"></span><span class="wf-group-badge">已就绪</span><span class="wf-tag">F</span></div>
+                  <div class="left"><span class="wf-line w15"></span><span class="wf-btn outline" style="width:26px;"></span></div>
+                </div>
+                <div class="wf-vault-grid">
+                  <div class="wf-col sys">
+                    <div class="wf-col-head"><div class="wf-col-title"><span class="wf-line strong w35"></span><span class="wf-tag">B</span></div><span class="wf-sq"></span></div>
+                    <div class="wf-mini-search"></div>
+                    <div class="wf-sys-row active"><span class="wf-sq blue"></span><span class="lines"><span class="wf-line w75"></span><span class="wf-line w55"></span></span></div>
+                    <div class="wf-sys-row"><span class="wf-sq"></span><span class="lines"><span class="wf-line w65"></span><span class="wf-line w50"></span></span></div>
+                    <div class="wf-sys-row"><span class="wf-sq"></span><span class="lines"><span class="wf-line w80"></span><span class="wf-line w45"></span></span></div>
+                    <div class="wf-sys-row"><span class="wf-sq"></span><span class="lines"><span class="wf-line w60"></span><span class="wf-line w55"></span></span></div>
+                    <div class="wf-line w20" style="margin:8px 0 4px;"></div>
+                    <div class="wf-tags"><span class="wf-tagmini"></span><span class="wf-tagmini"></span><span class="wf-tagmini"></span><span class="wf-tagmini"></span></div>
+                    <div class="wf-health"><div class="wf-line w45" style="background:#c6cdd7;"></div><div class="wf-line w90" style="margin-top:4px;"></div><div class="wf-line w70" style="margin-top:4px;"></div></div>
+                  </div>
+                  <div class="wf-col">
+                    <div class="wf-col-head"><div class="wf-col-title"><span class="wf-line strong w45"></span><span class="wf-tag">C</span></div><span class="wf-sq"></span></div>
+                    <div class="wf-target-chip"><span class="wf-sq soft"></span><span class="wf-line w70"></span></div>
+                    <div class="wf-group-label"><span class="wf-group-badge">管理员 · 1</span></div>
+                    <div class="wf-account-row active"><span class="wf-avatar blue"></span><span class="lines"><span class="wf-line w75"></span><span class="wf-line w55"></span></span><span class="wf-lock-dot"></span></div>
+                    <div class="wf-group-label"><span class="wf-group-badge gray">普通成员 · 2</span></div>
+                    <div class="wf-account-row"><span class="wf-avatar"></span><span class="lines"><span class="wf-line w65"></span><span class="wf-line w50"></span></span></div>
+                    <div class="wf-account-row"><span class="wf-avatar"></span><span class="lines"><span class="wf-line w70"></span><span class="wf-line w45"></span></span></div>
+                  </div>
+                  <div class="wf-col">
+                    <div class="wf-detail-head">
+                      <div class="left"><span class="wf-avatar big"></span><div style="flex:1;"><span class="wf-line w35" style="background:#c6cdd7;"></span><span class="wf-line w55" style="margin-top:4px;"></span><span class="wf-line strong w70" style="margin-top:5px;"></span></div></div>
+                      <div style="display:flex;gap:3px;"><span class="wf-sq soft"></span><span class="wf-sq soft"></span><span class="wf-sq soft"></span></div>
+                    </div>
+                    <div class="wf-detail-banner"><span class="wf-tag">E</span><span class="wf-line"></span></div>
+                    <div class="wf-detail-actions"><span class="wf-btn" style="width:62px;"></span><span class="wf-btn ghost"></span><span class="wf-btn ghost"></span></div>
+                    <div class="wf-secret-row">
+                      <div class="wf-secret"><span class="wf-line w45"></span><span class="wf-line w80" style="background:#c6cdd7;"></span></div>
+                      <div class="wf-secret"><span class="wf-line w35"></span><span class="wf-line w70" style="background:#c6cdd7;"></span></div>
+                      <div class="wf-secret"><span class="wf-line w55"></span><span class="wf-line w60" style="background:#c6cdd7;"></span></div>
+                    </div>
+                    <div class="wf-info-row"><span class="wf-line"></span><span class="wf-line"></span></div>
+                    <div class="wf-info-row"><span class="wf-line"></span><span class="wf-line"></span></div>
+                    <div class="wf-info-row"><span class="wf-line"></span><span class="wf-line"></span></div>
+                    <div class="wf-info-row"><span class="wf-line"></span><span class="wf-line"></span></div>
+                    <div class="wf-vault-foot"><span class="wf-tag">D</span><span class="wf-line w80"></span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="wf-notes">
+          <li><span class="wf-tag">A</span><div><strong>全局侧栏</strong> 保险箱内收窄为图标栏，只保留一级入口；三栏从它右侧开始计算，避免和“系统列”重复。</div></li>
+          <li><span class="wf-tag">B</span><div><strong>系统列</strong> 搜索、系统列表、标签与密码健康卡片。系统行显示“账号数 · 权限种类”，选中态是白底卡片而非重色块。</div></li>
+          <li><span class="wf-tag">C</span><div><strong>账号列</strong> 顶部是当前系统与匹配目标；账号严格按角色分组，组头显示角色徽标和数量。行内只显示用户名、上次使用、收藏与“需确认”标记。</div></li>
+          <li><span class="wf-tag">D</span><div><strong>详情列</strong> 头部是角色、系统、用户名；中部是主操作与三个密钥卡片（用户名 / 密码 / TOTP）；下部是登录入口、备注、标签、改密信息与历史密码。</div></li>
+          <li><span class="wf-tag">E</span><div><strong>高权限提示</strong> 管理员、主管等角色在详情顶部固定显示“每次填充需 Touch ID 确认”，对应账号行带锁标记；普通账号只显示目标匹配说明。</div></li>
+          <li><span class="wf-tag">F</span><div><strong>无需登录</strong> 不设主密码与锁定态，点击侧边栏“账号保险箱”直接进入三栏；侧边栏卡片显示已保存的系统与账号数量，点击即可回到保险箱。</div></li>
+          <li><span class="wf-tag" style="background:#e6f0fd;color:#0066d6;">规则</span><div><strong>角色只是标签</strong> 不是权限系统。高权限账号默认开启“填充前确认”，普通账号选中后直接填入。</div></li>
+        </ul>
+      </article>
+
+      <!-- WF3 fill HUD -->
+      <article class="card wf-card">
+        <div class="wf-card-head">
+          <div>
+            <div class="wf-title-row"><span class="wf-num">03</span><h3>填充 HUD</h3></div>
+            <div class="wf-sub">非激活浮动面板 + 模拟目标窗口。快捷键在登录框触发；目标身份、角色分组与“不自动提交”必须在同一屏内可见。</div>
+          </div>
+          <div class="wf-chips"><span class="wf-chip">⌘⇧F</span><span class="wf-chip">非激活 NSPanel</span><span class="wf-chip">默认不提交</span></div>
+        </div>
+        <div class="wf-scroll">
+          <div class="wf-canvas">
+            <div class="wf-target">
+              <div class="wf-target-top"><span class="wf-dots"><i></i><i></i><i></i></span><span class="wf-line w25"></span><span class="wf-tag">A</span></div>
+              <div class="wf-target-logo"></div>
+              <div class="wf-target-title"><span class="wf-line strong w30"></span></div>
+              <div class="wf-target-sub"><span class="wf-line w45"></span></div>
+              <div class="wf-field"><span class="wf-line w20"></span><div class="wf-input filled"></div></div>
+              <div class="wf-field"><span class="wf-line w20"></span><div class="wf-input filled"></div></div>
+              <div class="wf-captcha-row"><div class="wf-field"><span class="wf-line w25"></span><div class="wf-input"></div></div><div class="wf-captcha-box">7K9P</div></div>
+              <div class="wf-link-line"><span class="wf-line"></span></div>
+              <div class="wf-btn wide"></div>
+              <div class="wf-target-sub" style="margin:6px 0 0;"><span class="wf-line w40"></span></div>
+            </div>
+            <div class="wf-hud">
+              <div class="wf-hud-head"><span class="wf-sq blue"></span><div class="lines"><span class="wf-line w45"></span><span class="wf-line w60" style="margin-top:3px;"></span></div><span class="wf-tag">B</span></div>
+              <div class="wf-hud-search"><span class="wf-sq soft"></span><span class="wf-line"></span><span class="wf-line w10"></span></div>
+              <div class="wf-group-label"><span class="wf-group-badge">管理员 · 1</span><span class="wf-line w15" style="margin-left:auto;"></span></div>
+              <div class="wf-hud-row selected"><span class="wf-avatar blue"></span><span class="lines"><span class="wf-line w55"></span><span class="wf-line w40" style="margin-top:3px;"></span></span><span class="wf-lock-dot"></span><span class="wf-tag">C</span></div>
+              <div class="wf-group-label"><span class="wf-group-badge gray">普通成员 · 2</span><span class="wf-line w15" style="margin-left:auto;"></span></div>
+              <div class="wf-hud-row"><span class="wf-avatar"></span><span class="lines"><span class="wf-line w50"></span><span class="wf-line w35" style="margin-top:3px;"></span></span></div>
+              <div class="wf-hud-row"><span class="wf-avatar"></span><span class="lines"><span class="wf-line w55"></span><span class="wf-line w35" style="margin-top:3px;"></span></span></div>
+              <div class="wf-hud-foot"><span class="wf-tag">D</span><span class="wf-line w15"></span><span class="wf-line w15"></span><span class="wf-line w15"></span><span class="wf-line" style="flex:1;"></span></div>
+              <div class="wf-confirm-sheet">
+                <div class="top"><span class="wf-sq soft"></span><span class="wf-line w45" style="background:#c6cdd7;"></span><span class="wf-tag">E</span></div>
+                <div class="wf-line w90"></div><div class="wf-line w70" style="margin-top:4px;"></div>
+                <div class="actions"><span class="wf-btn ghost"></span><span class="wf-btn"></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <ul class="wf-notes">
+          <li><span class="wf-tag">A</span><div><strong>目标窗口</strong> 顶部标题栏与模拟标签让评审明确这是“另一个 App”；账号、密码、验证码三个字段。填充后字段变绿并出现“已填入 2 个字段 · 未自动提交”。</div></li>
+          <li><span class="wf-tag">B</span><div><strong>目标身份</strong> HUD 顶部先显示“填充到当前窗口 · 已匹配”与目标系统名，再显示账号列表。匹配不到目标时整个列表不出现，只给“绑定当前窗口”入口。</div></li>
+          <li><span class="wf-tag">C</span><div><strong>角色分组与选中</strong> 管理员、普通成员分组；选中行用浅蓝底。高权限账号行尾显示锁图标与“需确认”，普通账号直接 Enter 填充。</div></li>
+          <li><span class="wf-tag">D</span><div><strong>键盘操作</strong> 搜索框默认聚焦；↑↓ 移动、Enter 填充、Esc 取消；底部固定显示快捷键提示、“手动复制”与“验证码”入口。</div></li>
+          <li><span class="wf-tag">E</span><div><strong>确认层</strong> 选中管理员账号后，HUD 内容整体切换为 Touch ID 确认层（线框里叠在下方表示同一面板的第二种状态）；验证中不可重复提交。</div></li>
+          <li><span class="wf-tag" style="background:#fff3e0;color:#b25e00;">回退</span><div><strong>手动复制入口</strong> HUD 底部固定“手动复制”；目标窗口字段下方固定“自动填充没生效？手动复制账号密码”。面板逐项列出账号 / 密码 / 动态码与独立「复制」按钮，并给出三步粘贴说明；无法自动填充时自动展开该面板。</div></li>
+          <li><span class="wf-tag" style="background:#e6f0fd;color:#0066d6;">规则</span><div><strong>默认不提交</strong> 填完即停，最终点击“登录”由用户完成；两步登录的“下一步”只有配方显式允许才自动点击。</div></li>
+        </ul>
+      </article>
+
+      <!-- WF4 captcha HUD -->
+      <article class="card wf-card">
+        <div class="wf-card-head">
+          <div>
+            <div class="wf-title-row"><span class="wf-num">04</span><h3>验证码 HUD</h3></div>
+            <div class="wf-sub">只处理用户主动触发的图形验证码；TOTP 与短信码走不同路径。截图、识别、候选修正、填入都在本机完成。</div>
+          </div>
+          <div class="wf-chips"><span class="wf-chip">⌘⇧V</span><span class="wf-chip">ScreenCaptureKit + Vision</span><span class="wf-chip">本地处理</span></div>
+        </div>
+        <div class="wf-scroll">
+          <div class="wf-canvas">
+            <div class="wf-target">
+              <div class="wf-target-top"><span class="wf-dots"><i></i><i></i><i></i></span><span class="wf-line w25"></span><span class="wf-tag">A</span></div>
+              <div class="wf-target-logo"></div>
+              <div class="wf-target-title"><span class="wf-line strong w30"></span></div>
+              <div class="wf-target-sub"><span class="wf-line w50"></span></div>
+              <div class="wf-field"><span class="wf-line w20"></span><div class="wf-input filled"></div></div>
+              <div class="wf-field"><span class="wf-line w20"></span><div class="wf-input filled"></div></div>
+              <div class="wf-field"><span class="wf-line w25"></span><div class="wf-input"></div></div>
+              <div style="display:flex;align-items:center;justify-content:space-between;border:1px solid #cfdff3;background:#e9f1fb;border-radius:4px;padding:4px 6px;margin-bottom:7px;"><span class="wf-captcha-box" style="border:0;background:transparent;width:auto;">7K9P</span><span class="wf-line w20" style="background:#8bbcf8;"></span></div>
+              <div class="wf-btn wide"></div>
+              <div class="wf-target-sub" style="margin:6px 0 0;"><span class="wf-line w45"></span></div>
+            </div>
+            <div class="wf-hud">
+              <div class="wf-hud-head"><span class="wf-sq blue"></span><div class="lines"><span class="wf-line w45"></span><span class="wf-line w55" style="margin-top:3px;"></span></div><span class="wf-tag">B</span></div>
+              <div class="wf-captcha-frame"><span class="big">7K9P</span></div>
+              <div style="display:flex;justify-content:space-between;margin-bottom:5px;"><span class="wf-line w25"></span><span class="wf-line w25" style="background:#a8d8b6;"></span></div>
+              <div class="wf-line w25" style="margin-bottom:3px;"></div>
+              <div class="wf-ocr">7K9P <span class="wf-tag" style="margin-left:5px;">C</span></div>
+              <div class="wf-bar"><i></i></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;"><span class="wf-line w20"></span><span class="wf-line w25" style="background:#a8d8b6;"></span><span class="wf-tag">D</span></div>
+              <div class="wf-btn wide"></div>
+              <div class="wf-mini-actions"><span class="wf-btn ghost"></span><span class="wf-btn ghost"></span><span class="wf-tag">E</span></div>
+              <div class="wf-hud-foot"><span class="wf-tag">F</span><span class="wf-line w35"></span><span class="wf-line" style="flex:1;"></span><span class="wf-line w25"></span></div>
+            </div>
+          </div>
+        </div>
+        <ul class="wf-notes">
+          <li><span class="wf-tag">A</span><div><strong>目标窗口</strong> 账号密码已由前一步填入，验证码字段等待。目标窗口下方提供“换一张”，重新生成后自动触发重新识别。</div></li>
+          <li><span class="wf-tag">B</span><div><strong>截图区域</strong> 用四角框标记裁剪范围，底部显示“已截取验证码区域 / 不上传、不落盘”；截图只存在内存，识别结束即丢弃。</div></li>
+          <li><span class="wf-tag">C</span><div><strong>可编辑候选</strong> OCR 结果始终可编辑；高置信度可直接填入，低置信度先让用户核对。输入框使用等宽字体并加大字距，便于逐字比对。</div></li>
+          <li><span class="wf-tag">D</span><div><strong>置信度</strong> 百分比 + 细进度条 + 一句行动建议。≥85% 绿色；70–84% 橙色“建议核对”；&lt;70% 红色“请核对或手动输入”。</div></li>
+          <li><span class="wf-tag">E</span><div><strong>操作区</strong> 主按钮“填入验证码”；次按钮“重新识别”“复制验证码”和“手动输入”。复制用于目标窗口不支持自动写入时手动粘贴；不提供自动刷新、循环重试或自动提交。</div></li>
+          <li><span class="wf-tag">F</span><div><strong>底部约束</strong> “截图只在内存处理”与“失败 3 次后停止识别”。滑块、点选、拼图类验证码不进入此流程，只提示人工完成。</div></li>
+        </ul>
+      </article>
+    </section>
+
+    <!-- 02 storage -->
+    <section class="doc-section" id="storage">
+      <div class="section-head">
+        <span class="kicker">02 · Local storage</span>
+        <h2>本地存储结构</h2>
+        <p>原型不使用数据库，也没有后端：系统、账号、剪贴板记录与偏好序列化成一份 JSON，写入浏览器 <code>localStorage</code> 的 <code>clipnest.local.v1</code> 键。原生版可以把同一份 JSON 原样落到 <code>~/Library/Application Support/ClipNest/local-data.json</code>。当前保存的都是测试数据，因此不做加密、密钥派生或访问审计。</p>
+      </div>
+
+      <div class="card keyflow" aria-label="本地保存流程">
+        <div class="kf-box">用户操作<small>固定 / 删除 / 收藏 / 填充</small></div><span class="kf-arrow">→</span>
+        <div class="kf-box blue">更新内存数据<small>SYSTEMS · CLIP_ITEMS · state</small></div><span class="kf-arrow">→</span>
+        <div class="kf-box blue">localDataPayload()<small>version + savedAt + 数据 + settings</small></div><span class="kf-arrow">→</span>
+        <div class="kf-box green">localStorage 写入<small>JSON.stringify · 整体覆盖</small></div><span class="kf-arrow">→</span>
+        <div class="kf-box">loadLocalData()<small>刷新时读取并回填界面</small></div>
+      </div>
+      <div class="callout"><span>ⓘ</span><div><strong>每次变更整体写回，读取失败自动回退。</strong> 固定、删除、清空历史、收藏、填充后更新“最近使用”、切换开关、修改保留时长都会立刻调用 <code>saveLocalData()</code>；刷新页面时 <code>loadLocalData()</code> 校验 <code>version === 1</code> 且 <code>systems</code>、<code>clipboardItems</code> 为数组，否则回退到内置演示数据。深浅色主题单独存在 <code>clipnest-theme</code> 键。</div></div>
+
+      <div class="db-grid" style="margin-top:12px;">
+        <div class="card db-card">
+          <h3><code>clipnest.local.v1</code><span class="db-tag vault">localStorage · JSON</span></h3>
+          <p>单个键保存全部业务数据，读取后直接成为 <code>SYSTEMS</code> 与 <code>CLIP_ITEMS</code>，无需建表、ORM 或迁移脚本。</p>
+          <ul>
+            <li>浏览器按来源隔离，<code>file://</code> 与本地服务各自独立</li>
+            <li>容量约 5 MB；原型只存文本与元信息，图片用占位描述</li>
+            <li>无网络请求，数据不会离开这台电脑</li>
+            <li>设置页“导出 JSON”得到的就是这份结构的格式化副本</li>
+          </ul>
+        </div>
+        <div class="card db-card">
+          <h3><code>local-data.json</code><span class="db-tag history">原生版落地</span></h3>
+          <p>SwiftUI / AppKit 版本沿用同一结构，用 <code>JSONEncoder</code> 写入 Application Support；轻量偏好也可放 <code>UserDefaults</code>。</p>
+          <ul>
+            <li>原子写入（先写临时文件再替换），避免半截文件</li>
+            <li>启动时解码失败则备份旧文件并载入内置示例</li>
+            <li>剪贴板图片可另存 <code>Blobs/</code>，JSON 内只留文件名</li>
+            <li>以后要接真实账号时再补加密层，字段结构无需改动</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tables-grid">
+        <div class="card table-card">
+          <div class="table-card-head"><h4>根对象</h4><span class="db-tag vault">顶层字段</span></div>
+          <p>导出文件与 localStorage 中保存的是同一个对象。</p>
+          <table class="col-table">
+            <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>version</td><td>number</td><td>结构版本，当前固定为 1；不兼容变更时递增</td></tr>
+              <tr><td>savedAt</td><td>string</td><td>最近一次保存时间，ISO 8601</td></tr>
+              <tr><td>systems</td><td>System[]</td><td>系统及所属账号，见下表</td></tr>
+              <tr><td>clipboardItems</td><td>ClipItem[]</td><td>剪贴板历史记录</td></tr>
+              <tr><td>settings</td><td>object</td><td>retentionDays、switches[]</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h4>System</h4><span class="db-tag vault">系统</span></div>
+          <p>一个系统对应一个登录入口，可包含多个不同权限的账号。</p>
+          <table class="col-table">
+            <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>id</td><td>string</td><td>稳定标识，同时用于填充规则的 systemId</td></tr>
+              <tr><td>name / category</td><td>string</td><td>系统名称与分类</td></tr>
+              <tr><td>mark / color</td><td>string</td><td>列表头像文字与主色</td></tr>
+              <tr><td>targetText</td><td>string</td><td>匹配目标提示，例如“企业微信 macOS · work.weixin.qq.com”</td></tr>
+              <tr><td>loginSub</td><td>string</td><td>模拟登录窗口的副标题</td></tr>
+              <tr><td>tags</td><td>string[]</td><td>用于左侧标签筛选</td></tr>
+              <tr><td>accounts</td><td>Account[]</td><td>该系统的账号列表</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h4>Account</h4><span class="db-tag vault">账号</span></div>
+          <p>权限通过角色与标记表达，不是真正的权限系统。</p>
+          <table class="col-table">
+            <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>id</td><td>string</td><td>账号唯一标识</td></tr>
+              <tr><td>systemId</td><td>string</td><td>所属系统，加载时由程序自动补齐</td></tr>
+              <tr><td>role / tone / avatar</td><td>string</td><td>角色名、颜色与头像文字</td></tr>
+              <tr><td>username / password</td><td>string</td><td>用于回填的账号与密码（测试数据）</td></tr>
+              <tr><td>totpCodes</td><td>string[]</td><td>演示用动态码池，按 30 秒时隙轮换</td></tr>
+              <tr><td>note / tags</td><td>string / string[]</td><td>备注与标签</td></tr>
+              <tr><td>favorite</td><td>boolean</td><td>收藏标记</td></tr>
+              <tr><td>requireBiometric / requireConfirm</td><td>boolean</td><td>填充前是否进入 Touch ID 确认层</td></tr>
+              <tr><td>lastUsed</td><td>string</td><td>最近使用时间；填充后更新为“刚刚”</td></tr>
+              <tr><td>changed / rotation</td><td>string / number</td><td>改密日期与轮换周期（天）</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h4>ClipItem</h4><span class="db-tag history">剪贴板历史</span></div>
+          <p>文本类记录直接存文本；图片与文件只存描述与元信息。</p>
+          <table class="col-table">
+            <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>id</td><td>number</td><td>递增序号，用于选中与操作</td></tr>
+              <tr><td>kind</td><td>string</td><td>text / image / link / file</td></tr>
+              <tr><td>source / appMark / appColor</td><td>string</td><td>来源应用名称、角标与颜色</td></tr>
+              <tr><td>time</td><td>string</td><td>复制时间，列表展示用</td></tr>
+              <tr><td>pinned</td><td>boolean</td><td>是否固定在顶部</td></tr>
+              <tr><td>title / text</td><td>string</td><td>卡片标题与正文预览</td></tr>
+              <tr><td>meta</td><td>string</td><td>字符数、行数或文件大小</td></tr>
+              <tr><td>strong / link</td><td>boolean</td><td>是否强调显示、是否渲染为链接</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card table-card">
+          <div class="table-card-head"><h4>settings</h4><span class="db-tag vault">偏好</span></div>
+          <p>只存偏好，跟随数据一起写入同一个 JSON。</p>
+          <table class="col-table">
+            <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+            <tbody>
+              <tr><td>retentionDays</td><td>number</td><td>剪贴板历史保留时长：7 / 30 / 90 天</td></tr>
+              <tr><td>switches</td><td>boolean[]</td><td>按界面顺序保存的开关状态；固定关闭项不参与</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card rel-card">
+        <h4>关系与边界</h4>
+        <div class="rel-flow">
+          <span class="rel-node blue">systems</span><span class="rel-arrow">1 ── N</span><span class="rel-node blue">accounts</span>
+          <span class="rel-arrow">·</span><span class="rel-node">clipboardItems</span><span class="rel-label">独立数组</span>
+          <span class="rel-arrow">·</span><span class="rel-node">settings</span><span class="rel-label">独立对象</span>
+        </div>
+      </div>
+
+      <div class="payload-grid">
+        <div class="code-wrap">
+          <div class="code-head"><span>clipnest.local.v1 · 根结构（节选）</span><button class="code-copy" type="button" data-copy>复制</button></div>
+          <pre><code class="code-json">{
+  "version": 1,
+  "savedAt": "2026-12-18T04:20:11.482Z",
+  "systems": [
+    {
+      "id": "wecom",
+      "name": "企业微信",
+      "category": "协同办公",
+      "tags": ["生产", "协同办公"],
+      "accounts": ["..."]
+    }
+  ],
+  "clipboardItems": [
+    {
+      "id": 2,
+      "kind": "text",
+      "source": "Weworkmac",
+      "pinned": true,
+      "title": "纯文本 · Weworkmac（2 次复制）",
+      "text": "13999309605",
+      "meta": "11 字符 · 1 行"
+    }
+  ],
+  "settings": {
+    "retentionDays": 30,
+    "switches": [true, true, false]
+  }
+}</code></pre>
+        </div>
+        <div class="code-wrap">
+          <div class="code-head"><span>accounts[0] · 账号对象示例</span><button class="code-copy" type="button" data-copy>复制</button></div>
+          <pre><code class="code-json">{
+  "id": "wecom-admin",
+  "systemId": "wecom",
+  "role": "管理员",
+  "tone": "red",
+  "avatar": "林",
+  "username": "admin@clipnest",
+  "password": "Calm@2026!WeCom",
+  "totpCodes": ["482193", "731904"],
+  "note": "用于审批与后台管理；每 90 天轮换一次。",
+  "tags": ["生产", "高权限"],
+  "favorite": true,
+  "requireBiometric": true,
+  "requireConfirm": true,
+  "lastUsed": "今天 10:42",
+  "changed": "2026-11-02",
+  "rotation": 90
+}</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 recipe -->
+    <section class="doc-section" id="recipe">
+      <div class="section-head">
+        <span class="kicker">03 · Fill recipe</span>
+        <h2>填充配方格式</h2>
+        <p>配方是声明式的“字段定位 + 步骤”协议，<strong>不包含任何凭据</strong>。它只引用账号里的 username / password / totp / extra 字段，并且不能授权自动提交。机器可读定义见 <a href="fill-recipe.schema.json" target="_blank" rel="noopener">fill-recipe.schema.json</a>，可运行示例见 <a href="fill-recipes.example.json" target="_blank" rel="noopener">fill-recipes.example.json</a>。</p>
+      </div>
+
+      <div class="rule-grid">
+        <div class="rule"><h4><span class="dot"></span>不保存密码</h4><p>配方只写 <code>"value": "password"</code> 或 <code>{"extra":"company"}</code>，运行时从本地保存的账号数据取值，配方本身不含密码。</p></div>
+        <div class="rule"><h4><span class="dot green"></span>精确目标</h4><p>Web 只接受精确 origin（默认 https，localhost 例外），禁止通配符、路径与 userinfo；原生应用用 Bundle ID / 进程名，窗口标题只作缩小范围。</p></div>
+        <div class="rule"><h4><span class="dot orange"></span>最终提交永远手动</h4><p><code>submit</code> 固定为 <code>manual</code>。只有 <code>next</code> 动作且 <code>auto: true</code> 时才允许点击“下一步/继续”，且不得指向“登录/提交/确认”按钮。</p></div>
+        <div class="rule"><h4><span class="dot red"></span>验证码需用户触发</h4><p><code>assistCaptcha</code> 只打开助手，不后台循环、不自动刷新、不接第三方打码平台；滑块、点选类验证码不进入配方。</p></div>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>fill-recipes.example.json · 企业微信（macOS + Web）</span><button class="code-copy" type="button" data-copy>复制</button></div>
+        <pre><code class="code-json">{
+  "schemaVersion": 1,
+  "systemId": "sys_wecom",
+  "displayName": "企业微信",
+  "targets": [
+    { "type": "macos", "bundleId": "com.tencent.WeWorkMac", "windowTitlePattern": "企业微信|WeCom", "priority": 80 },
+    { "type": "web", "origins": ["https://work.weixin.qq.com"], "pathPrefix": "/wework_admin/", "priority": 60 }
+  ],
+  "steps": [
+    {
+      "id": "account",
+      "action": "fill",
+      "value": "username",
+      "field": {
+        "ax": { "role": "AXTextField", "identifier": "login_account" },
+        "web": { "css": "input[name=\"account\"]", "autocomplete": "username" }
+      },
+      "timeoutMs": 3000
+    },
+    {
+      "id": "password",
+      "action": "fill",
+      "value": "password",
+      "field": {
+        "ax": { "role": "AXSecureTextField", "index": 0 },
+        "web": { "css": "input[type=\"password\"]", "autocomplete": "current-password" }
+      },
+      "timeoutMs": 3000
+    },
+    {
+      "id": "otp",
+      "action": "fill",
+      "value": "totp",
+      "field": {
+        "ax": { "role": "AXTextField", "placeholder": "验证码" },
+        "web": { "autocomplete": "one-time-code", "css": "input[name=\"otp\"]" }
+      },
+      "optional": true
+    },
+    {
+      "id": "captcha",
+      "action": "assistCaptcha",
+      "field": {
+        "ax": { "role": "AXTextField", "identifier": "captcha_input" },
+        "web": { "css": "input[name=\"captcha\"]" }
+      },
+      "optional": true
+    }
+  ],
+  "submit": "manual",
+  "fallbacks": ["axSetValue", "syntheticKey", "clipboardWithConsent"]
+}</code></pre>
+      </div>
+
+      <div class="code-wrap">
+        <div class="code-head"><span>两步登录示例 · 用 next + waitFor 表达页面切换</span><button class="code-copy" type="button" data-copy>复制</button></div>
+        <pre><code class="code-json">{
+  "schemaVersion": 1,
+  "systemId": "sys_oa",
+  "targets": [
+    { "type": "web", "origins": ["https://oa.example.com"], "pathPrefix": "/login", "priority": 70 }
+  ],
+  "steps": [
+    { "id": "account", "action": "fill", "value": "username",
+      "field": { "web": { "css": "input[name=\"username\"]", "autocomplete": "username" } } },
+    { "id": "next", "action": "next", "auto": true,
+      "field": { "web": { "css": "button.next-step", "label": "下一步" } } },
+    { "id": "wait_password", "action": "waitFor", "timeoutMs": 6000,
+      "field": { "web": { "css": "input[type=\"password\"]" } } },
+    { "id": "password", "action": "fill", "value": "password",
+      "field": { "web": { "css": "input[type=\"password\"]", "autocomplete": "current-password" } } },
+    { "id": "company", "action": "fill", "value": { "extra": "company" }, "optional": true,
+      "field": { "web": { "css": "input[name=\"companyCode\"]", "label": "公司代码" } } },
+    { "id": "captcha", "action": "assistCaptcha", "optional": true,
+      "field": { "web": { "css": "input[name=\"captcha\"]" } } }
+  ],
+  "submit": "manual"
+}</code></pre>
+      </div>
+
+      <div class="ref-table-wrap">
+        <table class="ref-table">
+          <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>schemaVersion</td><td>1</td><td>配方版本，当前固定为 1；不兼容变更时递增。</td></tr>
+            <tr><td>systemId</td><td>string</td><td><code>sys_</code> 前缀；必须与保险库中的 systems.id 一致，不信任外部输入。</td></tr>
+            <tr><td>targets[]</td><td>array</td><td>macos / windows / web 三类目标，至少 1 项、最多 8 项；priority 只用于排序，不替代用户确认。</td></tr>
+            <tr><td>steps[]</td><td>array</td><td>按顺序执行；每步都有 <code>id</code>、<code>action</code>、<code>field</code>、<code>optional</code>、<code>timeoutMs</code>。超时后停在当前步骤，不自动重试提交。</td></tr>
+            <tr><td>submit</td><td>"manual"</td><td>v1 固定值；配方无法授权自动提交。</td></tr>
+            <tr><td>fallbacks[]</td><td>array</td><td>原生写入回退顺序：<code>axSetValue</code> → <code>syntheticKey</code> → <code>clipboardWithConsent</code>。最后一项必须由用户显式确认。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="ref-table-wrap">
+        <table class="ref-table">
+          <thead><tr><th>action</th><th>必填</th><th>行为</th></tr></thead>
+          <tbody>
+            <tr><td>fill</td><td>value + field</td><td>把 <code>username / password / totp / {"extra":"key"}</code> 写入定位到的字段；先校验目标系统，再等待字段出现。</td></tr>
+            <tr><td>next</td><td>field</td><td>点击“下一步/继续/切换账套”等非最终提交控件；<code>auto</code> 默认 false，为 true 时才自动点击。</td></tr>
+            <tr><td>waitFor</td><td>field</td><td>等待下一步页面或字段出现，最长 <code>timeoutMs</code>；不产生点击或提交。</td></tr>
+            <tr><td>assistCaptcha</td><td>field</td><td>打开验证码 HUD，由用户触发识别与确认填入；不自动刷新、不循环识别。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="ref-table-wrap">
+        <table class="ref-table">
+          <thead><tr><th>定位器</th><th>可用字段</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>field.ax</td><td>role / subrole / identifier / title / placeholder / index</td><td>原生应用辅助功能属性；至少一项，index 只作辅助消歧。</td></tr>
+            <tr><td>field.web</td><td>css / autocomplete / type / name / id / label / placeholder / frame / index</td><td>网页 DOM 定位；CSS 选择器受限，禁止 <code>:has()</code> 与伪元素。frame 默认 same-origin。</td></tr>
+            <tr><td>field.nearText</td><td>string</td><td>字段附近可见文本，只作辅助，不单独作为唯一依据。</td></tr>
+            <tr><td>targets[].origins</td><td>string[]</td><td>精确 origin；默认仅 https，localhost 可 http；禁止通配符、路径、查询串与 userinfo。</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn"><span>⚠</span><div><strong>配方是本地声明式数据，不是可执行脚本。</strong> 不接受远程下发配方、不在配方里写 JavaScript、不使用屏幕坐标。配方随本地数据一起保存；若页面结构变化导致失败，编排器停在当前步骤并提示用户，绝不盲目重试提交。</div></div>
+    </section>
+
+    <!-- 04 rules -->
+    <section class="doc-section" id="rules">
+      <div class="section-head">
+        <span class="kicker">04 · Interaction &amp; data</span>
+        <h2>交互与数据约定</h2>
+        <p>以下约定同时约束原型与后续原生实现：原型阶段以“打开即用、本地保存”为先，不引入登录、数据库或加密负担。</p>
+      </div>
+      <div class="rule-grid">
+        <div class="rule"><h4><span class="dot red"></span>密码不进入剪贴板历史</h4><p>应用自身复制密码时写 transient / concealed 标记并在 30 秒后清空；剪贴板监听尊重这些标记。OTP、卡号等敏感内容默认不落盘，或只短暂保留。</p></div>
+        <div class="rule"><h4><span class="dot"></span>无需登录，打开即用</h4><p>不设主密码、Touch ID 解锁或锁定态：启动后点击侧边栏“账号保险箱”即可查看全部系统与账号，点选账号即可填充。以后若要保存真实凭据，再补加密与访问控制，数据结构无需改动。</p></div>
+        <div class="rule"><h4><span class="dot orange"></span>只在匹配目标填充</h4><p>网页校验顶层 origin（跨域 iframe 单独校验），原生应用校验 Bundle ID / 进程名与窗口标题。HUD 必须显示目标身份；匹配不到时不提供任何凭据。</p></div>
+        <div class="rule"><h4><span class="dot orange"></span>高权限账号二次确认</h4><p>管理员、主管、财务主管等角色默认 requireConfirm = true；确认层在 HUD 内完成，验证中不可重复提交。普通账号选中后直接填入。最终登录按钮始终由用户点击。</p></div>
+        <div class="rule"><h4><span class="dot green"></span>验证码本地处理</h4><p>截图只在内存、不落盘、不上传、不进日志；连续失败 3 次停止识别。滑块、点选、拼图类验证码只做人工提示，不做自动破解。</p></div>
+        <div class="rule"><h4><span class="dot"></span>数据只保存在本机</h4><p>所有内容写入本机 <code>localStorage</code>（原生版为本地 JSON 文件），不发起网络请求、不上传。设置页可导出 JSON 或恢复演示数据；清除浏览器站点数据会同时清空已保存内容。</p></div>
+      </div>
+
+      <div class="card rel-card" style="margin-top:14px;">
+        <h4>无法自动填充时的复制粘贴回退（手动兜底）</h4>
+        <p style="margin:0 0 10px; font-size:12px; line-height:1.65; color:var(--ink-2);">自动填充失败或目标不支持写入时（微信小程序、跨域 iframe、远程桌面、未识别控件），必须保证用户仍能手动完成登录：复制入口不藏进二级菜单，也不只提示“请手动输入”却不给内容。</p>
+        <div class="rule-grid" style="margin-top:0;">
+          <div class="rule"><h4><span class="dot green"></span>三处固定复制入口</h4><p>① 保险箱详情：主按钮旁固定「复制密码」「复制用户名」，TOTP 卡片带独立复制；② 填充 HUD：底部固定「手动复制」，目标窗口字段下方固定「自动填充没生效？手动复制账号密码」；③ 手动复制面板：账号 / 密码 / 动态码逐项「复制」，点击后按钮即时变为「已复制」。</p></div>
+          <div class="rule"><h4><span class="dot green"></span>文本可直接选中</h4><p>详情卡片与手动面板里的账号、密码（点眼睛显示后）、动态码都设置 <code>user-select: text</code>，支持双击或拖选后 ⌘C；密码默认打码，点眼睛切换显示，便于核对与选取。</p></div>
+          <div class="rule"><h4><span class="dot orange"></span>失败自动切到手动</h4><p>检测不到可写入字段或写入失败时，目标窗口与 HUD 同时显示“无法自动填充”提示，HUD 直接展开手动复制面板；此时在列表里选账号只打开复制面板，不再假装填入成功。</p></div>
+          <div class="rule"><h4><span class="dot"></span>复制后的引导与清除</h4><p>每次复制都用 Toast 说明下一步：“已复制，去登录页按 ⌘V 粘贴”；密码复制提示 30 秒后自动清除剪贴板，且不写入剪贴板历史。面板内常驻三步说明：复制账号 → 粘贴 → 复制密码粘贴 → 手动点登录。</p></div>
+          <div class="rule"><h4><span class="dot"></span>验证码同样可复制</h4><p>验证码 HUD 的识别结果除「填入验证码」外提供「复制验证码」，识别结果可先手动修改再复制，用于目标窗口不支持自动写入的场景。</p></div>
+          <div class="rule"><h4><span class="dot red"></span>不阻断手动路径</h4><p>自动填充失败不弹错误对话框、不关闭目标窗口、不清空用户已输入的内容；用户可继续在目标窗口输入或粘贴，最终提交始终由用户点击。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 demo -->
+    <section class="doc-section" id="demo">
+      <div class="section-head">
+        <span class="kicker">05 · Prototype</span>
+        <h2>原型使用说明</h2>
+        <p>打开 <a href="index.html">index.html</a> 即可体验，无需登录。所有账号、密码、验证码与目标窗口均为虚构测试数据，保存在本机浏览器；原型不会访问真实剪贴板或辅助功能，“检查更新”只读取同目录的 <code>version.json</code>，不请求外部服务。</p>
+      </div>
+      <div class="rule-grid">
+        <div class="rule"><h4><span class="dot"></span>打开即用</h4><p>点击侧边栏“账号保险箱”直接进入三栏，没有主密码或 Touch ID 解锁步骤。底部“原型场景”的“保险箱三栏”可一键跳转。</p></div>
+        <div class="rule"><h4><span class="dot"></span>填充 HUD</h4><p>在保险箱详情点击“填充到当前窗口”，或按 <code>⌘⇧F</code> / 侧边栏“快捷填充”。用 ↑↓ 选择账号、Enter 填充、Esc 取消；管理员账号会进入 Touch ID 确认层。</p></div>
+        <div class="rule"><h4><span class="dot orange"></span>手动复制回退</h4><p>底部“原型场景”的“填充失败”演示无法自动填充的登录页（如小程序）：HUD 自动展开手动复制面板，可逐项复制账号 / 密码 / 动态码、点眼睛显示密码、直接选中文本复制，再粘贴到左侧模拟登录框。正常填充时也可从“手动复制”或目标窗口的“手动复制账号密码”打开同一面板。</p></div>
+        <div class="rule"><h4><span class="dot green"></span>验证码 HUD</h4><p>在模拟目标窗口点击“识别验证码”，或按 <code>⌘⇧V</code> / 侧边栏“验证码助手”。点击“重新识别”可看到置信度变化；低置信度时提示先核对再填入。</p></div>
+        <div class="rule"><h4><span class="dot"></span>其他交互</h4><p>剪贴板支持类型筛选、搜索、固定、删除、清理未固定记录；保险箱支持系统搜索、标签筛选、角色分组、点击眼睛显示密码、复制与收藏；验证码 HUD 支持“复制验证码”；Dock 可切换深浅色。</p></div>
+        <div class="rule"><h4><span class="dot green"></span>本地保存</h4><p>固定、删除、清空历史、收藏、填充后的“最近使用”、开关与保留时长都会立即写入本机，刷新页面后保持；设置页“本地数据”可导出 <code>clipnest-local-data.json</code> 或恢复演示数据。</p></div>
+        <div class="rule"><h4><span class="dot orange"></span>下载、部署与更新</h4><p><a href="home.html">home.html</a> 提供“下载 macOS 版”“在线使用”“检查更新”与“部署与发布”入口；应用设置页“关于与更新”提供“检查更新”“下载更新”。在 <code>config.js</code> 填写 <code>repo: 'owner/repo'</code> 后按钮直达 GitHub Releases；未配置时给出提示。更新检查读取 <code>version.json</code> 并与当前版本比较，离线或 <code>file://</code> 预览时显示“离线或本地预览”。</p></div>
+        <div class="rule"><h4><span class="dot"></span>构建流水线</h4><p><code>.github/workflows/</code> 含三条流水线：<code>ci.yml</code> 在推送与 PR 时校验并构建 <code>dist/</code>；<code>pages.yml</code> 在 <code>main</code> 更新时部署 GitHub Pages；<code>release.yml</code> 在推送 <code>v*</code> 标签时校验版本、打包 zip / icns / 校验和并创建 GitHub Release。本地可用 <code>node scripts/check.mjs</code> 与 <code>node scripts/build.mjs</code> 复现。</p></div>
+      </div>
+      <div class="footer-note"><span>ClipNest 设计规格 v0.2 · 2026-12-18 · 原型与文档均为本地静态文件</span><span><a href="home.html">产品首页</a> · <a href="index.html">高保真原型</a> · <a href="fill-recipe.schema.json">配方 Schema</a> · <a href="fill-recipes.example.json">示例配方</a></span></div>
+    </section>
+
+  </main>
+</div>
+
+<script>
+(function () {
+  function esc(value) {
+    return String(value).replace(/[&<>"']/g, function (ch) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]); });
+  }
+  function highlightJson(text) {
+    var re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?/g;
+    var out = '', last = 0, m;
+    while ((m = re.exec(text))) {
+      out += esc(text.slice(last, m.index));
+      if (m[1]) {
+        out += '<span class="' + (m[2] ? 'tok-k' : 'tok-s') + '">' + esc(m[1]) + '</span>';
+        if (m[2]) out += esc(m[2]);
+      } else if (m[3]) {
+        out += '<span class="tok-b">' + m[3] + '</span>';
+      } else {
+        out += '<span class="tok-n">' + m[0] + '</span>';
+      }
+      last = re.lastIndex;
+    }
+    out += esc(text.slice(last));
+    return out;
+  }
+  function highlightSql(text) {
+    var escaped = esc(text);
+    escaped = escaped.replace(/(--[^\n]*)/g, '<span class="tok-c">$1</span>');
+    escaped = escaped.replace(/\b(CREATE|TABLE|IF|NOT|EXISTS|PRIMARY|KEY|INTEGER|TEXT|BLOB|CHECK|REFERENCES|ON|DELETE|CASCADE|DEFAULT|CONSTRAINT|UNIQUE|NULL)\b/g, '<span class="tok-k">$1</span>');
+    return escaped;
+  }
+  document.querySelectorAll('.code-wrap').forEach(function (wrap) {
+    var code = wrap.querySelector('code');
+    var button = wrap.querySelector('[data-copy]');
+    if (!code) return;
+    var raw = code.textContent;
+    if (code.classList.contains('code-json')) code.innerHTML = highlightJson(raw);
+    else if (code.classList.contains('code-sql')) code.innerHTML = highlightSql(raw);
+    if (button) {
+      button.addEventListener('click', function () {
+        var done = function () { button.textContent = '已复制'; setTimeout(function () { button.textContent = '复制'; }, 1600); };
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(raw).then(done).catch(function () { fallback(); });
+        } else { fallback(); }
+        function fallback() {
+          var ta = document.createElement('textarea');
+          ta.value = raw; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          ta.remove(); done();
+        }
+      });
+    }
+  });
+})();
+</script>
+</body>
+</html>
