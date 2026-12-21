@@ -11,6 +11,7 @@
   ],
   "assets": {
     "dmg": "ClipNest-0.6.0.dmg",
+    "windows": "ClipNest-0.6.0-windows-x64-setup.exe",
     "macos": "ClipNest-0.6.0-macos.zip",
     "web": "ClipNest-web-0.6.0.zip",
     "icon": "ClipNest-0.6.0.icns"

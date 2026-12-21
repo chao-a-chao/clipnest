@@ -1,0 +1,66 @@
+name: Windows desktop
+
+on:
+  workflow_call:
+    inputs:
+      artifact:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Test and package Windows x64
+    runs-on: windows-latest
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # PowerShell 只会保留最后一次外部调用的退出码，分步避免失败被后续命令掩盖。
+      - name: Validate desktop assets
+        run: node scripts/check.mjs
+      - name: Build desktop assets
+        run: node scripts/build.mjs
+      - name: Test desktop modules
+        run: node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+      - name: Test desktop UI
+        run: node scripts/desktop-ui.mjs
+      - name: Validate Windows test scripts
+        run: |
+          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $issues = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$issues)
+            if ($issues.Count) { throw ($issues -join [Environment]::NewLine) }
+          }
+      - name: Test synthetic Windows acceptance fixtures
+        run: ./scripts/test-windows-acceptance.ps1
+      - name: Run native Rust tests on Windows
+        run: cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
+      - name: Prepare Tauri packaging tool
+        run: npm install --prefix "$env:RUNNER_TEMP/tauri-cli" --no-audit --no-fund '@tauri-apps/cli@2.13.1'
+      - name: Build current-user NSIS installer
+        run: |
+          $env:TAURI_CLI_JS = "$env:RUNNER_TEMP/tauri-cli/node_modules/@tauri-apps/cli/tauri.js"
+          node scripts/build-windows.mjs
+      - name: Verify install and uninstall on disposable runner
+        timeout-minutes: 5
+        run: ./scripts/verify-windows.ps1
+      - name: Write Windows installer checksum
+        run: |
+          $name = (Get-Content -Raw -LiteralPath version.json | ConvertFrom-Json).assets.windows
+          $hash = (Get-FileHash -LiteralPath (Join-Path release $name) -Algorithm SHA256).Hash.ToLowerInvariant()
+          # 与 macOS 及 Linux 的清单一致，固定使用 LF 且不带 BOM。
+          Set-Content -LiteralPath release/SHA256SUMS-windows.txt -Value "$hash  $name`n" -Encoding ascii -NoNewline
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact }}
+          path: |
+            release/ClipNest-*-windows-x64-setup.exe
+            release/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 7

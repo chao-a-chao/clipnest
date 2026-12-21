@@ -33,15 +33,25 @@ async function main() {
   if (cfgVersion === version) ok(`config.js version matches version.json (${version})`);
   else fail(`config.js version (${cfgVersion}) !== version.json (${version})`);
 
-  const assets = versionData.assets || {};
-  for (const key of ['dmg', 'macos', 'web', 'icon']) {
-    const name = assets[key];
-    if (!name) fail(`version.json assets.${key} is missing`);
-    else if (!name.includes(version)) fail(`version.json assets.${key} (${name}) does not match version ${version}`);
+  // 与构建和下载使用的全名一致，防止含相同版本号的旧架构文件通过校验。
+  const expected = {
+    dmg: `ClipNest-${version}.dmg`, macos: `ClipNest-${version}-macos.zip`,
+    windows: `ClipNest-${version}-windows-x64-setup.exe`,
+    web: `ClipNest-web-${version}.zip`, icon: `ClipNest-${version}.icns`
+  };
+  for (const [key,name] of Object.entries(expected)) {
+    if (versionData.assets?.[key] !== name) fail(`version.json assets.${key} must be ${name}`);
   }
-  if (['dmg', 'macos', 'web', 'icon'].every((key) => (assets[key] || '').includes(version))) {
-    ok(`version.json asset names match ${version}`);
+  // 只核对应用自己的包段，锁文件里可能有同版本号的无关依赖。
+  const cargo = await readFile(path.join(root,'src-tauri/Cargo.toml'),'utf8');
+  const lock = await readFile(path.join(root,'src-tauri/Cargo.lock'),'utf8');
+  const tauri = JSON.parse(await readFile(path.join(root,'src-tauri/tauri.conf.json'),'utf8'));
+  const pkg = cargo.split(/^\[package\]\s*$/m)[1]?.split(/^\[/m)[0];
+  const locked = lock.split(/^\[\[package\]\]\s*$/m).find(block => /^name = "clipnest"\s*$/m.test(block));
+  for (const [file,block] of [['Cargo.toml',pkg],['Cargo.lock',locked]]) {
+    if (block?.match(/^version\s*=\s*"([^"]+)"/m)?.[1] !== version) fail(`${file} clipnest version must be ${version}`);
   }
+  if (tauri.version !== '../version.json') fail('tauri.conf.json must use ../version.json');
 
   for (const page of ['index.html', 'home.html']) {
     const html = await readFile(path.join(root, page), 'utf8');
@@ -72,9 +82,22 @@ async function main() {
     'assets/icon-256.png', 'assets/icon-192.png', 'assets/icon-maskable-512.png',
     'assets/apple-touch-icon.png', 'assets/favicon-32.png', 'assets/donate-wechat.jpg',
     'config.js', 'release.js', 'tools.js', 'version.json', 'manifest.webmanifest',
-    'macos/Sources/main.swift', 'macos/Sources/ArchiveTools.swift', 'macos/Info.plist', 'macos/scripts/build-macos.sh',
+    'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs', 'src-tauri/tauri.conf.json',
+    'src-tauri/src/main.rs', 'src-tauri/src/clipboard.rs', 'src-tauri/src/history.rs',
+    'src-tauri/src/pasteboard.rs', 'src-tauri/src/macos.rs', 'src-tauri/src/tools.rs',
+    'src-tauri/src/resident.rs', 'src-tauri/src/tray.rs', 'src-tauri/src/panel.rs',
+    'src-tauri/src/macos_files.rs', 'src-tauri/src/history_tests.rs', 'scripts/clipboard.test.mjs',
+    'src-tauri/icons/256x256.png', 'macos/Info.plist', 'macos/scripts/build-macos.sh',
     '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',
-    'scripts/build.mjs'
+    'ui.js', 'clipboard.js', 'desktop/desktop.mjs', 'desktop/registry.mjs', 'desktop/monitor.js',
+    'desktop/index.html', 'desktop/desktop.css', 'src-tauri/src/monitor.rs', 'src-tauri/src/shortcut.rs',
+    'src-tauri/src/windows.rs', 'src-tauri/src/windows_tray.rs', 'src-tauri/src/windows_files.rs',
+    'src-tauri/tauri.windows.conf.json', 'src-tauri/icons/icon.ico', 'src-tauri/installer-hooks.nsh',
+    '.github/workflows/windows.yml', 'scripts/verify-windows.ps1', 'scripts/measure-windows.ps1', 'scripts/verify-windows-binary.mjs', 'scripts/desktop.test.mjs', 'scripts/desktop-ui.mjs', 'scripts/build-windows.mjs', 'scripts/build.mjs',
+    'scripts/release.test.mjs', 'scripts/windows-acceptance.ps1', 'scripts/test-windows-acceptance.ps1',
+    'docs/windows-gui-acceptance.md', 'scripts/soak-macos.py', 'scripts/soak-report.mjs', 'scripts/soak-report.test.mjs',
+    'docs/pre-release-checks.md', 'scripts/macos-gui.py', 'scripts/macos-verification-test.py',
+    'scripts/resident-macos.py', 'scripts/resident-report.py'
   ];
   let missingAssets = 0;
   for (const file of required) {

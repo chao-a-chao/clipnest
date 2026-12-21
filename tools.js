@@ -1,5 +1,5 @@
 /* ClipNest 常用工具
- * - 文件工具（解压压缩包、压缩为 ZIP、文件哈希校验）：通过原生通道调用 macOS 系统能力（bsdtar / ditto / CryptoKit），只在本机处理。
+ * - 文件工具（解压压缩包、压缩为 ZIP、文件哈希校验）：通过原生通道调用 macOS 系统能力（bsdtar / ditto / Rust），只在本机处理。
  * - 文本工具（Base64、JSON 格式化、时间戳转换、随机密码）：纯本地 JS，网页版与安装包都可用。 */
 (function () {
   'use strict';
@@ -7,39 +7,11 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
-  function isNative() {
-    return !!(window.__CLIPNEST_NATIVE__ && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.clipnest);
-  }
+  var isNative = window.ClipNestNative.isNative;
+  var nativeCall = window.ClipNestNative.call;
+
   function toast(message) {
     if (typeof window.showToast === 'function') window.showToast(message);
-  }
-
-  /* ---------- 原生通道 ---------- */
-  var pendingCalls = new Map();
-  var callSeq = 0;
-
-  window.__clipnestNativeResolve = function (message) {
-    if (!message || !message.id) return;
-    var entry = pendingCalls.get(message.id);
-    if (!entry) return;
-    pendingCalls.delete(message.id);
-    if (message.error) entry.reject(new Error(message.error));
-    else entry.resolve(message.payload);
-  };
-
-  function nativeCall(action, params) {
-    return new Promise(function (resolve, reject) {
-      if (!isNative()) { reject(new Error('此功能需要在 macOS 安装包中使用')); return; }
-      var id = 'tool-' + (++callSeq) + '-' + Date.now();
-      pendingCalls.set(id, { resolve: resolve, reject: reject });
-      try {
-        var payload = Object.assign({ action: action, callId: id }, params || {});
-        window.webkit.messageHandlers.clipnest.postMessage(payload);
-      } catch (error) {
-        pendingCalls.delete(id);
-        reject(new Error('无法调用本机能力，请重新打开应用'));
-      }
-    });
   }
 
   /* ---------- 小工具 ---------- */
@@ -285,6 +257,16 @@
   }
 
   /* ---------- 文本工具 ---------- */
+  var clockTimer;
+  /** 仅在前台显示时间戳标签页时刷新，工具切换或面板隐藏即停。 */
+  function syncToolClock() {
+    clearInterval(clockTimer);
+    if (document.hidden || !$('#view-tools').classList.contains('active') ||
+        !$('.tool-tab.active[data-tool-tab="time"]') || (window.toolbox && !window.toolbox.active('tools'))) return;
+    updateNow();
+    clockTimer = setInterval(updateNow, 1000);
+  }
+
   function switchToolTab(name) {
     $$('.tool-tab').forEach(function (tab) {
       var active = tab.dataset.toolTab === name;
@@ -294,7 +276,7 @@
     $$('.tool-panel').forEach(function (panel) {
       panel.classList.toggle('active', panel.dataset.toolPanel === name);
     });
-    if (name === 'time') updateNow();
+    syncToolClock();
   }
 
   function b64Encode() {
@@ -507,8 +489,10 @@
     });
 
     // 时间戳
-    updateNow();
-    setInterval(updateNow, 1000);
+    document.addEventListener('visibilitychange', syncToolClock);
+    window.addEventListener('toolbox-change', syncToolClock);
+    if (!window.toolbox) new MutationObserver(syncToolClock).observe($('#view-tools'), { attributes: true, attributeFilter: ['class'] });
+    syncToolClock();
     $('#timeNowCopyBtn').addEventListener('click', function () {
       copyText($('#timeNowUnix').textContent).then(function () { toast('秒级时间戳已复制'); }).catch(function (error) { toast(error.message); });
     });
@@ -528,12 +512,13 @@
     $('#pwdCopyBtn').addEventListener('click', function () {
       var value = $('#pwdOutput').textContent;
       if (!value || value === '—') { toast('还没有生成密码'); return; }
-      copyText(value).then(function () { toast('密码已复制'); }).catch(function (error) { toast(error.message); });
+      // 新监听器需要识别本工具主动复制的密码，普通文本工具沿用原有复制行为。
+      const copied = isNative() ? nativeCall('copyPrivate', { text: value }) : copyText(value);
+      copied.then(function () { toast('密码已复制'); }).catch(function (error) { toast(error.message); });
     });
     generatePassword();
   }
 
-  window.ClipNestNative = { isNative: isNative, call: nativeCall };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initTools);
   else initTools();

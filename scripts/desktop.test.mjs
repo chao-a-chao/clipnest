@@ -1,0 +1,49 @@
+// 桌面入口与监控的行为测试，使用虚构数据，无需桌面权限。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { tools, matchTools, keyBinding, keyLabel, createSampler } from '../desktop/registry.mjs';
+
+test('三项工具可独立加载，按中文用途和英文名称查找', () => {
+  assert.deepEqual(tools.map(x => x.id), ['clipboard', 'tools', 'monitor']);
+  assert.equal(matchTools('  CPU ')[0].id, 'monitor');
+  assert.equal(matchTools('解压')[0].id, 'tools');
+  assert.equal(matchTools('粘贴')[0].id, 'clipboard');
+  assert.equal(matchTools('保险箱').length, 0);
+  assert.equal(matchTools('').length, 3);
+});
+
+test('按平台显示快捷键，单个字母和纯修饰键不会被保存', () => {
+  assert.equal(keyBinding({code:'KeyK'}), null);
+  assert.equal(keyBinding({code:'ControlLeft',ctrlKey:true}), null);
+  assert.equal(keyBinding({code:'KeyK',metaKey:true,shiftKey:true}), 'Shift+Meta+KeyK');
+  assert.equal(keyLabel('Control+Alt+Space',false), 'Ctrl + Alt + Space');
+  assert.equal(keyLabel('Shift+Meta+KeyK',true), '⇧⌘K');
+});
+
+test('慢采样不重叠，离开后不更新、不续订，重新进入可采样', async () => {
+  const pending=[], rendered=[], timers=new Map();
+  const monitor=createSampler(() => new Promise(resolve=>pending.push(resolve)), value=>rendered.push(value),
+    {setTimeout(fn){timers.set(1,fn);return 1;},clearTimeout(id){timers.delete(id);}});
+  monitor.start();
+  monitor.start();
+  assert.equal(pending.length,1);
+  monitor.stop();
+  pending.shift()({cpu:12});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(timers.size,0);
+  assert.equal(rendered.length,0);
+  monitor.start();
+  pending.shift()({cpu:21});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(rendered[0].cpu,21);
+  assert.equal(timers.size,1);
+  monitor.stop();
+  assert.equal(timers.size,0);
+});
+
+test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', async ()=>{
+  const page=await readFile(new URL('../build/desktop/index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(page,/view-vault|fillOverlay|app\.js|wecom-admin|账号保险箱|captchaOverlay/);
+  for(const id of ['launcher','view-clipboard','view-tools','view-monitor','shortcutRecord'])assert.ok(page.includes('id="'+id+'"'));
+});

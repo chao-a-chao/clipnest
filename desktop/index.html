@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ClipNest</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="desktop.css">
+  <script src="config.js"></script>
+  <script src="release.js"></script>
+</head>
+<body>
+  <!-- icons -->
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-pulse" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M3 13h5l2-6 4 11 2-5h5"/></symbol>
+  </svg>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-icon"><img src="assets/icon.svg" alt=""></span><strong>ClipNest</strong></div>
+    <button class="nav-item" data-nav="launcher"><svg class="icon"><use href="#i-toolbox"/></svg><span class="nav-text">工具箱</span><span class="nav-kbd" data-key="K"></span></button>
+    <div class="nav-label">我的工具</div>
+    <nav id="toolNav" aria-label="工具"></nav>
+    <div class="sidebar-spacer"></div>
+    <button class="nav-item" data-nav="settings"><svg class="icon"><use href="#i-settings"/></svg><span class="nav-text">设置</span><span class="nav-kbd" data-key=","></span></button>
+  </aside>
+  <main class="main">
+    <section class="view active" id="launcher">
+      <div class="launch-content">
+        <h1>工具箱</h1>
+        <label class="search-box" for="toolSearch"><svg class="icon"><use href="#i-search"/></svg>
+          <input id="toolSearch" type="search" placeholder="搜索工具或输入用途" aria-label="搜索工具" autocomplete="off" spellcheck="false">
+          <kbd data-key="K"></kbd>
+        </label>
+        <div class="row-head"><span id="resultTitle">全部工具</span><span id="resultCount"></span></div>
+        <div id="results"></div>
+        <div class="row-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>↵</kbd> 打开</span><span class="flex"></span>
+          <button data-nav="settings" class="quiet">全局唤起 <kbd id="binding">设置</kbd></button>
+        </div>
+      </div>
+    </section>
+    <!-- clipboard -->
+    <!-- tools -->
+    <section class="view" id="view-monitor" aria-labelledby="monitorTitle">
+      <div class="view-header"><div><h1 id="monitorTitle">系统监控</h1><p class="subtitle" id="monitorStatus" role="status">正在读取本机数据…</p></div></div>
+      <div id="metrics"></div>
+    </section>
+    <section class="view" id="view-settings">
+      <div class="view-header"><h1>设置</h1></div>
+      <div class="preferences">
+        <h2>通用</h2>
+        <div class="settings-card">
+          <div class="setting-row"><div><div class="setting-title">全局唤起工具箱</div><div class="setting-desc" id="shortcutHint" role="status">点按右侧按钮，按下新的组合键</div></div>
+            <button class="btn secondary" id="shortcutRecord">录入快捷键</button>
+          </div>
+          <div class="setting-row"><div><div class="setting-title">登录时自动启动</div><div class="setting-desc" id="loginItemStatus">登录后在后台待命，不弹出面板</div></div>
+            <button class="switch" role="switch" aria-checked="false" id="loginItemToggle" aria-label="登录时自动启动" disabled><span></span></button>
+          </div>
+          <label class="setting-row"><span class="setting-title">外观</span><select id="theme"><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+        </div>
+        <h2>剪贴板</h2>
+        <div class="settings-card">
+          <div class="setting-row"><div><div class="setting-title">本机历史</div><div class="setting-desc">最多 100 条，优先保留固定记录。未标记为私密的内容可能被记录。</div></div>
+            <button class="btn secondary small" id="exportLocal">导出历史</button>
+            <button class="btn danger small" id="clearAllHistory">全部清空</button>
+          </div>
+        </div>
+        <h2>关于</h2>
+        <div class="settings-card">
+          <div class="setting-row"><strong id="version"></strong><a id="latest" class="quiet hidden" target="_blank" rel="noopener">查看新版</a>
+            <button class="btn secondary small" id="donateBtn">支持作者</button>
+            <button class="btn secondary small" id="update">检查更新</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <!-- dialogs -->
+  <script src="ui.js"></script>
+  <script type="module" src="desktop.mjs"></script>
+</body>
+</html>

@@ -1,0 +1,231 @@
+import {tools, matchTools, keyBinding, keyLabel, createSampler} from './registry.mjs';
+
+const mac = /Mac/i.test(navigator.platform);
+const primary = mac ? '⌘' : 'Ctrl+';
+const native = window.ClipNestNative;
+const loaded = new Map();
+let selected = 0, results = [], current = 'launcher', visible = true, recording = false;
+let shortcut = {binding:'',error:null};
+window.state = {clipSearch:'', clipFilter:'all', selectedClipId:null, confirmCallback:null};
+window.CLIP_ITEMS = [];
+window.toolbox = {mac, createSampler, active: id => current === id && visible && !document.hidden};
+window.updateStorageStatus = () => { $('#clipCount').textContent = CLIP_ITEMS.length; };
+
+/** 注册表提供本地脚本路径。每项工具只初始化一次，失败时允许重新打开。 */
+function loadTool(tool) {
+  if (!loaded.has(tool.id)) {
+    const task = new Promise((resolve,reject) => {
+      const script = document.createElement('script');
+      script.src = tool.file;
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('无法加载' + tool.title));
+      document.head.appendChild(script);
+    }).then(async () => {
+      if (tool.id === 'clipboard') {
+        bindClipboard();
+        await initClipboard();
+      }
+    }).catch(error => { loaded.delete(tool.id); throw error; });
+    loaded.set(tool.id, task);
+  }
+  return loaded.get(tool.id);
+}
+
+/** 单一可见状态通知工具，避免隐藏、最小化或文件任务收尾期间继续采样。 */
+function syncActivity() {
+  window.dispatchEvent(new Event('toolbox-change'));
+  if (window.toolbox.active('clipboard') && window.refreshClipboard) refreshClipboard();
+}
+
+/** 切换工具时保留正在运行的文件操作，首次进入时加载对应模块。 */
+async function navigate(id) {
+  const tool = tools.find(item => item.id === id);
+  if (!tool && id !== 'launcher' && id !== 'settings') return;
+  if (recording) showShortcut(shortcut);
+  current = id;
+  $$('.view').forEach(view => view.classList.toggle('active', view.id === (id === 'launcher' ? id : 'view-' + id)));
+  $$('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.nav === id);
+    if (btn.dataset.nav === id) btn.setAttribute('aria-current','page');
+    else btn.removeAttribute('aria-current');
+  });
+  syncActivity();
+  if (id === 'launcher') {
+    $('#toolSearch').value = '';
+    filterTools();
+    $('#toolSearch').focus();
+  }
+  if (!tool) return;
+  try {
+    await loadTool(tool);
+    if (current === 'clipboard') $('#clipSearch').focus();
+  } catch (error) { showToast(error.message); }
+}
+
+/** 键盘方向键环选搜索结果，保持选中项可见。 */
+function selectTool(index) {
+  if (!results.length) return;
+  selected = (index + results.length) % results.length;
+  $$('.tool-row').forEach((row,i) => row.classList.toggle('chosen', i === selected));
+  $('.tool-row.chosen')?.scrollIntoView({block:'nearest'});
+}
+
+/** 根据中文用途、名称或英文缩写筛选，查询内容不拼入 HTML。 */
+function filterTools() {
+  const query = $('#toolSearch').value;
+  results = matchTools(query);
+  $('#resultTitle').textContent = query.trim() ? '搜索结果' : '全部工具';
+  $('#resultCount').textContent = results.length + ' 项';
+  $('#results').innerHTML = results.map(tool => `
+    <button class="tool-row" data-nav="${tool.id}">
+      <span class="tile ${tool.color}">${icon(tool.icon)}</span>
+      <span class="row-copy"><strong>${tool.title}</strong><small>${tool.description}</small></span>
+      <kbd>${primary}${tools.indexOf(tool)+1}</kbd>
+    </button>`).join('') || '<div class="no-results">没有匹配的工具，试试“文件”或“CPU”</div>';
+  selectTool(0);
+}
+
+/** 按常驻端实际返回的组合展示，注册冲突时保留旧值。 */
+function showShortcut(status) {
+  shortcut = status;
+  recording = false;
+  const value = keyLabel(status.binding,mac);
+  $('#shortcutRecord').textContent = value || '录入快捷键';
+  $('#shortcutHint').textContent = status.error || '点按右侧按钮，按下新的组合键';
+  $('#shortcutHint').classList.toggle('error',Boolean(status.error));
+  $('#binding').textContent = value || '设置';
+}
+
+/** 录入优先于工具导航。输入法组合期间不触发工具，也不拦截普通编辑键。 */
+function handleKey(event) {
+  if (event.isComposing) return;
+  const {code} = event;
+  if (recording) {
+    event.preventDefault();
+    if (code === 'Escape') return showShortcut(shortcut);
+    const binding = keyBinding(event);
+    if (binding) {
+      recording = false;
+      native.call('setShortcut',{binding}).catch(error => showShortcut({...shortcut,error:error.message}));
+    }
+    return;
+  }
+  if (!$('#confirmModal').classList.contains('hidden') || !$('#donateModal').classList.contains('hidden')) {
+    if (code === 'Escape') { closeConfirm(); closeDonate(); }
+    return;
+  }
+  const command = mac ? event.metaKey : event.ctrlKey;
+  if (command && !event.altKey && !event.shiftKey) {
+    const id = code === 'KeyK' ? 'launcher' : code === 'Comma' ? 'settings' : /^Digit[1-9]$/.test(code) && tools[Number(code.at(-1))-1]?.id;
+    if (id) { event.preventDefault(); navigate(id); return; }
+    if (code === 'KeyF' && current === 'clipboard') { event.preventDefault(); $('#clipSearch').select(); }
+  }
+  if (code === 'Escape' && current !== 'launcher' && !(event.target.type === 'search' && event.target.value)) navigate('launcher');
+  if (current !== 'launcher' || event.target !== $('#toolSearch') || !results.length) return;
+  if (code === 'ArrowDown' || code === 'ArrowUp') {
+    event.preventDefault();
+    selectTool(selected + (code === 'ArrowDown' ? 1 : -1));
+  } else if (code === 'Enter' || code === 'NumpadEnter') {
+    event.preventDefault();
+    navigate(results[selected].id);
+  }
+}
+
+/** 显示真实的系统登录项状态，不主动注册。 */
+function showLogin(status) {
+  const btn = $('#loginItemToggle');
+  btn.disabled = false;
+  btn.setAttribute('aria-checked', String(status.enabled));
+  btn.classList.toggle('on',status.enabled);
+  $('#loginItemStatus').textContent = status.status === 'requiresApproval' ? '请在系统设置中允许登录项' : '登录后在后台待命，不弹出面板';
+}
+
+/** 确认清空时重新取一次本机列表，避免工具未加载时丢失记录或误删后来内容。 */
+async function clearHistory() {
+  const {items} = await native.call('clipboardList',{query:''});
+  if (!items.length) return showToast('剪贴板历史已经是空的');
+  openConfirm({title:'清空全部剪贴板历史？',message:`将删除 ${items.length} 条记录，包括固定内容，操作不可撤销。`,confirmText:'清空全部',
+    onConfirm: async () => {
+      try {
+        const count = await native.call('clipboardRemove',{ids:items.map(x=>x.id),unpinnedOnly:false});
+        if (window.refreshClipboard) refreshClipboard();
+        showToast(`已删除 ${count} 条剪贴板记录`);
+      } catch (error) { showToast(error.message); }
+    }});
+}
+
+/** 只保留与首版工具相关的偏好和操作，导出不读取旧账号数据。 */
+function settings() {
+  const theme = $('#theme'), dark = matchMedia('(prefers-color-scheme: dark)');
+  const savedTheme = localStorage.getItem('clipnest-theme');
+  theme.value = ['light','dark'].includes(savedTheme) ? savedTheme : 'system';
+  const apply = () => { document.documentElement.dataset.theme = theme.value === 'system' ? (dark.matches ? 'dark' : 'light') : theme.value; };
+  theme.onchange = () => { localStorage.setItem('clipnest-theme',theme.value); apply(); };
+  dark.addEventListener('change',apply);
+  apply();
+  $('#shortcutRecord').onclick = () => {
+    if (recording) return showShortcut(shortcut);
+    recording = true;
+    $('#shortcutRecord').textContent = '请按组合键…';
+    $('#shortcutHint').textContent = '修饰键 + 字母、数字、空格或 F1–F12，按 Esc 取消';
+  };
+  $('#shortcutRecord').onblur = () => { if (recording) showShortcut(shortcut); };
+  $('#loginItemToggle').onclick = async event => {
+    const btn = event.currentTarget;
+    btn.disabled = true;
+    try { showLogin(await native.call('setLoginItem',{enabled:btn.getAttribute('aria-checked') !== 'true'})); }
+    catch (error) { showToast(error.message); }
+    finally { btn.disabled = false; }
+  };
+  $('#clearAllHistory').onclick = () => clearHistory().catch(error=>showToast(error.message));
+  $('#exportLocal').onclick = async () => {
+    try {
+      if (await native.call('exportLocal',{data:{version:1}})) showToast('已导出剪贴板历史');
+    } catch (error) { showToast(error.message); }
+  };
+  $('#donateBtn').onclick = openDonate;
+  $('#donateClose').onclick = $('#donateBackdrop').onclick = closeDonate;
+  $('#version').textContent = 'ClipNest ' + ClipNestRelease.currentVersion;
+  $('#update').onclick = async () => {
+    $('#update').disabled = true;
+    try {
+      const info = await ClipNestRelease.checkUpdate();
+      showToast(info.hasUpdate ? '发现新版本 ' + info.remote : '已经是最新版本');
+      $('#latest').href = ClipNestRelease.urls().latest;
+      $('#latest').classList.toggle('hidden',!info.hasUpdate);
+    } catch (error) { showToast(error.message); }
+    finally { $('#update').disabled = false; }
+  };
+}
+
+/** 订阅常驻进程信号，读取启动时的实际状态。 */
+async function connect() {
+  if (!native.isNative()) return;
+  const listen = window.__TAURI__.event.listen;
+  await Promise.all([
+    listen('launcher-open', () => { closeConfirm(); closeDonate(); navigate('launcher'); }),
+    listen('panel-active', e => { visible = e.payload; syncActivity(); }),
+    listen('shortcut-changed',e => showShortcut(e.payload)),
+    listen('login-changed',e => showLogin(e.payload))
+  ]);
+  await Promise.all([native.call('getShortcut').then(showShortcut),native.call('getLoginItem').then(showLogin)]);
+}
+
+$('#toolNav').innerHTML = tools.map((tool,i) =>
+  `<button class="nav-item" data-nav="${tool.id}">${icon(tool.icon)}<span class="nav-text">${tool.title}</span><span class="nav-kbd">${primary}${i+1}</span></button>`).join('');
+$$('[data-key]').forEach(el => { el.textContent = primary + el.dataset.key; });
+$('#clipSearch').nextElementSibling.textContent = primary + 'F';
+$('.meta-hint').textContent = '点击卡片选中 · 点击复制后按 ' + primary + 'V 粘贴';
+if (!mac) for (const id of ['extractRevealBtn','zipRevealBtn']) $('#' + id).lastChild.textContent = '在资源管理器中显示';
+$('#toolSearch').addEventListener('input',filterTools);
+document.addEventListener('click',event => {
+  const button = event.target.closest('[data-nav]');
+  if (button) navigate(button.dataset.nav);
+});
+document.addEventListener('keydown',handleKey);
+document.addEventListener('visibilitychange',syncActivity);
+window.addEventListener('pagehide',() => { visible = false; syncActivity(); });
+bindConfirm();
+settings();
+navigate('launcher');
+connect().catch(error=>showToast(error.message));

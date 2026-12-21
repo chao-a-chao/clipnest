@@ -1,0 +1,314 @@
+// 用独立上下文验证页面状态，不读取开发机上的真实剪贴板或浏览器存储。
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const source = ['ui.js', 'clipboard.js', 'app.js'].map(file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')).join('\n');
+
+/**
+ * 模拟旧版已保存的偏好，在应用初始化前提供本地数据并读取指定表达式的结果。
+ * @param {object|null} saved 旧版本地数据，首次打开时为 null。
+ * @param {string} expression 需要验证的页面状态。
+ * @returns {unknown} 页面实际计算结果。
+ */
+function readState(saved, expression) {
+  return runInNewContext(source + '\nloadLocalData();\n' + expression, {
+    window: {},
+    document: { addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; } },
+    localStorage: { getItem() { return JSON.stringify(saved); } }
+  });
+}
+
+test('首次打开剪贴板从零条开始', () => {
+  assert.equal(readState(null, 'CLIP_ITEMS.length'), 0);
+});
+
+test('已固定的旧示例不再出现，账号收藏和保留天数仍然恢复', () => {
+  const saved = {
+    version: 1, systems: [{ id: 'kept', accounts: [{ favorite: true }] }],
+    clipboardItems: [{ id: 2, time: '12-18 11:33:01', pinned: true }],
+    settings: { retentionDays: 7 }
+  };
+  assert.equal(readState(saved, 'CLIP_ITEMS.length'), 0);
+  assert.equal(readState(saved, 'SYSTEMS[0].accounts[0].favorite && state.retentionDays'), 7);
+});
+
+test('普通偏好保存不会把原生历史再次写入网页存储', () => {
+  assert.doesNotMatch(readState(null, 'CLIP_ITEMS = [{text:"PRIVATE_CLIP"}]; JSON.stringify(localDataPayload())'), /PRIVATE_CLIP/);
+});
+
+test('Tauri 安装包隐藏演示栏，检查更新、文件工具和历史命令走桌面接口', async () => {
+  const classes = new Set();
+  const ctx = {
+    location: { hostname: '', pathname: '/' },
+    document: { documentElement: { classList: { add(value) { classes.add(value); } } },
+      readyState: 'loading', addEventListener() {} },
+    window: { CLIPNEST_CONFIG: { version: '0.6.0', repo: 'test/project' },
+      __TAURI__: { core: { async invoke(name, args) {
+        if (name === 'fetch_version' && args.url === 'https://test.github.io/project/version.json') return { version: '0.7.0' };
+        if (name === 'file_tool' && args.action === 'hashFile' && args.path === '/file') return { size: 123 };
+        if (name === 'clipboard_list' && args.query === '关键词') return { items: [] };
+        throw new Error('桌面命令或参数不匹配');
+      } } } }
+  };
+  for (const file of ['release.js','tools.js']) {
+    runInNewContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), ctx);
+  }
+  const { ClipNestNative, ClipNestRelease } = ctx.window;
+  assert.ok(classes.has('native-app'));
+  assert.equal((await ClipNestRelease.checkUpdate()).hasUpdate, true);
+  assert.equal((await ClipNestNative.call('hashFile', { path: '/file' })).size, 123);
+  assert.equal((await ClipNestNative.call('clipboardList', { query: '关键词' })).items.length, 0);
+});
+
+test('固定项排在最前，其他记录最新优先，全文搜索可匹配预览之后的文字', () => {
+  const saved = { version: 1, systems: [] };
+  const rows = [
+    { id: 1, pinned: true, text: '较早' },
+    { id: 2, pinned: false, text: '预览', matched: true },
+    { id: 3, pinned: false, text: '较新' }
+  ];
+  const init = 'CLIP_ITEMS = ' + JSON.stringify(rows) + ';';
+  const result = 'filteredClipItems().map(item => item.id).join(",")';
+  assert.equal(readState(saved, init + result), '1,3,2');
+  assert.equal(readState(saved, init + 'state.clipSearch="长文末尾";' + result), '2');
+});
+
+test('真实正文、来源名和路径只能按文本显示，图片不再使用假聊天截图', () => {
+  const content = { id: 3, kind: 'image', source: '<b>来源</b>', text: '<img onerror=evil()>',
+    thumbnail: 'data:image/png;base64,AA==', meta: '1 × 1', createdAt: 1000 };
+  const html = readState(null, 'clipCardHTML(' + JSON.stringify(content) + ')');
+  assert.ok(html.includes('data-thumbnail="3"'));
+  assert.ok(!html.includes(content.thumbnail));
+  assert.ok(html.includes('&lt;b&gt;来源'));
+  assert.ok(!html.includes('<img onerror='));
+});
+
+test('剪贴板通知高频到达时仅保留一个在途请求和一次最新刷新', async () => {
+  const requests = [];
+  const ctx = {
+    window: {ClipNestNative: {isNative: () => true, call: (_, args) => new Promise(resolve => requests.push({args,resolve}))}},
+    document: {addEventListener() {}, querySelector() {return null;}, querySelectorAll() {return [];}}
+  };
+  runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    this.refresh = refreshClipboard;
+    this.stateRef = state;
+    this.getItems = () => CLIP_ITEMS;`, ctx);
+  const pending = ctx.refresh();
+  for (let i=0; i<100; ++i) {
+    ctx.stateRef.clipSearch = String(i);
+    ctx.refresh();
+  }
+  assert.equal(requests.length, 1);
+  requests[0].resolve({items: [{id:1}]});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].args.query, '99');
+  requests[1].resolve({items: [{id:2}]});
+  await pending;
+  assert.equal(ctx.getItems()[0].id, 2);
+});
+
+test('连续刷新只接收新增预览，已知正文复用而固定状态仍采用最新值', async () => {
+  const ctx = {
+    window: {ClipNestNative: {isNative: () => true, async call(name, args) {
+      assert.equal(name, 'clipboardList');
+      assert.equal(args.afterId, 8);
+      return {items: [{id:8,text:'',pinned:true}, {id:9,text:'新内容',pinned:false}]};
+    }}},
+    document: {addEventListener() {}, querySelector() {return null;}, querySelectorAll() {return [];}}
+  };
+  await runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [{id:5,text:'应被移除'}, {id:8,text:'保留原文',pinned:false}];
+    this.items = () => CLIP_ITEMS;
+    refreshClipboard();`, ctx);
+  const items = ctx.items();
+  assert.equal(items.length, 2);
+  assert.equal(items[0].text, '保留原文');
+  assert.ok(items[0].pinned);
+  assert.equal(items[1].text, '新内容');
+});
+
+test('桌面端离开剪贴页后不查询，重新进入只合并仍存在的预览与最新标记', async () => {
+  let active = false, calls = 0;
+  const ctx = {
+    window: {toolbox: {active: () => active}, ClipNestNative: {isNative: () => true, async call(_,args) {
+      ++calls;
+      assert.equal(args.compact, true);
+      return {items:[{id:9,text:'新增',pinned:false}],retained:[[8,true,false]]};
+    }}},
+    document: {addEventListener() {}, querySelector() {return null;}, querySelectorAll() {return [];}}
+  };
+  runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [{id:5,text:'过期'}, {id:8,text:'已有',pinned:false,matched:true}];
+    this.items = () => CLIP_ITEMS;
+    this.refresh = refreshClipboard;`,ctx);
+  await ctx.refresh();
+  assert.equal(calls,0);
+  active = true;
+  await ctx.refresh();
+  assert.equal(calls,1);
+  assert.equal(JSON.stringify(ctx.items()),JSON.stringify([{id:9,text:'新增',pinned:false},{id:8,text:'已有',pinned:true,matched:false}]));
+});
+
+test('图片仍在屏幕内时，重复可见通知不会因缓存淘汰而再次请求缩略图', async () => {
+  const calls = [];
+  const ctx = {
+    window: {ClipNestNative: {isNative: () => true, async call(name, {id}) {
+      assert.equal(name, 'clipboardThumbnail');
+      calls.push(id);
+      return 'data:image/png;base64,AA==#' + id;
+    }}},
+    document: {addEventListener() {}}
+  };
+  const images = Array.from({length:16}, (_,i) => ({
+    dataset:{thumbnail:String(i+1),visible:'1'}, isConnected:true,
+    getAttribute(name) { return this[name] ?? null; }
+  }));
+  ctx.images = images;
+  runInNewContext(source + `
+    CLIP_ITEMS = images.map(img => ({id:Number(img.dataset.thumbnail)}));
+    this.load = () => {
+      for (const img of images) visibleImages.add(img);
+      return loadVisibleImages();
+    };
+    this.cacheSize = () => thumbnailCache.size;`,ctx);
+  await ctx.load();
+  assert.equal(ctx.cacheSize(),12);
+  await ctx.load();
+  assert.equal(calls.length,16);
+  // 第一张已离开缓存，真正移除 src 再进入时仍需重新取图。
+  delete images[0].src;
+  await ctx.load();
+  assert.deepEqual(calls.slice(16),[1]);
+  assert.equal(ctx.cacheSize(),12);
+});
+
+/**
+ * 用可见性通知驱动真实预览逻辑，只给测试进程提供可计数的对象地址。
+ * @param {boolean} mac 模拟 macOS 桌面入口，其它入口继续使用原有数据地址。
+ * @returns {object} 图片、引用计数和可控的交叉观察回调。
+ */
+function previewFixture(mac = true) {
+  const sourceURL = 'data:image/png;base64,iVBORw0KGgo=';
+  const created = [], revoked = [], calls = [];
+  const img = {
+    isConnected:true, dataset:{thumbnail:'1'},
+    /** 读取图片当前属性，不存在时按 DOM 约定返回空值。 */
+    getAttribute(name) { return this[name] ?? null; },
+    /** 删除指定属性，模拟离屏。 */
+    removeAttribute(name) { delete this[name]; },
+    /** 让初次测量的图片落在测试视口内。 */
+    getBoundingClientRect() { return {height:10,top:1,bottom:11}; }
+  };
+  let callback;
+  const ctx = {
+    Blob, atob,
+    URL:{
+      /** 记录 PNG 内容并按申请次序返回唯一地址。 */
+      createObjectURL(blob) { created.push(blob); return 'blob:test-' + created.length; },
+      /** 保留撤销次序，以便识别重复释放。 */
+      revokeObjectURL(url) { revoked.push(url); }
+    },
+    IntersectionObserver:class {
+      /** 保存产品观察回调，供测试驱动进入和离开视口。 */
+      constructor(cb) { callback = cb; }
+      /** 测试手工推进可见性，不连接系统观察器。 */
+      observe() {}
+      /** 注销后由用例检查节点引用已释放。 */
+      unobserve() {}
+    },
+    window:{
+      toolbox:{mac,active:()=>true},
+      ClipNestNative:{isNative:()=>true,
+      /** 仅允许获取虚构 PNG，记录请求编号。 */
+      async call(name, {id}) {
+        assert.equal(name,'clipboardThumbnail');
+        calls.push(id);
+        return sourceURL;
+      }}
+    },
+    document:{
+      /** 隔离应用初始化事件。 */
+      addEventListener() {},
+      /** 返回固定的测试视口。 */
+      querySelector() { return {getBoundingClientRect:()=>({top:0,bottom:100})}; },
+      /** 仅返回仍在测试列表中的图片。 */
+      querySelectorAll() { return img.isConnected ? [img] : []; }
+    }
+  };
+  runInNewContext(source + `
+    CLIP_ITEMS = [{id:1}];
+    this.observe = observeClipImages;
+    this.empty = () => { CLIP_ITEMS = []; observeClipImages(); };
+    this.cached = () => thumbnailCache.size;`,ctx);
+  return {ctx,img,sourceURL,created,revoked,calls,notify:isIntersecting=>callback([{target:img,isIntersecting}])};
+}
+
+test('macOS 缩略图在离屏和移除时释放，回到屏内复用缓存并建立新地址', async () => {
+  const {ctx,img,notify,created,revoked,calls} = previewFixture();
+  ctx.observe();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(img.src,'blob:test-1');
+  assert.equal(created[0].type,'image/png');
+  assert.deepEqual(new Uint8Array(await created[0].arrayBuffer()),Uint8Array.of(137,80,78,71,13,10,26,10));
+  const oldError = img.onerror;
+  notify(true);
+  assert.equal(created.length,1);
+  notify(false);
+  notify(false);
+  assert.deepEqual(revoked,['blob:test-1']);
+  assert.equal(img.src,undefined);
+  notify(true);
+  oldError();
+  assert.equal(img.src,'blob:test-2');
+  assert.deepEqual(calls,[1]);
+  img.isConnected=false;
+  ctx.empty();
+  ctx.empty();
+  assert.deepEqual(revoked,['blob:test-1','blob:test-2']);
+  assert.equal(ctx.cached(),0);
+  assert.equal(img.src,undefined);
+});
+
+test('macOS 临时地址创建或加载失败时，仍用原预览且不重复申请', async () => {
+  for (const failure of ['create','assign','load']) {
+    const {ctx,img,notify,sourceURL,revoked,calls} = previewFixture();
+    if (failure==='create') ctx.URL.createObjectURL = () => { throw Error('模拟不支持'); };
+    if (failure==='assign') {
+      Object.defineProperty(img,'src',{
+        configurable:true,
+        /** 模拟图片属性拒绝对象地址，但允许回退到数据地址。 */
+        set(value) {
+          if (value.startsWith('blob:')) throw Error('模拟赋值失败');
+          Object.defineProperty(img,'src',{value,configurable:true});
+        }
+      });
+    }
+    ctx.observe();
+    await new Promise(resolve=>setImmediate(resolve));
+    if (failure==='load') {
+      assert.equal(img.src,'blob:test-1');
+      img.onerror();
+      assert.equal(img.onerror,null);
+    }
+    assert.equal(img.src,sourceURL);
+    notify(false);
+    assert.deepEqual(revoked,failure==='create' ? [] : ['blob:test-1']);
+    assert.deepEqual(calls,[1]);
+  }
+});
+
+test('非 macOS 桌面继续使用原预览地址', async () => {
+  const {ctx,img,notify,created,sourceURL,revoked} = previewFixture(false);
+  ctx.observe();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(img.src,sourceURL);
+  notify(false);
+  assert.deepEqual(created,[]);
+  assert.deepEqual(revoked,[]);
+});

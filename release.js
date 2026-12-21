@@ -1,5 +1,5 @@
 /* ClipNest release helpers — 无依赖：解析 GitHub 链接、比较版本、检查更新。
- * 在 macOS 安装包（WKWebView）中通过原生通道读取线上 version.json，避免 file:// 下 fetch 受限。 */
+ * 安装包由 Tauri 读取发布版本，只有用户点击检查更新才会发起请求。 */
 (function () {
   var cfg = window.CLIPNEST_CONFIG || {};
   var CURRENT_VERSION = String(cfg.version || '0.6.0').replace(/^v/i, '');
@@ -24,7 +24,7 @@
   function urls() {
     var repo = resolveRepo();
     if (!repo) {
-      return { configured: false, repo: '', releases: '', latest: '', actions: '', pages: String(cfg.pagesUrl || '').trim(), download: '', dmg: '', macos: '', web: '' };
+      return { configured: false, repo: '', releases: '', latest: '', actions: '', pages: String(cfg.pagesUrl || '').trim(), download: '', dmg: '', macos: '', windows: '', web: '' };
     }
     var base = 'https://github.com/' + repo;
     var pages = String(cfg.pagesUrl || '').trim();
@@ -41,6 +41,7 @@
       pages: pages,
       download: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '.dmg'),
       dmg: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '.dmg'),
+      windows: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '-windows-x64-setup.exe'),
       macos: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '-macos.zip'),
       web: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-web-' + CURRENT_VERSION + '.zip')
     };
@@ -64,52 +65,35 @@
     return 0;
   }
 
+  /** 判断本页是否由 Tauri 桌面壳加载，普通网页不能访问本机接口。 */
   function hasNativeBridge() {
-    return !!(window.__CLIPNEST_NATIVE__ && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.clipnest);
+    return !!(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
   }
 
-  /* 安装包内隐藏底部演示场景条（原生注入失败时的兜底） */
-  function markNativeClass() {
-    if (!hasNativeBridge()) return;
-    var mark = function () {
-      if (document.documentElement) document.documentElement.classList.add('native-app');
-    };
-    if (document.documentElement) mark();
-    else document.addEventListener('DOMContentLoaded', mark);
-  }
-  markNativeClass();
-
-  function fetchVersionViaNative(url) {
-    return new Promise(function (resolve, reject) {
-      var done = false;
-      var timer = setTimeout(function () {
-        if (done) return;
-        done = true;
-        window.__clipnestResolveVersion = null;
-        reject(new Error('native timeout'));
-      }, 12000);
-      window.__clipnestResolveVersion = function (payload) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        window.__clipnestResolveVersion = null;
-        if (payload && payload.version) resolve(payload);
-        else reject(new Error('native empty'));
-      };
-      try {
-        window.webkit.messageHandlers.clipnest.postMessage({ action: 'fetchVersion', url: url });
-      } catch (error) {
-        done = true;
-        clearTimeout(timer);
-        reject(error);
-      }
+  /**
+   * 保留现有页面动作名，通过 Tauri 调用同名的 Rust 命令，文件动作由本机工具统一分派。
+   * @param {string} action 页面发起的具体操作。
+   * @param {object} params 原生操作参数。
+   * @returns {Promise} 本机执行结果，失败时抛出可直接提示的错误。
+   */
+  function callNative(action, params) {
+    if (!hasNativeBridge()) return Promise.reject(new Error('此功能需要在 macOS 安装包中使用'));
+    const isFileTool = ['pickArchive', 'pickFile', 'pickFolder', 'chooseFolder', 'listArchive',
+      'extractArchive', 'hashFile', 'zipFolder', 'reveal'].includes(action);
+    const command = isFileTool ? 'file_tool' : action.replace(/[A-Z]/g, (letter) => '_' + letter.toLowerCase());
+    const args = isFileTool ? Object.assign({ action }, params) : params;
+    return window.__TAURI__.core.invoke(command, args).catch((error) => {
+      throw error instanceof Error ? error : new Error(String(error));
     });
   }
+
+  window.ClipNestNative = { isNative: hasNativeBridge, call: callNative };
+  if (hasNativeBridge()) document.documentElement.classList.add('native-app');
 
   function fetchVersion() {
     var u = urls();
     if (hasNativeBridge() && u.configured) {
-      return fetchVersionViaNative(u.pages + 'version.json');
+      return callNative('fetchVersion', { url: u.pages + 'version.json' });
     }
     return fetch('version.json?ts=' + Date.now(), { cache: 'no-store' }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
