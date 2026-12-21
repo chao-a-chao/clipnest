@@ -1,0 +1,48 @@
+[package]
+name = "clipnest"
+version = "0.7.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+serde_json = "1"
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+dirs = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.44", features = ["bundled", "blob"] }
+image = { version = "0.25", default-features = false, features = ["png", "tiff", "jpeg"] }
+base64 = "0.22"
+rfd = "0.18"
+md-5 = "0.11"
+sha1 = "0.11"
+sha2 = "0.11"
+global-hotkey = "0.11"
+sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
+open = "5"
+tempfile = "3"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ureq = "3"
+objc2 = "0.6"
+dispatch2 = "0.3"
+objc2-foundation = { version = "0.3", features = ["objc2-core-services"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSEvent", "NSMenu", "NSMenuItem", "NSButton", "NSCell", "NSControl", "NSView", "NSResponder", "NSWindow", "NSPasteboard", "NSPasteboardItem", "NSWorkspace", "NSRunningApplication", "NSImage", "libc"] }
+objc2-service-management = { version = "0.3", features = ["SMAppService"] }
+libc = "0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5"
+ureq = { version = "3", default-features = false, features = ["native-tls-no-default", "gzip"] }
+winreg = "0.56"
+clipboard-win = { version = "5.5", features = ["monitor", "std"] }
+image = { version = "0.25", default-features = false, features = ["bmp"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

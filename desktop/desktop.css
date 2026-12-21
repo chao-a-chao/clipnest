@@ -1,0 +1,211 @@
+:root { --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif; }
+body { display:flex; background:var(--window-bg); }
+button:focus-visible, select:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.sidebar { width:218px; padding:24px 12px 14px; }
+.brand { padding:0 8px 24px; font-size:17px; letter-spacing:-.4px; }
+.brand-icon { width:36px; height:36px; }
+.nav-label { margin:17px 0 5px; font-size:12px; }
+.nav-item { min-height:40px; padding:0 11px; margin:2px 0; font-size:14px; }
+.nav-kbd { font-size:11px; }
+.nav-item.active .nav-kbd { color:inherit; opacity:.8; }
+.nav-item:not(.active):hover { background:var(--surface-3); }
+.nav-item .icon { width:18px; height:18px; }
+#launcher { overflow:auto; }
+.launch-content { width:min(680px,84%); margin:auto; padding:36px 0 clamp(46px,12vh,128px); }
+.launch-content h1 { font-size:clamp(28px,4vh,36px); margin-bottom:24px; }
+.launch-content .search-box { width:100%; height:54px; border-radius:14px; padding:0 15px; gap:11px; }
+.launch-content .search-box input { font-size:16px; }
+.launch-content .search-box .icon { width:21px; height:21px; color:var(--text-2); }
+.row-head, .row-foot { display:flex; align-items:center; gap:14px; font-size:12px; color:var(--text-2); }
+.row-head { margin:29px 4px 10px; justify-content:space-between; }
+.row-foot { margin:21px 4px 0; }
+.row-foot kbd, .tool-row kbd { padding:2px 6px; color:var(--text-2); font:12px var(--font-sans); background:var(--surface); border:1px solid var(--border); border-radius:5px; }
+.row-foot kbd { margin-right:2px; }
+.quiet { background:none; border:0; padding:5px 0; cursor:pointer; color:var(--text-2); }
+.quiet:hover { color:var(--accent-strong); }
+.quiet kbd { margin-left:4px; }
+.tool-row { width:100%; cursor:pointer; text-align:left; display:flex; align-items:center; gap:16px; padding:17px 16px; border-radius:14px; background:transparent; border:1px solid transparent; }
+.tool-row + .tool-row { margin-top:4px; }
+.tool-row.chosen { background:var(--accent-softer); border-color:var(--accent-soft); }
+.tool-row:hover, .tool-row:focus-visible { background:var(--surface-2); }
+.tool-row.chosen:hover { background:var(--accent-soft); }
+.tile { display:grid; place-items:center; flex-shrink:0; width:46px; height:46px; color:white; border-radius:12px; background:linear-gradient(160deg,var(--high),var(--low)); box-shadow:inset 0 1px 1px #ffffff59,0 2px 4px #0001; }
+.tile .icon { width:26px; height:26px; }
+.blue { --high:#62b4ff; --low:#1765da; --line:var(--accent); }
+.orange { --high:#ffbd53; --low:#f27113; --line:var(--orange); }
+.green { --high:#47ccb7; --low:#058673; --line:#16a48a; }
+.row-copy { flex:1; }
+.row-copy strong { display:block; font-size:16px; font-weight:600; }
+.row-copy small { display:block; margin-top:5px; color:var(--text-2); font-size:13px; }
+.tool-chevron { color:var(--text-2); font-size:23px; padding-inline:4px; }
+@media (max-height:700px) {
+  .launch-content:has([data-nav="thermal"]) { padding-block:24px; }
+  #results:has([data-nav="thermal"]) .tool-row { padding-block:10px; }
+}
+.no-results { min-height:220px; padding:80px 0; color:var(--text-2); text-align:center; font-size:14px; }
+.view-header { padding:32px 32px 20px; }
+.view-header .eyebrow { display:none; }
+.view-header h1 { font-size:27px; }
+.header-actions { padding-top:10px; }
+.preferences { overflow:auto; padding:4px 32px 36px; }
+.preferences h2 { margin:0 0 10px; font-size:15px; font-weight:600; }
+.preferences .settings-card { margin-bottom:24px; padding:5px 18px; }
+.preferences .setting-row { padding:15px 0; gap:14px; }
+.preferences .setting-row>:first-child { flex:1; }
+.preferences .setting-title { font-size:14px; }
+.preferences .setting-desc { font-size:12px; }
+.preferences .error { color:var(--red); }
+.preferences select { color:var(--text); background:var(--surface-2); padding:4px 10px; font-size:13px; border-radius:7px; border:1px solid var(--border); }
+/* 监控使用同一组浅底面板，图形和数字保持相同的资源颜色。 */
+#view-monitor {
+  --cpu:#086ada; --memory:#8d3bd9; --network:#138342; --disk:#c35a04;
+  --panel:color-mix(in srgb,var(--text) 4.5%,var(--window-bg));
+  --gap:clamp(12px,1.8vh,18px);
+  --inset:clamp(16px,2.5vh,24px);
+  overflow:auto;
+}
+[data-theme="dark"] #view-monitor {
+  --cpu:#59aaff; --memory:#c188ff; --network:#4bda85; --disk:#ffab50;
+  --panel:var(--surface-3);
+}
+.monitor-body {
+  width:min(100%,1040px); margin:0 auto; padding:clamp(22px,4vh,40px) 32px 28px;
+  font-variant-numeric:tabular-nums; color:var(--text-2); font-size:13px;
+}
+.monitor-head { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+#monitorTitle { font-size:26px; color:var(--text); flex:none; }
+#monitorStatus { display:flex; align-items:center; gap:7px; font-size:13px; }
+#monitorStatus::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--network); flex:none; }
+#monitorStatus.failed::before { background:var(--orange); }
+#metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap); margin:clamp(16px,3vh,28px) 0 var(--gap); }
+.metric,.monitor-trend { background:var(--panel); border-radius:16px; padding:var(--inset) calc(var(--inset) + 2px); }
+.metric { display:grid; grid-template-rows:auto auto clamp(26px,4.5vh,44px) auto; gap:clamp(7px,1.1vh,11px); }
+#metric-cpu { --tone:var(--cpu); }
+#metric-memory { --tone:var(--memory); }
+#metric-network { --tone:var(--network); }
+#metric-disk { --tone:var(--disk); }
+.monitor-body h2 { display:flex; align-items:center; gap:8px; color:var(--text); margin:0; font-size:15px; font-weight:600; }
+.metric .icon { color:var(--tone); width:19px; height:19px; }
+.monitor-body h2 span { font-size:12.5px; font-weight:400; color:var(--text-2); }
+.metric h2 span { margin-left:auto; }
+.metric strong { color:var(--tone); font-size:clamp(30px,4.5vh,40px); line-height:1.14; letter-spacing:-.035em; font-weight:650; }
+.metric em { margin-left:5px; color:var(--text-2); font-size:15px; letter-spacing:0; font-weight:500; font-style:normal; }
+.metric small { font-size:13px; line-height:1.35; white-space:pre; }
+.monitor-track { display:flex; align-self:center; height:7px; background:color-mix(in srgb,var(--text) 9%,transparent); border-radius:8px; }
+.monitor-track i { background:var(--tone); opacity:.82; border-radius:inherit; }
+.monitor-bars { display:flex; gap:clamp(2px,.27vw,4px); align-items:end; }
+.monitor-bars i { flex:1; border-radius:2px 2px 0 0; background:var(--tone); opacity:.45; }
+.monitor-bars i:last-child { opacity:1; }
+.monitor-trend { padding-bottom:16px; }
+.monitor-trend h2 span { border-left:1px solid var(--border-strong); padding-left:10px; margin-left:2px; }
+#cpuTrendStats { white-space:pre; }
+.monitor-plot {
+  position:relative; height:clamp(90px,16vh,175px); margin:20px 4px 10px 0; color:var(--cpu);
+  background:linear-gradient(to top,color-mix(in srgb,var(--text) 6%,transparent) 1px,transparent 1px) 0 0/100% 33.333%;
+}
+.monitor-plot svg { display:block; width:100%; height:100%; overflow:visible; }
+#cpuTrendPoint { position:absolute; right:0; transform:translate(50%,-50%); width:7px; height:7px; border-radius:50%; background:currentColor; box-shadow:0 0 0 4px color-mix(in srgb,currentColor 13%,transparent); }
+.monitor-axis { display:flex; justify-content:space-between; font-size:12px; }
+@media(max-height:700px) {
+  .monitor-body { padding-top:20px; padding-bottom:18px; }
+  .monitor-plot { height:clamp(68px,13vh,90px); margin-top:14px; }
+  .metric { grid-template-rows:auto auto 26px auto; gap:6px; }
+  #metrics { margin-top:16px; }
+}
+@media(max-height:610px) {
+  #view-monitor { --inset:13px; --gap:10px; }
+  .monitor-body { padding-block:16px; }
+  .monitor-trend { padding-bottom:12px; }
+}
+@media(max-width:1080px) {
+  .sidebar { width:184px; }
+  .nav-item { padding:0 7px; gap:6px; font-size:13px; }
+  .view-header { padding:24px 22px 16px; }
+  .preferences { padding:4px 22px 24px; }
+  .monitor-body { padding-inline:22px; }
+  .header-actions .search-box { width:232px; }
+}
+
+/* 温控沿用监控页的卡片间距和字体。 */
+#view-thermal { overflow:auto; --gap:clamp(12px,2vh,18px); --tile:var(--surface-2); }
+[data-theme="dark"] #view-thermal { --tile:var(--surface-3); }
+#thermalTitle { font-size:26px; color:var(--text); }
+/* 标题仅用于转移读屏焦点，按钮仍保留键盘焦点提示。 */
+#thermalTitle:focus { outline:none; }
+#probes,#fanMeters,#fanEditor { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; gap:var(--gap); }
+#probes { margin:20px 0 24px; }
+#probes>div,#fanMeters>div,.fan-controls { background:var(--tile); border-radius:16px; padding:var(--gap) 18px; }
+#probes>div { --tone:var(--accent-strong); }
+#probes>div:nth-child(2) { --tone:var(--purple); }
+#probes>div:nth-child(3) { --tone:var(--green); }
+#probes>div:last-child { --tone:var(--orange); }
+#probes span { font-weight:550; display:flex; align-items:center; gap:7px; }
+#probes span:before { content:""; width:7px; height:7px; border-radius:50%; background:var(--tone); }
+#probes strong { display:block; font-size:clamp(24px,2.4vw,32px); color:var(--text); margin-top:6px; line-height:1.25; }
+#probes .missing { font-size:14px; font-weight:400; color:var(--text-2); line-height:2.1; }
+.fan-heading { margin:0 3px 10px; }
+.fan-current { display:flex; align-items:center; gap:12px; }
+#fanState { font-weight:550; }
+#fanMeters { grid-template-columns:repeat(auto-fit,minmax(245px,1fr)); grid-auto-flow:row; }
+#fanMeters b { color:var(--text); font-size:17px; }
+#fanMeters small { font-size:12px; margin-left:6px; }
+#fanMeters .monitor-track { background:var(--border); margin:12px 0 6px; height:6px; }
+#fanMeters i { background:var(--teal); }
+#fanMeters .limits { font-size:12px; }
+.fan-controls { margin-top:var(--gap); }
+.mode-picker { display:flex; align-items:center; gap:14px; }
+#fanModes { display:flex; background:var(--border); padding:3px; border-radius:10px; }
+#fanModes button { border:0; background:none; border-radius:7px; cursor:pointer; padding:6px 16px; font-size:13px; color:var(--text-2); }
+#fanModes [aria-pressed=true] { background:var(--surface); color:var(--text); box-shadow:var(--shadow-card); font-weight:600; }
+#linkFans,#fanEditor input { accent-color:var(--accent); cursor:pointer; }
+#fanEditor:not(:empty) { margin-top:var(--gap); gap:28px; }
+#fanEditor label { display:flex; justify-content:space-between; color:var(--text); align-items:center; gap:10px; font-size:13px; }
+#fanEditor input { flex:1; min-width:0; width:100%; }
+#fanEditor output { min-width:40px; text-align:right; color:var(--accent-strong); font-weight:600; }
+.fan-curve { width:100%; height:72px; display:block; margin:10px 0; color:var(--accent); }
+.knots { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+#fanEditor .knots label { display:grid; gap:4px; text-align:center; justify-content:stretch; font-size:12px; }
+#fanEditor .knots output { text-align:center; }
+#fanHint,#thermalNotice { margin:14px 0 0; line-height:1.6; }
+#fanHint:empty,#thermalNotice:empty { display:none; }
+#thermalNotice { color:var(--orange); }
+.fan-actions:has(#fanApply:not(.hidden)) { margin-top:12px; }
+/* 状态文案为空时仍把应用按钮留在右侧。 */
+#fanApply { margin-inline-start:auto; }
+#fanMessage { line-height:1.55; }
+#fanMessage:not(:empty) { padding-top:6px; }
+@media(max-height:720px) {
+  #view-thermal .monitor-body { padding-block:16px; }
+  #probes { margin:12px 0 14px; }
+  #probes>div,#fanMeters>div,.fan-controls { padding:11px 14px; }
+  .fan-curve { height:46px; margin:6px 0; }
+  #fanHint { margin-top:8px; font-size:12px; }
+}
+
+/* 授权与实际调速分开操作，便于修复或移除已安装的助手。 */
+.thermal-service { margin-top:16px; padding-top:14px; border-top:1px solid var(--border); }
+.thermal-service-buttons { display:flex; gap:10px; flex:none; }
+
+/* 快捷键浮窗独立于工具箱，双列顺序与方向键移动步长保持一致。 */
+body.quick-popup { overflow:hidden; }
+.quick-popup :is(.sidebar,.subtitle,#clipTabs,#clearUnpinned,.status-bar,.clip-time,.clip-title,.clip-meta,.source-avatar,.kind-dot,.kind-label),
+.quick-popup .list-meta > :not(#clipSummary,.meta-hint), .quick-popup .clip-actions [data-action="delete"] { display:none; }
+.quick-popup .view-header { padding:10px 12px 6px 14px; align-items:center; gap:12px; flex-direction:row; }
+.quick-popup .view-header h1 { font-size:16px; white-space:nowrap; }
+.quick-popup .header-actions { padding:0; flex:1; gap:6px; align-items:center; }
+.quick-popup .header-actions .search-box { flex:1; min-width:0; height:32px; }
+.quick-popup .list-meta { order:3; padding:6px 14px 9px; font-size:11px; justify-content:space-between; }
+.quick-popup #clipSummary { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.quick-popup .meta-hint { display:block; flex-shrink:0; color:var(--text-2); }
+.quick-popup .clip-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-rows:118px; align-content:start; gap:8px; padding:5px 12px 8px; }
+.quick-popup .clip-card { padding:7px 10px; border-radius:10px; position:relative; cursor:pointer; content-visibility:visible; }
+.quick-popup .clip-card.selected { background:var(--accent-soft); box-shadow:0 0 0 1px var(--accent); }
+.quick-popup .clip-top { height:22px; }
+.quick-popup .clip-body { margin-top:5px; gap:6px; }
+.quick-popup .clip-text { font-size:13px; line-height:18px; -webkit-line-clamp:3; }
+.quick-popup .clip-thumb { width:52px; height:52px; border-radius:6px; }
+.quick-popup .clip-bottom { position:absolute; bottom:4px; right:7px; margin:0; }
+.quick-popup .clip-actions [data-action="copy"] { height:22px; min-height:0; font-size:11px; padding:0 5px; color:var(--accent-strong); background:transparent; box-shadow:none; }
+.quick-popup .clip-empty { grid-column:1/-1; grid-row:span 2; padding:12px; }
+.quick-popup .toast { width:max-content; border-radius:10px; }
+#pastePermission { flex-shrink:0; }

@@ -23,6 +23,12 @@ jobs:
       - name: Syntax check
         run: |
           node --check app.js
+          node --check tools.js
+          node --check clipboard.js
+          node --check ui.js
+          node --check desktop/desktop.mjs
+          node --check desktop/monitor.js
+          node --check desktop/registry.mjs
           node --check release.js
           node --check config.js
 
@@ -43,16 +49,27 @@ jobs:
           PY
 
       - name: Project checks
-        run: node scripts/check.mjs
+        run: |
+          node scripts/check.mjs
+          node --test scripts/release.test.mjs scripts/soak-report.test.mjs
+          python3 scripts/macos-verification-test.py
 
       - name: Build static site
-        run: node scripts/build.mjs
+        run: |
+          node scripts/build.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node scripts/desktop-ui.mjs
 
       - uses: actions/upload-artifact@v7
         with:
           name: clipnest-dist
           path: dist/
           retention-days: 7
+
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      artifact: clipnest-windows
 
   macos:
     name: Build macOS app & dmg
@@ -64,11 +81,19 @@ jobs:
         with:
           node-version: 20
 
-      - name: Build dist and ClipNest.app
+      - name: Check and build dist
         run: |
           node scripts/check.mjs
           node scripts/build.mjs
-          bash macos/scripts/build-macos.sh
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+
+      - name: Test Rust desktop and prepare universal targets
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
+
+      - name: Build ClipNest.app and .dmg
+        run: bash macos/scripts/build-macos.sh
 
       - name: Verify app bundle
         run: |
@@ -77,8 +102,12 @@ jobs:
           mkdir -p build/verify
           ditto -x -k "release/ClipNest-${VERSION}-macos.zip" build/verify
           codesign --verify --strict "build/verify/ClipNest.app"
-          lipo -info "build/verify/ClipNest.app/Contents/MacOS/ClipNest"
+          for arch in arm64 x86_64; do
+            lipo "build/verify/ClipNest.app/Contents/MacOS/ClipNest" -verify_arch "$arch"
+          done
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "build/verify/ClipNest.app/Contents/Info.plist")" = "$VERSION"
           hdiutil verify "release/ClipNest-${VERSION}.dmg" >/dev/null
+          (cd release && shasum -a 256 "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" > SHA256SUMS-macos.txt)
           echo "macOS bundle verified"
 
       - uses: actions/upload-artifact@v7
@@ -87,4 +116,5 @@ jobs:
           path: |
             release/ClipNest-*.dmg
             release/ClipNest-*-macos.zip
+            release/SHA256SUMS-macos.txt
           retention-days: 7

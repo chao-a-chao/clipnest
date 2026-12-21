@@ -62,7 +62,7 @@ function normalizeSystems() {
 
 function useDefaultData() {
   SYSTEMS = JSON.parse(JSON.stringify(DEFAULT_SYSTEMS));
-  CLIP_ITEMS = JSON.parse(JSON.stringify(DEFAULT_CLIP_ITEMS));
+  CLIP_ITEMS = [];
   normalizeSystems();
   SAVED_SWITCHES = [];
 }
@@ -70,9 +70,10 @@ function useDefaultData() {
 function loadLocalData() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); } catch (error) { saved = null; }
-  if (saved && saved.version === 1 && Array.isArray(saved.systems) && Array.isArray(saved.clipboardItems)) {
+  if (saved && saved.version === 1 && Array.isArray(saved.systems)) {
     SYSTEMS = saved.systems;
-    CLIP_ITEMS = saved.clipboardItems;
+    // 旧网页只存过演示记录，真实历史统一由桌面端读取，避免旧示例随偏好恢复。
+    CLIP_ITEMS = [];
     normalizeSystems();
     const settings = saved.settings || {};
     state.retentionDays = Number(settings.retentionDays) || 30;
@@ -86,13 +87,17 @@ function collectSwitchStates() {
   return $$('.switch').filter((toggle) => toggle.id !== 'loginItemToggle').map((toggle) => toggle.getAttribute('aria-checked') === 'true');
 }
 
+/**
+ * 组装账号和偏好数据，只有主动导出时才附带剪贴板记录。
+ * @returns {object} 兼容原有版本的本地数据。
+ */
 function localDataPayload() {
   const retention = $('#retentionSelect');
   return {
     version: 1,
     savedAt: new Date().toISOString(),
     systems: SYSTEMS,
-    clipboardItems: CLIP_ITEMS,
+    clipboardItems: [],
     settings: {
       retentionDays: retention ? Number(retention.value) : (state.retentionDays || 30),
       switches: collectSwitchStates()
@@ -100,15 +105,11 @@ function localDataPayload() {
   };
 }
 
+/** 显示实际历史内容占用量，不把账号与设置的 JSON 大小计入剪贴板。 */
 function updateStorageStatus() {
-  const retention = $('#retentionLabel');
-  if (retention) retention.textContent = `历史保留 ${state.retentionDays || 30} 天`;
-  const usage = $('#storageUsage');
-  if (!usage) return;
-  let bytes = 0;
-  try { bytes = new Blob([JSON.stringify(localDataPayload())]).size; } catch (error) { bytes = 0; }
-  const size = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
-  usage.textContent = `本地已保存 ${CLIP_ITEMS.length} 条记录 · ${size}`;
+  const bytes = CLIP_ITEMS.reduce((sum, item) => sum + item.bytes, 0);
+  const size = bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.ceil(bytes / 1024) + ' KB';
+  $('#storageUsage').textContent = '本地已保存 ' + CLIP_ITEMS.length + ' 条 · ' + size;
 }
 
 function saveLocalData() {
@@ -133,7 +134,15 @@ function applySavedSettings() {
   });
 }
 
-function exportLocalData() {
+/** 在用户发起导出后才读取历史，桌面版通过本机保存对话框导出，网页保留原下载方式。 */
+async function exportLocalData() {
+  if (window.ClipNestNative.isNative()) {
+    try {
+      const saved = await window.ClipNestNative.call('exportLocal', { data: localDataPayload() });
+      if (saved) showToast('本地数据已导出');
+    } catch (error) { showToast(error.message); }
+    return;
+  }
   const blob = new Blob([JSON.stringify(localDataPayload(), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -146,14 +155,19 @@ function exportLocalData() {
   showToast('已导出 clipnest-local-data.json');
 }
 
+/** 经用户确认后重置原有偏好和账号示例，剪贴板清空后不再填入模拟内容。 */
 function resetLocalData() {
+  const ids = CLIP_ITEMS.map((item) => item.id);
   openConfirm({
     title: '恢复演示数据？',
     message: '会清空本机保存的剪贴板历史、收藏和偏好，并恢复初始演示数据。',
     confirmText: '恢复演示数据',
-    onConfirm: () => {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (error) { /* ignore */ }
-      window.location.reload();
+    onConfirm: async () => {
+      try {
+        if (ids.length) await window.ClipNestNative.call('clipboardRemove', { ids, unpinnedOnly: false });
+        localStorage.removeItem(STORAGE_KEY);
+        window.location.reload();
+      } catch (error) { showToast(error.message); }
     }
   });
 }
@@ -163,7 +177,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.6.0';
+  const current = api ? api.currentVersion : '0.7.0';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
@@ -229,20 +243,11 @@ async function checkForUpdate() {
   }
 }
 
-const DEFAULT_CLIP_ITEMS = [
-  { id: 1, kind: 'image', source: '企业微信', appMark: '企', appColor: '#2f7cf6', time: '12-18 11:33:32', pinned: false, title: '图片 · 企业微信', text: '该平台暂未开通线下转账支付服务 请联系平台确认', meta: '38 字符 · 5 行' },
-  { id: 2, kind: 'text', source: 'Weworkmac', appMark: 'W', appColor: '#2f7cf6', time: '12-18 11:33:01', pinned: true, title: '纯文本 · Weworkmac（2 次复制）', text: '13999309605', meta: '11 字符 · 1 行', strong: true },
-  { id: 3, kind: 'link', source: 'Safari', appMark: 'S', appColor: '#1d8ff2', time: '12-18 11:20:14', pinned: false, title: '链接 · Safari', text: 'https://work.weixin.qq.com/wework_admin/frame#apps', meta: '58 字符 · 1 行', link: true },
-  { id: 4, kind: 'text', source: '备忘录', appMark: '记', appColor: '#f5b800', time: '12-18 10:58:09', pinned: false, title: '纯文本 · 备忘录', text: 'Q4 对账：用友 U8 账套 003，截止 12 月 31 日。', meta: '31 字符 · 1 行' },
-  { id: 5, kind: 'file', source: 'Finder', appMark: 'F', appColor: '#3b82f6', time: '12-18 10:41:27', pinned: true, title: '文件 · Finder', text: 'Q4_财务对账表.xlsx', meta: '1.8 MB · 修改时间 今天 10:40' },
-  { id: 6, kind: 'text', source: '企业微信', appMark: '企', appColor: '#2f7cf6', time: '12-17 18:22:03', pinned: false, title: '纯文本 · 企业微信', text: '明天上午 10 点，用友 U8 账套升级评审，请提前准备测试账套。', meta: '33 字符 · 1 行' }
-];
-
 const state = {
   view: 'clipboard',
   clipFilter: 'all',
   clipSearch: '',
-  selectedClipId: 1,
+  selectedClipId: null,
   vaultUnlocked: true,
   selectedSystemId: 'wecom',
   selectedAccountId: 'wecom-admin',
@@ -265,23 +270,17 @@ const state = {
   manualReveal: false
 };
 
-const $ = (selector, root = document) => root.querySelector(selector);
-const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
-const icon = (name, cls = '') => `<svg class="icon ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
-const esc = (value = '') => String(value).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-
-let toastTimer = null;
-function showToast(message) {
-  const toast = $('#toast');
-  toast.textContent = message;
-  toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), 2900);
-}
-
+/**
+ * 复制账号详情或手动填充面板中的内容，桌面版通过隐藏标记防止这些内容被历史采集。
+ * @param {string} text 用户选定的文本。
+ * @param {string} message 写入成功后的提示。
+ * @returns {Promise<boolean>} 是否复制成功。
+ */
 async function copyText(text, message) {
   try {
-    if (navigator.clipboard && window.isSecureContext) {
+    if (window.ClipNestNative.isNative()) {
+      await window.ClipNestNative.call('copyPrivate', { text });
+    } else if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(text);
     } else {
       const ta = document.createElement('textarea');
@@ -290,13 +289,16 @@ async function copyText(text, message) {
       ta.style.opacity = '0';
       document.body.appendChild(ta);
       ta.select();
-      document.execCommand('copy');
+      const copied = document.execCommand('copy');
       ta.remove();
+      if (!copied) throw new Error('复制失败，请手动选中复制');
     }
   } catch (error) {
-    /* 原型环境剪贴板不可用时仍给出反馈 */
+    showToast(error.message || '复制失败');
+    return false;
   }
   if (message) showToast(message);
+  return true;
 }
 
 function getSystem(id) { return SYSTEMS.find((system) => system.id === id); }
@@ -320,180 +322,6 @@ function roleIcon(role) {
   if (role.includes('只读') || role.includes('审核')) return icon('eye', 'icon-12');
   if (role.includes('财务') || role.includes('出纳')) return icon('key', 'icon-12');
   return '';
-}
-
-/* ---------- clipboard ---------- */
-function filteredClipItems() {
-  let items = CLIP_ITEMS.slice();
-  if (state.clipFilter === 'pinned') items = items.filter((item) => item.pinned);
-  else if (state.clipFilter !== 'all') items = items.filter((item) => item.kind === state.clipFilter);
-  const query = state.clipSearch.trim().toLowerCase();
-  if (query) {
-    items = items.filter((item) => [item.title, item.text, item.source, item.meta].join(' ').toLowerCase().includes(query));
-  }
-  items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.id - b.id);
-  return items;
-}
-
-function clipThumbHTML() {
-  return `<div class="clip-thumb" aria-hidden="true">
-    <div class="thumb-top"><span></span><span></span><span></span></div>
-    <div class="thumb-chat"><div class="thumb-avatar"></div><div class="thumb-bubble">企微支付</div></div>
-    <div class="thumb-line w70"></div><div class="thumb-line w45"></div>
-  </div>`;
-}
-
-function clipCardHTML(item) {
-  const kindLabel = { text: '文本', image: '图片', link: '链接', file: '文件' }[item.kind] || '内容';
-  const textClass = ['clip-text', item.strong ? 'strong' : '', item.link ? 'link' : ''].filter(Boolean).join(' ');
-  const bodyExtra = item.kind === 'image' ? clipThumbHTML() : '';
-  return `<article class="clip-card ${item.id === state.selectedClipId ? 'selected' : ''}" data-id="${item.id}">
-    <div class="clip-top">
-      <div class="clip-kind">
-        <span class="source-avatar" style="--app:${item.appColor}">${esc(item.appMark)}</span>
-        <span class="kind-label">${kindLabel}</span><span class="kind-dot">·</span><span class="source-name">${esc(item.source)}</span>
-      </div>
-      <div class="clip-top-right">
-        <span class="clip-time">${esc(item.time)}</span>
-        <button class="pin-btn ${item.pinned ? 'pinned' : ''}" type="button" data-action="pin" data-id="${item.id}" title="${item.pinned ? '取消固定' : '固定到顶部'}" aria-label="${item.pinned ? '取消固定' : '固定到顶部'}">${icon('pin', 'icon-14')}</button>
-      </div>
-    </div>
-    <div class="clip-body">
-      ${bodyExtra}
-      <div class="clip-main">
-        <div class="clip-title">${esc(item.title)}</div>
-        <div class="${textClass}">${esc(item.text)}</div>
-      </div>
-    </div>
-    <div class="clip-bottom">
-      <span class="clip-meta">${esc(item.meta)}</span>
-      <div class="clip-actions">
-        <button class="btn primary small" type="button" data-action="copy" data-id="${item.id}">${icon('copy', 'icon-14')}复制</button>
-        <button class="btn secondary small" type="button" data-action="translate" data-id="${item.id}">${icon('translate', 'icon-14')}翻译</button>
-        <button class="icon-button subtle small" type="button" data-action="delete" data-id="${item.id}" title="删除" aria-label="删除这条记录">${icon('trash', 'icon-14')}</button>
-      </div>
-    </div>
-  </article>`;
-}
-
-function renderClipboard() {
-  const counts = {
-    all: CLIP_ITEMS.length,
-    text: CLIP_ITEMS.filter((item) => item.kind === 'text').length,
-    image: CLIP_ITEMS.filter((item) => item.kind === 'image').length,
-    link: CLIP_ITEMS.filter((item) => item.kind === 'link').length,
-    file: CLIP_ITEMS.filter((item) => item.kind === 'file').length,
-    pinned: CLIP_ITEMS.filter((item) => item.pinned).length
-  };
-  $$('[data-count]').forEach((el) => { el.textContent = counts[el.dataset.count] || 0; });
-  $('#clipCount').textContent = counts.all;
-
-  const items = filteredClipItems();
-  if (!items.some((item) => item.id === state.selectedClipId)) {
-    state.selectedClipId = items.length ? items[0].id : null;
-  }
-  const query = state.clipSearch.trim();
-  $('#clipSummary').textContent = `共 ${items.length} 条${query ? ` · 搜索“${query}”` : ''}`;
-
-  if (!items.length) {
-    $('#clipList').innerHTML = `<div class="clip-empty">
-      <div class="empty-orb">${icon('clipboard')}</div>
-      <h3>没有找到匹配的内容</h3>
-      <p>试试其他关键词，或切换上方的类型筛选。</p>
-    </div>`;
-    return;
-  }
-  $('#clipList').innerHTML = items.map(clipCardHTML).join('');
-}
-
-function copyClipItem(item) {
-  const text = item.kind === 'image' ? `${item.title}：${item.text}` : item.text;
-  copyText(text, '已复制到剪贴板，30 秒后自动清除（演示）');
-}
-
-function togglePin(id) {
-  const item = CLIP_ITEMS.find((entry) => entry.id === id);
-  if (!item) return;
-  item.pinned = !item.pinned;
-  saveLocalData();
-  renderClipboard();
-  showToast(item.pinned ? '已固定到顶部' : '已取消固定');
-}
-
-function deleteClipItem(id) {
-  const index = CLIP_ITEMS.findIndex((entry) => entry.id === id);
-  if (index === -1) return;
-  CLIP_ITEMS.splice(index, 1);
-  saveLocalData();
-  renderClipboard();
-  showToast('已删除这条剪贴板记录');
-}
-
-function openConfirm({ title, message, confirmText = '确认', onConfirm }) {
-  $('#confirmTitle').textContent = title;
-  $('#confirmMessage').textContent = message;
-  $('#confirmOk').textContent = confirmText;
-  state.confirmCallback = onConfirm;
-  $('#confirmModal').classList.remove('hidden');
-  $('#confirmModal').setAttribute('aria-hidden', 'false');
-  setTimeout(() => $('#confirmOk').focus(), 30);
-}
-
-function closeConfirm() {
-  $('#confirmModal').classList.add('hidden');
-  $('#confirmModal').setAttribute('aria-hidden', 'true');
-  state.confirmCallback = null;
-}
-
-function openDonate() {
-  const modal = $('#donateModal');
-  if (!modal) return;
-  modal.classList.remove('hidden');
-  modal.setAttribute('aria-hidden', 'false');
-  setTimeout(() => $('#donateClose')?.focus(), 30);
-}
-
-function closeDonate() {
-  const modal = $('#donateModal');
-  if (!modal || modal.classList.contains('hidden')) return;
-  modal.classList.add('hidden');
-  modal.setAttribute('aria-hidden', 'true');
-  const trigger = $('#donateBtn');
-  if (trigger) trigger.focus();
-}
-
-function clearUnpinned() {
-  const unpinned = CLIP_ITEMS.filter((item) => !item.pinned);
-  if (!unpinned.length) { showToast('没有可清理的未固定记录'); return; }
-  openConfirm({
-    title: '清空未固定记录？',
-    message: `将删除 ${unpinned.length} 条未固定内容，已固定的记录会保留。`,
-    confirmText: '清空',
-    onConfirm: () => {
-      for (let i = CLIP_ITEMS.length - 1; i >= 0; i -= 1) {
-        if (!CLIP_ITEMS[i].pinned) CLIP_ITEMS.splice(i, 1);
-      }
-      saveLocalData();
-      renderClipboard();
-      showToast(`已清理 ${unpinned.length} 条未固定记录`);
-    }
-  });
-}
-
-function clearAllHistory() {
-  if (!CLIP_ITEMS.length) { showToast('剪贴板历史已经是空的'); return; }
-  openConfirm({
-    title: '清空全部剪贴板历史？',
-    message: `将删除全部 ${CLIP_ITEMS.length} 条记录，包括已固定内容，操作不可撤销。`,
-    confirmText: '清空全部',
-    onConfirm: () => {
-      CLIP_ITEMS.length = 0;
-      state.selectedClipId = null;
-      saveLocalData();
-      renderClipboard();
-      showToast('剪贴板历史已清空');
-    }
-  });
 }
 
 /* ---------- vault ---------- */
@@ -1230,47 +1058,9 @@ function bindEvents() {
   }));
   $('#vaultCardBtn').addEventListener('click', () => switchView('vault'));
 
-  // clipboard
-  $('#clipTabs').addEventListener('click', (event) => {
-    const tab = event.target.closest('.seg-item');
-    if (!tab) return;
-    state.clipFilter = tab.dataset.kind;
-    $$('.seg-item').forEach((item) => item.classList.toggle('active', item === tab));
-    renderClipboard();
-  });
-  $('#clipSearch').addEventListener('input', (event) => {
-    state.clipSearch = event.target.value;
-    state.selectedClipId = null;
-    renderClipboard();
-  });
-  $('#clipList').addEventListener('click', (event) => {
-    const card = event.target.closest('.clip-card');
-    if (!card) return;
-    const id = Number(card.dataset.id);
-    const actionButton = event.target.closest('[data-action]');
-    if (actionButton) {
-      const action = actionButton.dataset.action;
-      const item = CLIP_ITEMS.find((entry) => entry.id === id);
-      if (!item) return;
-      if (action === 'pin') togglePin(id);
-      else if (action === 'copy') copyClipItem(item);
-      else if (action === 'translate') showToast('翻译完成（演示）：已生成译文预览');
-      else if (action === 'delete') deleteClipItem(id);
-      return;
-    }
-    state.selectedClipId = id;
-    renderClipboard();
-  });
-  $('#clearUnpinned').addEventListener('click', clearUnpinned);
+  bindClipboard();
 
-  // confirm modal
-  $('#confirmCancel').addEventListener('click', closeConfirm);
-  $('#confirmBackdrop').addEventListener('click', closeConfirm);
-  $('#confirmOk').addEventListener('click', () => {
-    const callback = state.confirmCallback;
-    closeConfirm();
-    if (callback) callback();
-  });
+  bindConfirm();
 
   // donate modal
   const donateBtn = $('#donateBtn');
@@ -1369,7 +1159,7 @@ function bindEvents() {
   });
   $('#manualCloseBtn').addEventListener('click', closeManualCopy);
   $('#manualRevealBtn').addEventListener('click', toggleManualReveal);
-  $('#hudManual').addEventListener('click', (event) => {
+  $('#hudManual').addEventListener('click', async (event) => {
     const button = event.target.closest('[data-manual-copy]');
     if (!button) return;
     const account = getAccount(state.hudManualAccountId);
@@ -1381,7 +1171,7 @@ function bindEvents() {
       : kind === 'password'
         ? '密码已复制，去登录页按 ⌘V 粘贴 · 30 秒后自动清除剪贴板'
         : '动态码已复制，去登录页按 ⌘V 粘贴';
-    copyText(value, message);
+    if (!await copyText(value, message)) return;
     if (!button.dataset.label) button.dataset.label = button.textContent;
     button.textContent = '已复制';
     button.classList.add('copied');
@@ -1477,6 +1267,7 @@ function initLoginItemUI() {
     else if (payload && payload.status === 'requiresApproval') statusEl.textContent = '等待允许：请在 系统设置 → 通用 → 登录项 中打开 ClipNest';
     else statusEl.textContent = defaultText;
   };
+  window.__TAURI__.event.listen('login-changed', (event) => apply(event.payload)).catch(() => {});
   nativeApi.call('getLoginItem').then(apply).catch(() => {});
   toggle.addEventListener('click', () => {
     if (toggle.disabled || toggle.getAttribute('aria-disabled') === 'true') return;
@@ -1504,6 +1295,7 @@ function init() {
   bindEvents();
   updateSidebarStatus();
   renderClipboard();
+  initClipboard();
   renderVault();
   updateTotp();
   setInterval(updateTotp, 1000);

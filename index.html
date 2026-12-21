@@ -72,7 +72,7 @@
       <div class="titlebar-title">ClipNest</div>
       <div class="titlebar-right">
         <span class="titlebar-chip"><svg class="icon icon-12"><use href="#i-check-circle"></use></svg>本地保存</span>
-        <span class="titlebar-version">v0.6.0</span>
+        <span class="titlebar-version">v0.7.0</span>
       </div>
     </header>
 
@@ -91,7 +91,7 @@
           <button class="nav-item active" type="button" data-nav="clipboard">
             <svg class="icon"><use href="#i-clipboard"></use></svg>
             <span class="nav-text">剪贴板历史</span>
-            <span class="nav-count" id="clipCount">6</span>
+            <span class="nav-count" id="clipCount">0</span>
           </button>
           <button class="nav-item" type="button" data-nav="vault">
             <svg class="icon"><use href="#i-shield"></use></svg>
@@ -134,7 +134,7 @@
           <svg class="icon"><use href="#i-settings"></use></svg>
           <span class="nav-text">设置</span>
         </button>
-        <div class="sidebar-foot">ClipNest 0.6.0 · 仅本机存储</div>
+        <div class="sidebar-foot">ClipNest 0.7.0 · 仅本机存储</div>
       </aside>
 
       <main class="main" id="main">
@@ -145,7 +145,7 @@
             <div class="view-title">
               <div class="eyebrow">工作区</div>
               <h1 id="clipboardTitle">剪贴板历史</h1>
-              <p class="subtitle">自动记录最近复制的内容；密码与敏感信息默认不进入历史。</p>
+              <p class="subtitle">macOS 桌面版自动记录最近复制的内容，最多保存 100 条。</p>
             </div>
             <div class="header-actions">
               <label class="search-box" for="clipSearch">
@@ -160,33 +160,31 @@
           </header>
 
           <div class="segmented" id="clipTabs" role="tablist" aria-label="按类型筛选">
-            <button class="seg-item active" type="button" role="tab" data-kind="all">全部 <span class="seg-count" data-count="all">6</span></button>
-            <button class="seg-item" type="button" role="tab" data-kind="text">文本 <span class="seg-count" data-count="text">3</span></button>
-            <button class="seg-item" type="button" role="tab" data-kind="image">图片 <span class="seg-count" data-count="image">1</span></button>
-            <button class="seg-item" type="button" role="tab" data-kind="link">链接 <span class="seg-count" data-count="link">1</span></button>
-            <button class="seg-item" type="button" role="tab" data-kind="file">文件 <span class="seg-count" data-count="file">1</span></button>
-            <button class="seg-item" type="button" role="tab" data-kind="pinned">已固定 <span class="seg-count" data-count="pinned">2</span></button>
+            <button class="seg-item active" type="button" role="tab" data-kind="all">全部 <span class="seg-count" data-count="all">0</span></button>
+            <button class="seg-item" type="button" role="tab" data-kind="text">文本 <span class="seg-count" data-count="text">0</span></button>
+            <button class="seg-item" type="button" role="tab" data-kind="image">图片 <span class="seg-count" data-count="image">0</span></button>
+            <button class="seg-item" type="button" role="tab" data-kind="link">链接 <span class="seg-count" data-count="link">0</span></button>
+            <button class="seg-item" type="button" role="tab" data-kind="file">文件 <span class="seg-count" data-count="file">0</span></button>
+            <button class="seg-item" type="button" role="tab" data-kind="pinned">已固定 <span class="seg-count" data-count="pinned">0</span></button>
           </div>
 
           <div class="list-meta">
-            <span id="clipSummary">共 6 条</span>
+            <span id="clipSummary">共 0 条</span>
             <span class="meta-sep">·</span>
             <span>保存在本机</span>
             <span class="flex"></span>
-            <span class="meta-hint">点击卡片选中 · 复制后 30 秒自动清除</span>
+            <span class="meta-hint">点击卡片选中 · 点击复制后按 ⌘V 粘贴</span>
           </div>
 
           <div class="clip-list" id="clipList"></div>
 
           <footer class="status-bar">
-            <span class="status-dot"></span>
-            <span>剪贴板监听运行中</span>
-            <span class="status-sep"></span>
-            <span>密码管理器内容已排除</span>
+            <span class="status-dot idle" id="clipStatusDot"></span>
+            <span id="clipStatus" role="status">正在读取剪贴板状态…</span>
             <span class="flex"></span>
             <span id="storageUsage">本地已保存</span>
             <span class="status-sep"></span>
-            <span id="retentionLabel">历史保留 30 天</span>
+            <span id="retentionLabel">最多 100 条</span>
           </footer>
         </section>
 
@@ -451,16 +449,16 @@
 
               <div class="settings-card">
                 <div class="settings-card-head"><span class="settings-icon orange"><svg class="icon"><use href="#i-clipboard"></use></svg></span><div><h3>剪贴板历史</h3><p>保留周期与清理</p></div></div>
-                <div class="setting-row"><div><div class="setting-title">历史保留时长</div><div class="setting-desc">过期内容由后台任务自动清理</div></div><select class="select" id="retentionSelect" aria-label="历史保留时长"><option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option></select></div>
-                <div class="setting-row"><div><div class="setting-title">最大记录条数</div><div class="setting-desc">超出后优先淘汰未固定的旧记录</div></div><span class="setting-value">500 条</span></div>
+                <div class="setting-row"><div><div class="setting-title">历史保留时长</div><div class="setting-desc">保留时长偏好，当前按条数清理</div></div><select class="select" id="retentionSelect" aria-label="历史保留时长"><option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option></select></div>
+                <div class="setting-row"><div><div class="setting-title">最大记录条数</div><div class="setting-desc">固定项计入上限，优先淘汰未固定的旧记录</div></div><span class="setting-value">100 条</span></div>
                 <div class="setting-row"><div><div class="setting-title">清空全部剪贴板历史</div><div class="setting-desc">包括已固定的内容，操作不可撤销</div></div><button class="btn secondary small danger-text" type="button" id="clearAllHistory">清空历史</button></div>
               </div>
 
               <div class="settings-card">
                 <div class="settings-card-head"><span class="settings-icon green"><svg class="icon"><use href="#i-check-circle"></use></svg></span><div><h3>本地数据</h3><p>账号与剪贴板记录保存在本机</p></div></div>
-                <div class="setting-row"><div><div class="setting-title">保存位置</div><div class="setting-desc">浏览器 localStorage · 键名 clipnest.local.v1</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>已启用</span></div>
+                <div class="setting-row"><div><div class="setting-title">保存位置</div><div class="setting-desc">账号与偏好保存在本机 · 桌面版历史使用 SQLite</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>已启用</span></div>
                 <div class="setting-row"><div><div class="setting-title">导出本地数据</div><div class="setting-desc">下载为 clipnest-local-data.json，便于备份或迁移</div></div><button class="btn secondary small" type="button" id="exportLocalBtn">导出 JSON</button></div>
-                <div class="setting-row"><div><div class="setting-title">恢复演示数据</div><div class="setting-desc">清除本机保存的内容并还原初始示例</div></div><button class="btn secondary small danger-text" type="button" id="resetLocalBtn">恢复默认</button></div>
+                <div class="setting-row"><div><div class="setting-title">恢复演示数据</div><div class="setting-desc">清空剪贴板历史并重置账号示例与偏好</div></div><button class="btn secondary small danger-text" type="button" id="resetLocalBtn">恢复默认</button></div>
               </div>
 
               <div class="settings-card" id="startupCard">
@@ -470,16 +468,16 @@
               </div>
 
               <div class="settings-card">
-                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.6.0</p></div></div>
+                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.7.0</p></div></div>
                 <div class="about-brand">
                   <img src="assets/icon.svg" alt="ClipNest 图标">
                   <div class="about-brand-copy"><strong>ClipNest</strong><span>剪贴板 · 保险箱 · 常用工具</span></div>
-                  <span class="version-pill" id="appVersion">v0.6.0</span>
+                  <span class="version-pill" id="appVersion">v0.7.0</span>
                 </div>
-                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.6.0</span></div>
+                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.7.0</span></div>
                 <div class="about-row"><span>运行方式</span><span id="aboutPlatform">网页版</span></div>
                 <div class="about-row"><span>更新状态</span><span id="updateStatus">尚未检查</span></div>
-                <div class="about-row"><span>数据位置</span><span>本机浏览器 localStorage</span></div>
+                <div class="about-row"><span>数据位置</span><span>本机存储 · 桌面版历史使用 SQLite</span></div>
                 <div class="about-row"><span>数据说明</span><span>仅保存在本机 · 无需登录</span></div>
                 <div class="update-actions">
                   <button class="btn primary small" type="button" id="checkUpdateBtn"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
@@ -722,6 +720,8 @@
   </nav>
 </div>
 
+<script src="ui.js"></script>
+<script src="clipboard.js"></script>
 <script src="app.js"></script>
 <script src="tools.js"></script>
 </body>

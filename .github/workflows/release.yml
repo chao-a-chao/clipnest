@@ -31,12 +31,19 @@ jobs:
 
       - name: Resolve version and verify tag
         id: meta
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./version.json').version")
           TAG="v${VERSION}"
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "${TAG}" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} 与 version.json (${VERSION}) 不一致，请先把 version.json 改成对应版本并提交"
+            exit 1
+          fi
+          # 手动重跑只能选择与版本一致的已有标签，不能从分支意外创建发行。
+          if [ "${GITHUB_REF_TYPE}" != tag ] || [ "${REQUESTED_TAG:-${TAG}}" != "${TAG}" ]; then
+            echo "::error::请从与当前版本一致的已有标签运行发布流水线"
             exit 1
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -46,9 +53,16 @@ jobs:
       - name: Syntax & project checks
         run: |
           node --check app.js
+          node --check tools.js
+          node --check clipboard.js
+          node --check ui.js
+          node --check desktop/desktop.mjs
+          node --check desktop/monitor.js
+          node --check desktop/registry.mjs
           node --check release.js
           node --check config.js
           node scripts/check.mjs
+          node --test scripts/release.test.mjs scripts/soak-report.test.mjs
 
       - name: Validate recipes
         run: |
@@ -66,7 +80,10 @@ jobs:
           PY
 
       - name: Build dist
-        run: node scripts/build.mjs
+        run: |
+          node scripts/build.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node scripts/desktop-ui.mjs
 
       - name: Package web assets
         run: |
@@ -85,6 +102,11 @@ jobs:
           name: release-web
           path: release/
 
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      artifact: release-windows
+
   macos:
     name: Build macOS app & dmg
     runs-on: macos-latest
@@ -98,10 +120,22 @@ jobs:
       - name: Checks & build dist
         run: |
           node --check app.js
+          node --check tools.js
+          node --check clipboard.js
+          node --check ui.js
+          node --check desktop/desktop.mjs
+          node --check desktop/monitor.js
+          node --check desktop/registry.mjs
           node --check release.js
           node --check config.js
           node scripts/check.mjs
           node scripts/build.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+
+      - name: Test Rust desktop and prepare universal targets
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
 
       - name: Build ClipNest.app and .dmg
         run: bash macos/scripts/build-macos.sh
@@ -113,9 +147,12 @@ jobs:
           mkdir -p build/verify
           ditto -x -k "release/ClipNest-${VERSION}-macos.zip" build/verify
           codesign --verify --strict "build/verify/ClipNest.app"
-          lipo -info "build/verify/ClipNest.app/Contents/MacOS/ClipNest"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "build/verify/ClipNest.app/Contents/Info.plist"
+          for arch in arm64 x86_64; do
+            lipo "build/verify/ClipNest.app/Contents/MacOS/ClipNest" -verify_arch "$arch"
+          done
+          test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "build/verify/ClipNest.app/Contents/Info.plist")" = "$VERSION"
           hdiutil verify "release/ClipNest-${VERSION}.dmg" >/dev/null
+          (cd release && shasum -a 256 "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" > SHA256SUMS-macos.txt)
           echo "macOS bundle verified"
 
       - name: Upload macOS artifact
@@ -125,10 +162,11 @@ jobs:
           path: |
             release/ClipNest-*.dmg
             release/ClipNest-*-macos.zip
+            release/SHA256SUMS-macos.txt
 
   publish:
     name: Publish GitHub Release
-    needs: [web, macos]
+    needs: [web, macos, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,8 +187,19 @@ jobs:
       - name: Checksums
         run: |
           set -euo pipefail
-          rm -f release/SHA256SUMS.txt
-          (cd release && sha256sum ./* > SHA256SUMS.txt)
+          VERSION=$(node -p "require('./version.json').version")
+          test -s "release/ClipNest-${VERSION}-windows-x64-setup.exe"
+          test -s "release/ClipNest-${VERSION}-macos.zip"
+          test -s "release/ClipNest-${VERSION}.dmg"
+          # 先逐项与两个打包机上传的清单比对，防止下载后才首次计算哈希而漏掉混包。
+          (
+            cd release
+            sha256sum "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" | cmp - SHA256SUMS-macos.txt
+            sha256sum "ClipNest-${VERSION}-windows-x64-setup.exe" | cmp - SHA256SUMS-windows.txt
+            rm -f SHA256SUMS-macos.txt SHA256SUMS-windows.txt SHA256SUMS.txt
+            sha256sum ./* > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
           ls -lh release
           cat release/SHA256SUMS.txt
 
@@ -166,10 +215,10 @@ jobs:
             exit 1
           fi
           NOTES=$(node -e "const v=require('./version.json'); console.log((v.notes||[]).map(n=>'- '+n).join('\n'))")
-          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-web-%s.zip`：离线网页包（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> 安装包为临时签名，未做 Apple 开发者公证；数据只保存在本机，所有账号与密码均为测试数据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
+          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-%s-windows-x64-setup.exe` Windows x64 当前用户安装包\n- `ClipNest-web-%s.zip` 离线网页原型（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> macOS 仅做临时签名，Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber
             gh release edit "$TAG" --title "ClipNest ${TAG}" --notes "$BODY"
           else
-            gh release create "$TAG" release/* --title "ClipNest ${TAG}" --notes "$BODY" --verify-tag=false
+            gh release create "$TAG" release/* --title "ClipNest ${TAG}" --notes "$BODY" --verify-tag
           fi
