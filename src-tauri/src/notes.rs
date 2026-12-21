@@ -407,7 +407,8 @@ mod tests {
         let found = reloaded.get(&first.id).unwrap();
         assert_eq!(found.password, "NewPass#456");
         assert!(found.last_used_at > 0);
-        assert_eq!(notes[0].id, first.id, "最近使用的排在最前");
+        // 列表按最近修改排序，回填只更新最近使用时间，不改变编辑顺序。
+        assert_eq!(notes[0].id, second.id, "后保存的排在最前");
 
         store.delete(&first.id).unwrap();
         store.delete("missing").unwrap();
