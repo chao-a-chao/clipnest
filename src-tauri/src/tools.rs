@@ -296,7 +296,10 @@ mod tests {
     #[test]
     fn archive_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("测试 目录");
+        // 父目录中的引号、变量符号及方括号也必须按文件名原样传递。
+        let parent = dir.path().join("中文 [归档] '$变量 &");
+        std::fs::create_dir(&parent).unwrap();
+        let src = parent.join("测试 目录");
         std::fs::create_dir(&src).unwrap();
         std::fs::write(src.join("内容.txt"), "内容").unwrap();
         let old = src.with_extension("zip");

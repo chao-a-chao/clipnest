@@ -79,7 +79,7 @@ CLIPNEST_OUT="$PWD/release/toolbox" bash macos/scripts/build-macos.sh
 
 ### Windows
 
-在 Windows x64 上使用 Rust MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK。NSIS 默认安装到当前用户目录。面板使用 WebView2，缺少运行时时安装程序需要联网获取微软引导程序。归档使用系统目录的 `tar.exe`，可用格式取决于系统版本。登录项写入当前用户的 Run 键，卸载仅删除与本次安装路径匹配的启动值。
+在 Windows x64 上使用 Rust MSVC 工具链、Visual Studio C++ 构建工具和 Windows SDK。NSIS 默认安装到当前用户目录。面板使用 WebView2，缺少运行时时安装程序需要联网获取微软引导程序。ZIP 通过系统自带的 Windows PowerShell 调用 .NET ZIP 接口，其他归档使用系统目录的 `tar.exe`，可用格式取决于系统版本。登录项写入当前用户的 Run 键，卸载仅删除与本次安装路径匹配的启动值。
 
 ```powershell
 rustup target add x86_64-pc-windows-msvc
