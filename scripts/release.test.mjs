@@ -51,11 +51,12 @@ test('缺包、空包和构建后被修改的包会阻止发行，合并清单�
   const script = step('Checksums');
   const dir = join(cwd,'release');
   mkdirSync(dir);
-  const files = ['macos','windows','dmg'].map(k=>version.assets[k]);
+  const files = [version.assets.macos, version.assets.windows, version.assets.dmg,
+    `ClipNest-${version.version}-macos.app.tar.gz`];
   for (const f of files) writeFileSync(join(dir,f),'fixture '+f);
   const line=f=>createHash('sha256').update('fixture '+f).digest('hex')+'  '+f+'\n';
   const mac=join(dir,'SHA256SUMS-macos.txt'),win=join(dir,'SHA256SUMS-windows.txt');
-  writeFileSync(mac,line(files[2])+line(files[0]));
+  writeFileSync(mac,line(files[2])+line(files[0])+line(files[3]));
   assert.ok(run(script).status>0,'不接受缺少 Windows 构建清单的包');
   writeFileSync(win,line(files[1]));
   for (const f of files) {

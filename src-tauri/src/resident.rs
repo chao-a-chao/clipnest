@@ -12,6 +12,10 @@ use std::{
 };
 
 pub const QUIT_ALL: i32 = 43;
+#[cfg(windows)]
+pub const UPDATE_HANDOFF: &str = "update-handoff";
+#[cfg(windows)]
+pub const UPDATE_HANDOFF_FAILED: &str = "update-handoff-failed";
 
 /// 使用消息通知面板读取本机数据库。新增工具只传递状态，避免常驻端缓存界面或大文件。
 #[derive(Debug, Serialize, Deserialize)]
@@ -32,7 +36,6 @@ struct State {
     visible: bool,
     #[cfg(target_os = "macos")]
     reopen_pending: Option<Signal>,
-    #[cfg(target_os = "macos")]
     quitting: bool,
     shortcut: crate::shortcut::Status,
     notice: Option<String>,
@@ -81,11 +84,11 @@ impl Host {
     /// 转发托盘动作。只有明确打开或切换时才启动一个面板，关闭、剪贴板通知和登录设置均不唤醒页面。
     pub fn control(&self, signal: Signal) -> std::io::Result<()> {
         let mut state = self.0.lock().unwrap();
+        if state.quitting {
+            return Ok(());
+        }
         #[cfg(target_os = "macos")]
         {
-            if state.quitting {
-                return Ok(());
-            }
             // 旧面板可能已进入退出流程，也可能还在写文件。先尝试原地恢复，未收到可见回执才重建。
             if state.panel.is_some() && !state.visible {
                 match signal {
@@ -138,7 +141,9 @@ impl Host {
         });
         let host = self.clone();
         thread::spawn(move || {
-            // 只接收面板状态与受限快捷键设置，不接受任意命令。窗口关闭和主动收起都要同步菜单状态。
+            #[cfg(windows)]
+            let mut update_handoff = false;
+            // 只接收面板生命周期、快捷键和升级交接的固定消息，同步常驻端状态。
             for line in BufReader::new(output).lines().map_while(Result::ok) {
                 if let Some(json) = line.strip_prefix("shortcut:") {
                     if let Ok(binding) = serde_json::from_str::<String>(json) {
@@ -148,6 +153,11 @@ impl Host {
                     continue;
                 }
                 let visible = match line.as_str() {
+                    #[cfg(windows)]
+                    UPDATE_HANDOFF | UPDATE_HANDOFF_FAILED => {
+                        update_handoff = line == UPDATE_HANDOFF;
+                        continue;
+                    }
                     #[cfg(windows)]
                     "login-changed" => {
                         crate::tray::sync_login();
@@ -164,15 +174,18 @@ impl Host {
                     state.reopen_pending = None;
                 }
             }
-            let quit = child.wait().is_ok_and(|s| s.code() == Some(QUIT_ALL));
+            let exit = child.wait().ok().and_then(|status| status.code());
+            let quit = exit == Some(QUIT_ALL);
+            // Windows 更新器仅在安装程序成功启动后以 0 退出，常驻端随后正常释放托盘。
+            #[cfg(windows)]
+            let quit = quit || (update_handoff && exit == Some(0));
             let mut state = host.0.lock().unwrap();
             state.panel = None;
             state.visible = false;
+            state.quitting |= quit;
+            let quit = state.quitting;
             #[cfg(target_os = "macos")]
-            let (quit, reopen) = {
-                state.quitting |= quit;
-                (state.quitting, std::mem::take(&mut state.reopen_pending))
-            };
+            let reopen = std::mem::take(&mut state.reopen_pending);
             drop(state);
             if quit {
                 platform::quit();

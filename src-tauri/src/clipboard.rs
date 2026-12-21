@@ -115,7 +115,7 @@ pub async fn export_local(
     state: State<'_, Clipboard>,
     mut data: serde_json::Value,
 ) -> Result<bool, String> {
-    let _job = crate::panel::begin_job(app);
+    let _job = crate::panel::begin_job(app)?;
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_file_name("clipnest-local-data.json")
         .save_file()

@@ -33,6 +33,12 @@ function bridge(mac) {
         case 'get_login_item': return {enabled:false};
         case 'get_shortcut': return {binding};
         case 'set_shortcut': listeners['shortcut-changed']({payload:{binding:args.binding}});return;
+        case 'check_update': return fixture.update ?? null;
+        case 'install_update':
+          fixture.installVersion = args.version;
+          await new Promise(resolve=>setTimeout(resolve,30));
+          if (fixture.installError) throw Error('更新包签名验证失败');
+          return;
         case 'thermal_control': {
           if (!mac) throw Error('Windows 不能调用 AppleSMC');
           const fixture = window.fixture;
@@ -180,6 +186,20 @@ async function exercise() {
     check(fixture.queries===before && fixture.samples===4,'非活动页面仍在查询');
     nav('settings');
     await sleep(20);
+    $('#update').click(); await sleep(20);
+    check($('#updateStatus').textContent === '已经是最新版本' && !fixture.installVersion,'当前版本误触发更新');
+    fixture.update = {version:'9.1.0'};
+    $('#update').click(); await sleep(60);
+    check($('#confirmTitle').textContent.includes('9.1.0') && !fixture.installVersion,'确认前启动了下载');
+    $('#confirmCancel').click();
+    check(!fixture.installVersion,'取消后仍启动了下载');
+    fixture.installError = true;
+    $('#update').click(); await sleep(60);
+    $('#confirmOk').click();
+    check($('#update').disabled && $('#updateStatus').textContent.includes('正在下载'),'下载过程中可重复点击');
+    await sleep(60);
+    check(fixture.installVersion === '9.1.0' && !$('#update').disabled && $('#updateStatus').textContent.includes('签名'),
+      '失败后未显示原因或无法重试');
     check($('#pastePermissionRow').classList.contains('hidden')!==fixture.mac,'授权提示平台不符');
     if (fixture.mac) {
       check(!$('#pastePermission').disabled && $('#pastePermissionStatus').textContent.includes('尚未授权'),'缺少授权指引');
@@ -254,6 +274,11 @@ async function exercise() {
       $(thermalRow).click(); await sleep(80);
       check($('#view-thermal').classList.contains('active'),'主页工具列表无法点击打开温控');
     }
+    nav('settings');
+    fixture.installError = false;
+    $('#update').click(); await sleep(60);
+    $('#confirmOk').click(); await sleep(60);
+    check($('#update').disabled && $('#updateStatus').textContent.includes('正在重启'),'安装成功时未显示重启状态');
     document.body.dataset.test='pass';
   } catch(error) { document.body.dataset.test='fail '+error.message; }
 }

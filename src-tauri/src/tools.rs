@@ -50,7 +50,7 @@ pub async fn file_tool(
     path: Option<PathBuf>,
     dest: Option<PathBuf>,
 ) -> Result<Value, String> {
-    let _job = crate::panel::begin_job(app);
+    let _job = crate::panel::begin_job(app)?;
     tauri::async_runtime::spawn_blocking(move || match action.as_str() {
         "pickArchive" | "pickFile" | "pickFolder" | "chooseFolder" => pick(&action),
         _ => run_tool(&action, &path.ok_or("缺少文件路径")?, dest.as_deref()),

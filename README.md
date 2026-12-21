@@ -98,8 +98,8 @@ node scripts/build-windows.mjs
 | 下载 macOS 安装包 | `home.html` hero 与「下载、部署与更新」 | 直链 `releases/download/v<版本>/ClipNest-<版本>.dmg`；未配置 `repo` 时提示先填写 `config.js` |
 | 离线网页包 | `home.html`「下载、部署与更新」 | 直链 `releases/download/v<版本>/ClipNest-web-<版本>.zip` |
 | 在线使用 | `home.html` 导航与 hero | 打开 `index.html` |
-| 检查更新 | `home.html` hero 与「下载、部署与更新」、应用设置「关于与更新」 | 读取 `version.json` 与当前版本比较，显示「发现新版本 vX」或「已是最新版本 vX」；发现新版本后下载按钮改指 `releases/latest`；离线 / `file://` 预览显示「离线或本地预览」 |
-| 下载更新 | 桌面设置「关于」 | 检查到新版本时可打开 `releases/latest` 选择平台 |
+| 网页检查更新 | `home.html`、网页设置「关于与更新」 | 读取 `version.json` 并比较版本，发现新版本后可打开 `releases/latest` |
+| 桌面检查更新 | 桌面设置「关于」 | 读取 GitHub Release 的 `latest.json`。发现新版本后，确认即可下载对应平台的更新，验证签名并安装，安装完成后自动重启 |
 | 部署与发布 | `home.html#deploy`、应用设置链接 | 展示 Releases / Actions / GitHub Pages 链接与部署说明 |
 
 发布链接解析顺序：`config.js` 的 `repo` → 若站点托管在 `*.github.io` 则自动从域名与路径推导 `owner/repo` → 都取不到时保持未配置状态并给出提示。
@@ -109,6 +109,12 @@ node scripts/build-windows.mjs
 日常 CI 校验网页和工具入口，并分别在 macOS 和 Windows 执行原生测试、编译与安装包校验。Windows 通过临时托管机的空目录静默安装、检查卸载登记并逐字节核对程序与预期 NSIS 类型标记，再卸载。测试过程不启动剪贴板监听。桌面交互需要另行验收。原有 Pages 工作流仍仅使用 `dist/`。
 
 验收通过并取得发行授权后，使用现有 remote、正常分支和未占用的新版本标签。同步更新 `version.json`、`config.js`、Cargo 清单和锁文件、页面版本和对应资源文件名。推送与此版本一致的 `vX.Y.Z` 标签触发 `release.yml`。手动重跑也要选择对应的已有标签。网页和两端安装包都成功后才汇总 `SHA256SUMS.txt` 和 GitHub Release。请勿用此前的版本标签发布本轮候选。
+
+### 应用内更新签名
+
+- 首次启用时，用 Tauri CLI 2.13.1 的 `cargo tauri signer generate -w <私钥文件路径>` 生成并备份发布密钥。将 `.pub` 文件内容设为仓库 Actions 变量 `CLIPNEST_UPDATER_PUBLIC_KEY`，将私钥文件内容和密码分别设为 Actions 密钥 `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。请把私钥文件放在仓库之外。
+- 发布流程把公钥编入两个桌面安装包，签署 macOS 通用 `.app.tar.gz` 和 Windows x64 NSIS 安装包，并生成 `latest.json`。请在后续发行中持续使用同一密钥。应用内更新签名与 macOS、Windows 的系统代码签名分别配置。
+- 已安装的旧版需要先从发布页手动安装一次支持应用内更新的版本。后续可在应用内升级。macOS 的临时签名构建在版本变化后可能需要重新授权温控助手。
 
 `dist/`、`build/`、`release/` 和 Rust 编译目录均不纳入版本控制。
 

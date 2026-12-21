@@ -54,6 +54,9 @@ pub fn change_login_item(enabled: bool) -> Result<LoginStatus, String> {
 
 /// 判断本次是否由登录项拉起，兼容已有命令行参数和缺少系统事件标记的登录场景。
 pub fn background_launch() -> bool {
+    if std::env::args().any(|a| a == "--updated") {
+        return false;
+    }
     if std::env::args().any(|a| a == "--autostart" || a == "--background") {
         return true;
     }

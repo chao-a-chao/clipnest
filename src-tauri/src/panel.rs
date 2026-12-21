@@ -65,12 +65,26 @@ fn set_login_item(app: AppHandle, enabled: bool) -> Result<LoginStatus, String> 
 #[derive(Default)]
 struct Jobs {
     count: usize,
+    updating: bool,
     closing: Option<i32>,
     #[cfg(target_os = "macos")]
     disconnected: bool,
 }
 
 impl Jobs {
+    /// 安装需要退出整个应用，先保证没有在途文件操作和自动粘贴，并禁止并行写入任务。
+    fn start(&mut self, updating: bool) -> Result<(), String> {
+        if self.updating {
+            return Err("ClipNest 正在更新，请稍候".into());
+        }
+        if updating && (self.count != 0 || self.closing.is_some()) {
+            return Err("请等待当前操作完成后再更新".into());
+        }
+        self.updating = updating;
+        self.count += 1;
+        Ok(())
+    }
+
     /// 记录目标退出码。显式退出优先于收起，未完成文件写入时延迟退出。
     fn close(&mut self, code: i32) -> Option<i32> {
         if self.closing != Some(QUIT_ALL) {
@@ -95,6 +109,7 @@ impl Jobs {
     /// 注销一个文件操作，仅最后的操作结束时返回已请求的退出码。
     fn finish(&mut self) -> Option<i32> {
         self.count -= 1;
+        self.updating = false;
         self.closing.filter(|_| self.count == 0)
     }
 }
@@ -102,9 +117,15 @@ impl Jobs {
 pub struct Job(AppHandle);
 
 /// 在异步命令开始时登记文件任务，返回自动注销的句柄，所有错误和取消路径均生效。
-pub fn begin_job(app: AppHandle) -> Job {
-    app.state::<Mutex<Jobs>>().lock().unwrap().count += 1;
-    Job(app)
+pub fn begin_job(app: AppHandle) -> Result<Job, String> {
+    app.state::<Mutex<Jobs>>().lock().unwrap().start(false)?;
+    Ok(Job(app))
+}
+
+/// 注册独占更新任务。下载、验签或安装失败后，句柄析构会恢复文件操作和正常退出行为。
+pub fn begin_update(app: AppHandle) -> Result<Job, String> {
+    app.state::<Mutex<Jobs>>().lock().unwrap().start(true)?;
+    Ok(Job(app))
 }
 
 impl Drop for Job {
@@ -184,10 +205,9 @@ fn paste_selection(
         return Err("已复制，焦点已改变，请手动粘贴".into());
     }
     drop(slot);
-    platform::prepare_paste(id)?;
-
     // 防止面板退出打断系统切换焦点，待原窗口重新成为前台后才发送粘贴。
-    let job = begin_job(app.clone());
+    let job = begin_job(app.clone())?;
+    platform::prepare_paste(id)?;
     close_popup(app.clone());
     std::thread::spawn(move || {
         let _job = job;
@@ -357,6 +377,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(crate::shortcut::Status::default()));
     app.manage(crate::monitor::Monitor::default());
     app.manage(Mutex::new(Jobs::default()));
+    app.manage(crate::update::PendingUpdate::default());
     app.manage(PasteTarget(Mutex::new(None)));
     let launch = std::env::var("CLIPNEST_PASTE_TARGET")
         .ok()
@@ -428,6 +449,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.menu(main_menu);
     let app = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(setup)
         .on_window_event(|w, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -462,6 +484,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             fetch_version,
+            crate::update::check_update,
+            crate::update::install_update,
             crate::shortcut::get_shortcut,
             crate::shortcut::set_shortcut,
             crate::monitor::system_snapshot,
@@ -502,6 +526,20 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 更新和普通文件操作互斥，失败释放更新句柄后仍能正常登记任务。
+    #[test]
+    fn update_excludes_file_jobs_and_releases_slot() {
+        let mut jobs = Jobs::default();
+        assert!(jobs.start(false).is_ok());
+        assert!(jobs.start(true).is_err());
+        jobs.finish();
+        assert!(jobs.start(true).is_ok());
+        assert!(jobs.start(false).is_err());
+        assert!(jobs.start(true).is_err());
+        jobs.finish();
+        assert!(jobs.start(false).is_ok());
+    }
 
     /// 无在途写入时关窗立即结束进程，后续打开请求应由常驻端重建窗口。
     #[cfg(target_os = "macos")]

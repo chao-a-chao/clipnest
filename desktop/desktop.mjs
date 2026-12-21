@@ -168,6 +168,45 @@ async function clearHistory() {
     }});
 }
 
+/** 手动检查可安装的更新，用户确认具体版本后才开始下载。 */
+async function checkDesktopUpdate() {
+  const button = $('#update'), status = $('#updateStatus'), latest = $('#latest');
+  button.disabled = true;
+  status.textContent = '正在检查更新…';
+  latest.classList.add('hidden');
+  try {
+    const update = await native.call('checkUpdate');
+    if (!update) {
+      status.textContent = '已经是最新版本';
+      return;
+    }
+    status.textContent = `发现新版本 ${update.version}`;
+    latest.classList.remove('hidden');
+    openConfirm({title:`更新到 ClipNest ${update.version}？`, message:'将下载安装新版，并自动重启 ClipNest。',
+      confirmText:'下载安装', onConfirm:() => installDesktopUpdate(update.version)});
+  } catch (error) {
+    status.textContent = error.message;
+    latest.classList.remove('hidden');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/** 下载并安装刚确认的版本，安装失败时保留状态并允许重新检查。 */
+async function installDesktopUpdate(version) {
+  const button = $('#update'), status = $('#updateStatus');
+  button.disabled = true;
+  status.textContent = '正在下载并安装更新…';
+  try {
+    await native.call('installUpdate', {version});
+    status.textContent = '安装完成，正在重启…';
+  } catch (error) {
+    status.textContent = error.message;
+    showToast(error.message);
+    button.disabled = false;
+  }
+}
+
 /** 只保留与首版工具相关的偏好和操作，导出不读取旧账号数据。 */
 function settings() {
   const theme = $('#theme'), dark = matchMedia('(prefers-color-scheme: dark)');
@@ -200,16 +239,8 @@ function settings() {
   $('#donateBtn').onclick = openDonate;
   $('#donateClose').onclick = $('#donateBackdrop').onclick = closeDonate;
   $('#version').textContent = 'ClipNest ' + ClipNestRelease.currentVersion;
-  $('#update').onclick = async () => {
-    $('#update').disabled = true;
-    try {
-      const info = await ClipNestRelease.checkUpdate();
-      showToast(info.hasUpdate ? '发现新版本 ' + info.remote : '已经是最新版本');
-      $('#latest').href = ClipNestRelease.urls().latest;
-      $('#latest').classList.toggle('hidden',!info.hasUpdate);
-    } catch (error) { showToast(error.message); }
-    finally { $('#update').disabled = false; }
-  };
+  $('#latest').href = ClipNestRelease.urls().latest;
+  $('#update').onclick = checkDesktopUpdate;
 }
 
 /**

@@ -50,6 +50,11 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Releasing ClipNest ${TAG}"
 
+      - name: Require update verification key
+        env:
+          CLIPNEST_UPDATER_PUBLIC_KEY: ${{ vars.CLIPNEST_UPDATER_PUBLIC_KEY }}
+        run: test -n "$CLIPNEST_UPDATER_PUBLIC_KEY"
+
       - name: Syntax & project checks
         run: |
           node --check app.js
@@ -106,6 +111,7 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       artifact: release-windows
+      updater-public-key: ${{ vars.CLIPNEST_UPDATER_PUBLIC_KEY }}
 
   macos:
     name: Build macOS app & dmg
@@ -138,6 +144,8 @@ jobs:
           MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
 
       - name: Build ClipNest.app and .dmg
+        env:
+          CLIPNEST_UPDATER_PUBLIC_KEY: ${{ vars.CLIPNEST_UPDATER_PUBLIC_KEY }}
         run: bash macos/scripts/build-macos.sh
 
       - name: Verify app bundle
@@ -152,7 +160,11 @@ jobs:
           done
           test "$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "build/verify/ClipNest.app/Contents/Info.plist")" = "$VERSION"
           hdiutil verify "release/ClipNest-${VERSION}.dmg" >/dev/null
-          (cd release && shasum -a 256 "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" > SHA256SUMS-macos.txt)
+          mkdir -p build/verify-update
+          tar -xzf "release/ClipNest-${VERSION}-macos.app.tar.gz" -C build/verify-update
+          diff -qr build/verify/ClipNest.app build/verify-update/ClipNest.app
+          codesign --verify --strict build/verify-update/ClipNest.app
+          (cd release && shasum -a 256 "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" "ClipNest-${VERSION}-macos.app.tar.gz" > SHA256SUMS-macos.txt)
           echo "macOS bundle verified"
 
       - name: Upload macOS artifact
@@ -162,6 +174,7 @@ jobs:
           path: |
             release/ClipNest-*.dmg
             release/ClipNest-*-macos.zip
+            release/ClipNest-*-macos.app.tar.gz
             release/SHA256SUMS-macos.txt
 
   publish:
@@ -184,6 +197,24 @@ jobs:
           path: release
           merge-multiple: true
 
+      - name: Prepare Tauri signing tool
+        run: npm install --prefix "$RUNNER_TEMP/tauri-cli" --no-audit --no-fund '@tauri-apps/cli@2.13.1'
+
+      - name: Sign updater artifacts and create manifest
+        env:
+          CLIPNEST_UPDATER_PUBLIC_KEY: ${{ vars.CLIPNEST_UPDATER_PUBLIC_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$CLIPNEST_UPDATER_PUBLIC_KEY"
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          VERSION=$(node -p "require('./version.json').version")
+          CLI="$RUNNER_TEMP/tauri-cli/node_modules/@tauri-apps/cli/tauri.js"
+          node "$CLI" signer sign --app-version "$VERSION" "release/ClipNest-${VERSION}-macos.app.tar.gz"
+          node "$CLI" signer sign --app-version "$VERSION" "release/ClipNest-${VERSION}-windows-x64-setup.exe"
+          node scripts/update-manifest.mjs
+
       - name: Checksums
         run: |
           set -euo pipefail
@@ -191,10 +222,11 @@ jobs:
           test -s "release/ClipNest-${VERSION}-windows-x64-setup.exe"
           test -s "release/ClipNest-${VERSION}-macos.zip"
           test -s "release/ClipNest-${VERSION}.dmg"
+          test -s "release/ClipNest-${VERSION}-macos.app.tar.gz"
           # 先逐项与两个打包机上传的清单比对，防止下载后才首次计算哈希而漏掉混包。
           (
             cd release
-            sha256sum "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" | cmp - SHA256SUMS-macos.txt
+            sha256sum "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" "ClipNest-${VERSION}-macos.app.tar.gz" | cmp - SHA256SUMS-macos.txt
             sha256sum "ClipNest-${VERSION}-windows-x64-setup.exe" | cmp - SHA256SUMS-windows.txt
             rm -f SHA256SUMS-macos.txt SHA256SUMS-windows.txt SHA256SUMS.txt
             sha256sum ./* > SHA256SUMS.txt
@@ -217,7 +249,15 @@ jobs:
           NOTES=$(node -e "const v=require('./version.json'); console.log((v.notes||[]).map(n=>'- '+n).join('\n'))")
           BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-%s-windows-x64-setup.exe` Windows x64 当前用户安装包\n- `ClipNest-web-%s.zip` 离线网页原型（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> macOS 仅做临时签名，Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+            # 更新清单最后上传，避免客户端看见指向尚未上传的更新包。
+            assets=()
+            for asset in release/*; do
+              if [ "$asset" != "release/latest.json" ]; then
+                assets+=("$asset")
+              fi
+            done
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release upload "$TAG" release/latest.json --clobber
             gh release edit "$TAG" --title "ClipNest ${TAG}" --notes "$BODY"
           else
             gh release create "$TAG" release/* --title "ClipNest ${TAG}" --notes "$BODY" --verify-tag

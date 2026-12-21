@@ -66,6 +66,11 @@ echo "==> 打包 zip / dmg"
 rm -f "$OUT/ClipNest-$VERSION-macos.zip" "$OUT/ClipNest-$VERSION.dmg"
 ditto -c -k --keepParent "$APP" "$OUT/ClipNest-$VERSION-macos.zip"
 
+# 更新包必须包含完整签名后的通用应用和温控助手，供 Tauri 原地替换应用包。
+if [ -n "${CLIPNEST_UPDATER_PUBLIC_KEY:-}" ]; then
+  COPYFILE_DISABLE=1 /usr/bin/tar -czf "$OUT/ClipNest-$VERSION-macos.app.tar.gz" -C "$BUILD_DIR" "$APP_NAME.app"
+fi
+
 mkdir -p "$DMG_STAGE"
 ditto "$APP" "$DMG_STAGE/$APP_NAME.app"
 ln -s /Applications "$DMG_STAGE/Applications"

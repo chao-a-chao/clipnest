@@ -6,6 +6,9 @@ on:
       artifact:
         required: true
         type: string
+      updater-public-key:
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -44,6 +47,8 @@ jobs:
       - name: Prepare Tauri packaging tool
         run: npm install --prefix "$env:RUNNER_TEMP/tauri-cli" --no-audit --no-fund '@tauri-apps/cli@2.13.1'
       - name: Build current-user NSIS installer
+        env:
+          CLIPNEST_UPDATER_PUBLIC_KEY: ${{ inputs.updater-public-key }}
         run: |
           $env:TAURI_CLI_JS = "$env:RUNNER_TEMP/tauri-cli/node_modules/@tauri-apps/cli/tauri.js"
           node scripts/build-windows.mjs

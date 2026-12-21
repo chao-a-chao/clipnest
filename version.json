@@ -1,8 +1,10 @@
 {
   "name": "ClipNest",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "releasedAt": "2026-12-21",
   "notes": [
+    "macOS 和 Windows x64 新增应用内更新。在设置的「关于」中检查更新，确认后自动下载安装并重启。",
+    "旧版需要先通过发布页手动安装本版，后续版本可在应用内更新。",
     "修复 Windows 下中文 ZIP 路径和文件名导致压缩包无法预览或解压的问题。",
     "新增独立剪贴板浮窗，macOS 按 Option + V，Windows 按 Ctrl + Alt + 空格，在输入位置附近查看历史。",
     "使用方向键选择，按回车或点击卡片粘贴，按 Esc 关闭。Mac 用户可在设置中查看并申请辅助功能权限。",
@@ -11,10 +13,10 @@
     "Mac 新增硬件温控。支持的机型可在管理员授权后使用风扇控制，不支持的机型仅显示监测数据。"
   ],
   "assets": {
-    "dmg": "ClipNest-0.7.1.dmg",
-    "windows": "ClipNest-0.7.1-windows-x64-setup.exe",
-    "macos": "ClipNest-0.7.1-macos.zip",
-    "web": "ClipNest-web-0.7.1.zip",
-    "icon": "ClipNest-0.7.1.icns"
+    "dmg": "ClipNest-0.8.0.dmg",
+    "windows": "ClipNest-0.8.0-windows-x64-setup.exe",
+    "macos": "ClipNest-0.8.0-macos.zip",
+    "web": "ClipNest-web-0.8.0.zip",
+    "icon": "ClipNest-0.8.0.icns"
   }
 }
