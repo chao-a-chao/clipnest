@@ -87,6 +87,8 @@ fn valid_mode(mode: &str) -> bool {
 pub struct Store {
     path: PathBuf,
     notes: Vec<Note>,
+    /// 已用过的最大修改时间，保证同一毫秒内连续保存也严格递增。
+    stamp: i64,
 }
 
 impl Store {
@@ -120,9 +122,11 @@ impl Store {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(_) => return Err("无法读取密码本文件".into()),
         };
+        let stamp = notes.iter().map(|note| note.updated_at).max().unwrap_or(0);
         Ok(Self {
             path: path.to_path_buf(),
             notes,
+            stamp,
         })
     }
 
@@ -190,7 +194,10 @@ impl Store {
         if !valid_mode(&note.mode) {
             note.mode = "auto".into();
         }
-        note.updated_at = now_ms();
+        // 系统时钟精度有限，连续保存可能落在同一毫秒；这里强制递增，保证修改顺序稳定。
+        let now = now_ms();
+        self.stamp = if now > self.stamp { now } else { self.stamp + 1 };
+        note.updated_at = self.stamp;
         let mut notes = self.notes.clone();
         if note.id.trim().is_empty() {
             note.id = next_id();
@@ -399,6 +406,8 @@ mod tests {
         assert_eq!(saved.mode, "auto");
         assert_eq!(saved.last_used_at, 0, "前端不能改写最近使用时间");
         assert_eq!(store.list().len(), 2);
+        // 列表按最近修改排序：first 刚刚被修改，应排到最前，即使两次保存落在同一毫秒。
+        assert_eq!(store.list()[0].id, first.id, "最近修改的排在最前");
 
         store.touch(&first.id);
         let reloaded = Store::open(&path).unwrap();
@@ -407,8 +416,15 @@ mod tests {
         let found = reloaded.get(&first.id).unwrap();
         assert_eq!(found.password, "NewPass#456");
         assert!(found.last_used_at > 0);
-        // 列表按最近修改排序，回填只更新最近使用时间，不改变编辑顺序。
-        assert_eq!(notes[0].id, second.id, "后保存的排在最前");
+        // 回填只更新最近使用时间，不改变编辑顺序。
+        assert_eq!(notes[0].id, first.id, "回填不改变列表顺序");
+        assert_eq!(notes[1].id, second.id);
+
+        // 重新打开后继续保存，时间戳仍严格递增。
+        let mut reopened = Store::open(&path).unwrap();
+        let third = reopened.save(sample("第三个", "u3", "p3")).unwrap();
+        assert!(third.updated_at > saved.updated_at);
+        assert_eq!(reopened.list()[0].id, third.id, "新保存的排在最前");
 
         store.delete(&first.id).unwrap();
         store.delete("missing").unwrap();
