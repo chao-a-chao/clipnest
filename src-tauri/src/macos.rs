@@ -200,6 +200,13 @@ extern "C" {
     fn CFRelease(object: *const std::ffi::c_void);
 }
 
+/// 判断目标进程是否属于 ClipNest 自身（常驻端或面板），不能作为自动粘贴目标。
+fn is_own_app(id: i64) -> bool {
+    objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(id as i32)
+        .and_then(|app| app.bundleIdentifier().map(|name| name.to_string()))
+        .is_some_and(|bundle| bundle == env!("CLIPNEST_IDENTIFIER"))
+}
+
 /// 检查辅助功能权限并请求激活原应用，失败时提示用户使用已复制的内容。
 pub fn prepare_paste(id: i64) -> Result<(), String> {
     if !unsafe { AXIsProcessTrusted() } {
@@ -208,6 +215,7 @@ pub fn prepare_paste(id: i64) -> Result<(), String> {
         );
     }
     if id != i64::from(std::process::id())
+        && !is_own_app(id)
         && objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(id as i32)
             .is_some_and(|app| {
                 app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::empty())
@@ -336,7 +344,12 @@ fn input_bounds(pid: i64) -> Option<objc2_foundation::NSRect> {
 }
 
 /// 将 AX 的左上角坐标转为 AppKit 逻辑点，按当前屏幕可用区域避让菜单栏和 Dock。
-pub fn position_popup(window: &tauri::WebviewWindow, pid: i64) -> tauri::Result<()> {
+/// `anchor_input` 为真时优先贴近原应用输入框，否则直接使用指针位置（菜单栏图标附近）。
+pub fn position_popup(
+    window: &tauri::WebviewWindow,
+    pid: i64,
+    anchor_input: bool,
+) -> tauri::Result<()> {
     use objc2::{class, msg_send, runtime::AnyObject};
     use objc2_foundation::{NSArray, NSPoint, NSRect};
     let raw = window.ns_window()?;
@@ -348,7 +361,9 @@ pub fn position_popup(window: &tauri::WebviewWindow, pid: i64) -> tauri::Result<
         }
         let primary: NSRect = msg_send![&*screens.objectAtIndex(0), frame];
         let mouse: NSPoint = msg_send![class!(NSEvent), mouseLocation];
-        let anchor = input_bounds(pid)
+        let anchor = anchor_input
+            .then(|| input_bounds(pid))
+            .flatten()
             .map(|r| (r.origin.x, primary.size.height - r.origin.y, r.size.height));
         for (x, top, height) in anchor.into_iter().chain([(mouse.x, mouse.y, 0.)]) {
             for i in 0..screens.count() {

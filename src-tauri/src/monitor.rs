@@ -4,7 +4,7 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
-use sysinfo::{DiskRefreshKind, Disks, Networks, System};
+use sysinfo::{CpuRefreshKind, DiskRefreshKind, Disks, Networks, System};
 
 #[derive(Default)]
 pub struct Monitor(Mutex<Option<Sampler>>);
@@ -13,6 +13,18 @@ struct Sampler {
     disks: Disks,
     networks: Option<Networks>,
     last: Option<Instant>,
+    device: Device,
+}
+
+/// 只在首次采样时读取的静态设备信息，用于悬浮窗展示本机型号与系统。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Device {
+    host_name: Option<String>,
+    os_name: Option<String>,
+    cpu_brand: Option<String>,
+    cpu_cores: Option<usize>,
+    cpu_arch: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -45,13 +57,31 @@ pub struct Snapshot {
     disk_used: Option<u64>,
     disk_total: Option<u64>,
     network: Option<NetworkRate>,
+    device: Device,
 }
 
 impl Sampler {
     /// 只初始化总量统计，不枚举进程、文件或网络连接。
     fn new() -> Result<Self, String> {
+        let mut system = System::new().map_err(|_| "无法读取系统信息")?;
+        // 仅读取静态型号与核心数，不在此处采样占用率。
+        system.refresh_cpu_list(CpuRefreshKind::nothing());
+        let device = Device {
+            host_name: System::host_name()
+                .ok()
+                .map(|name| name.trim_end_matches(".local").to_string())
+                .filter(|name| !name.is_empty()),
+            os_name: System::long_os_version().ok().filter(|name| !name.is_empty()),
+            cpu_brand: system
+                .cpus()
+                .first()
+                .map(|cpu| cpu.brand().trim().to_string())
+                .filter(|brand| !brand.is_empty()),
+            cpu_cores: System::physical_core_count().ok().filter(|count| *count > 0),
+            cpu_arch: Some(System::cpu_arch()).filter(|arch| !arch.is_empty()),
+        };
         Ok(Self {
-            system: System::new().map_err(|_| "无法读取系统信息")?,
+            system,
             disks: Disks::new_with_refreshed_list_specifics(
                 DiskRefreshKind::nothing().with_storage(),
             )
@@ -59,6 +89,7 @@ impl Sampler {
             // 网卡不可用时，其余三项仍可独立展示。不向页面传递网卡标识或地址。
             networks: Networks::new().ok(),
             last: None,
+            device,
         })
     }
 
@@ -115,6 +146,7 @@ impl Sampler {
             disk_used: disk.map(|v| v.0),
             disk_total: disk.map(|v| v.1),
             network,
+            device: self.device.clone(),
         }
     }
 }
@@ -168,5 +200,15 @@ mod tests {
         sampler.last = Some(Instant::now() - Duration::from_secs(10));
         let resumed = sampler.read();
         assert!(resumed.cpu.is_none() && resumed.network.is_none());
+    }
+    /// 静态设备信息只读取一次，随每个快照返回且不包含任何进程或文件数据。
+    #[test]
+    fn snapshot_reports_static_device_info() {
+        let mut sampler = Sampler::new().unwrap();
+        let value = serde_json::to_value(sampler.read()).unwrap();
+        let device = &value["device"];
+        assert!(device.is_object());
+        assert!(!device["cpuArch"].as_str().unwrap_or_default().is_empty());
+        assert!(device.get("hostName").is_some() && device.get("osName").is_some());
     }
 }

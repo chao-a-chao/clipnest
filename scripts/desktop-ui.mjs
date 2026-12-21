@@ -30,6 +30,9 @@ function bridge(mac) {
         case 'close_popup': fixture.closed=true; return;
         case 'clipboard_copy': fixture.copied=args.id; return;
         case 'paste_selection': fixture.pastes=(fixture.pastes || 0)+1; return;
+        case 'open_main': fixture.main=(fixture.main || 0)+1; return;
+        case 'set_popup_pinned': fixture.pinned=args.pinned; return;
+        case 'set_popup_hold': fixture.hold=args.hold; return;
         case 'get_login_item': return {enabled:false};
         case 'get_shortcut': return {binding};
         case 'set_shortcut': listeners['shortcut-changed']({payload:{binding:args.binding}});return;
@@ -55,7 +58,8 @@ function bridge(mac) {
           ++window.fixture.samples;
           return {cpu:window.fixture.samples===1 ? null : 24, memoryTotal:8*2**30,memoryUsed:2**30,
             diskTotal:64*2**30,diskUsed:20*2**30,network:window.fixture.samples===1 ? null :
-              {downloadBytesPerSecond:13000,uploadBytesPerSecond:72000}};
+              {downloadBytesPerSecond:13000,uploadBytesPerSecond:72000},
+            device:{hostName:'Test-Mac',osName:'macOS 15.1',cpuBrand:'Apple M3',cpuCores:10,cpuArch:'arm64'}};
         case 'clipboard_thumbnail':
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#'+args.id;
         case 'clipboard_list':
@@ -82,13 +86,16 @@ async function exercise() {
   try {
     await sleep(150);
     if (window.clipnestPopup) {
-      await sleep(250);
+      await sleep(300);
       const list=$('#clipList');
       const first=list.firstElementChild;
       check($('#view-clipboard.active') && !$('.sidebar').offsetWidth,'浮窗显示了工具箱');
+      check($('.popup-bar').offsetWidth>0 && $('#popupMain').offsetWidth>0 && $('#popupPin').offsetWidth>0,'悬浮窗缺少主界面或固定按钮');
+      check($('#popupExtra').offsetWidth>0 && $('#hw-cpu').offsetWidth>0,'悬浮窗未显示本机硬件');
       check(first && first.offsetTop===list.children[1].offsetTop && list.children[2].offsetTop>first.offsetTop,'浮窗双列布局错误');
-      check(first.getBoundingClientRect().left>=0 && list.children[1].getBoundingClientRect().right<=440,'卡片超出浮窗');
+      check(first.getBoundingClientRect().left>=0 && list.children[1].getBoundingClientRect().right<=500,'卡片超出浮窗');
       check(list.children[3].getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom,'第二行卡片未完整显示');
+      check($('#popupExtra').getBoundingClientRect().bottom<=700,'硬件与风扇区域超出悬浮窗');
       first.querySelector('[data-action="copy"]').click();
       await sleep(20);
       check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'复制按钮误触发粘贴');
@@ -101,11 +108,67 @@ async function exercise() {
       key('Enter'); key('Enter');
       await sleep(20);
       check(fixture.pastes===1 && fixture.copied===Number(list.children[16].dataset.id),'未粘贴选中记录或重复粘贴');
+
+      // 顶栏：主界面与固定悬浮窗
+      $('#popupMain').click(); await sleep(10);
+      check(fixture.main===1,'主界面按钮未请求打开主窗口');
+      $('#popupPin').click(); await sleep(10);
+      check(fixture.pinned===true && $('#popupPin').getAttribute('aria-pressed')==='true','固定悬浮窗未通知原生层');
+      fixture.listeners['popup-pinned']({payload:false});
+      check($('#popupPin').getAttribute('aria-pressed')==='false','固定状态未跟随原生层复位');
+      $('#popupPin').click(); await sleep(10);
+      check(fixture.pinned===true && $('#popupPin').getAttribute('aria-pressed')==='true','复位后无法再次固定');
+      $('#popupPin').click(); await sleep(10);
+      check(fixture.pinned===false && $('#popupPin').getAttribute('aria-pressed')==='false','无法取消固定悬浮窗');
+
+      // 本机硬件：首个样本等待基线，第二个样本给出 CPU 与网速
+      check($('#hw-memory strong').textContent==='12.5%','内存占比');
+      check($('#popupDevice').textContent.includes('Test-Mac') && $('#popupDevice').textContent.includes('macOS 15.1'),'设备信息');
+      await sleep(2200);
+      check($('#hw-cpu strong').textContent==='24%' && $('#hw-cpu small').textContent==='Apple M3','CPU 采样');
+      check($('#hw-network strong').textContent.includes('13 KB/s') && $('#hw-network small').textContent.includes('72 KB/s'),'网络速率');
+
+      if (fixture.mac) {
+        check($('#hw-temp-cpu').textContent==='49.6°C' && $('#hw-temp-gpu').textContent==='41.5°C','芯片温度');
+        check($('#popupFans').children.length===2 && $('#popupFanState').textContent==='系统自动','风扇读数');
+        $('#popupFanModes [data-mode="manual"]').click();
+        check($$('#popupFanEditor input').length===1,'手动模式滑块数量');
+        const slider=$('#popupFanEditor input');
+        slider.value='60'; slider.dispatchEvent(new Event('input'));
+        check(!$('#popupFanApply').classList.contains('hidden'),'修改转速后未显示应用按钮');
+        $('#popupFanApply').click(); await sleep(80);
+        check(fixture.plan?.mode==='manual' && fixture.plan.rows.length===1 && fixture.plan.rows[0][0]===60,'应用手动转速');
+        check($('#popupFanState').textContent.includes('手动') && !$('#popupFanAuto').classList.contains('hidden'),'已应用手动策略');
+        $('#popupFanAuto').click(); await sleep(80);
+        check(!fixture.plan && $('#popupFanState').textContent==='系统自动','交还系统自动');
+        $('#popupFanModes [data-mode="curve"]').click();
+        check($$('#popupFanEditor input').length===4,'曲线节点数量');
+        const firstKnot=$('#popupFanEditor input');
+        firstKnot.value='80'; firstKnot.dispatchEvent(new Event('input'));
+        check($('#popupFanApply').disabled,'非法曲线不能写入');
+        firstKnot.value='20'; firstKnot.dispatchEvent(new Event('input'));
+        $('#popupFanApply').click(); await sleep(80);
+        check(fixture.plan?.mode==='curve' && fixture.plan.rows[0][0]===20,'应用智能曲线');
+      } else {
+        check(!$('#popupFan').offsetWidth && !$('#hwTemps').offsetWidth,'非 macOS 不应显示风扇调节');
+        check(!fixture.thermal,'非 macOS 不应读取温控');
+      }
+
+      // 隐藏后暂停采样，重新显示恢复
+      const samples=fixture.samples;
+      fixture.listeners['popup-active']({payload:false});
+      await sleep(2300);
+      check(fixture.samples===samples,'悬浮窗隐藏后仍在采样');
+      fixture.listeners['popup-active']({payload:true});
+      await sleep(100);
+      check(fixture.samples>samples,'悬浮窗重新显示后未恢复采样');
+
       key('Escape');
       check(fixture.closed,'没有关闭浮窗');
       document.body.dataset.test='pass';
       return;
     }
+    check(!$('#popupBar').offsetWidth && !$('#popupExtra').offsetWidth,'主界面不应显示悬浮窗组件');
     check(document.querySelectorAll('.tool-row').length===(fixture.mac?4:3),'未载入平台工具入口');
     const thermalRow = '#results [data-nav="thermal"]';
     check(Boolean($(thermalRow))===fixture.mac,'温控未按平台显示在主页列表');
@@ -219,7 +282,7 @@ async function exercise() {
       await sleep(400);
       check($('#probe-gpu').textContent==='41.5°C' && $('#fanMeters').children.length===2,'温度及双风扇');
       check(document.activeElement.id==='thermalTitle','打开温控后焦点仍留在主页');
-      $('[data-mode="curve"]').click();
+      $('#fanModes [data-mode="curve"]').click();
       $('#linkFans input').click();
       check($$('#fanEditor input').length===8,'双风扇独立曲线');
       const point=$('#fanEditor input');
@@ -231,7 +294,7 @@ async function exercise() {
       $('#fanApply').click(); await sleep(80);
       check(fixture.plan?.rows.length===2 && fixture.plan.rows[0][0]===20 && fixture.plan.rows[1][0]===15,'应用独立曲线');
       check($('#fanApply').classList.contains('hidden') && !$('#fanAuto').classList.contains('hidden'),'已生效曲线仍要求应用或无法直接交还');
-      $('[data-mode="manual"]').click();
+      $('#fanModes [data-mode="manual"]').click();
       check($('#fanState').textContent.includes('智能曲线') && $('#strategyLabel').textContent==='待应用策略','草稿覆盖了当前温控状态');
       $('#linkFans input').click();
       $('#fanApply').click(); await sleep(80);
@@ -256,7 +319,7 @@ async function exercise() {
       fixture.service='unsigned';
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);
-      $('[data-mode="manual"]').click();
+      $('#fanModes [data-mode="manual"]').click();
       check($('#fanApply').classList.contains('hidden') && $('#fanMessage').textContent.includes('签名') &&
         $('#strategyLabel').textContent==='策略预览','未签名禁写');
       fixture.fans=[];
@@ -290,12 +353,12 @@ for (const mac of [true,false]) for (const popup of [false,true]) {
     cpSync(root,app,{recursive:true});
     const page = path.join(app,'index.html');
     const content = readFileSync(page,'utf8')
-      .replace('</head>',popup?'<style>body { width:440px; height:344px; }</style></head>':'</head>')
+      .replace('</head>',popup?'<style>body { width:500px; height:700px; }</style></head>':'</head>')
       .replace('<script src="release.js">','<script>window.clipnestPopup='+popup+';('+bridge.toString()+')('+mac+')</script><script src="release.js">')
       .replace('</body>',()=>'<script>window.addEventListener("load",'+exercise.toString()+')</script></body>');
     writeFileSync(page,content);
     const result=spawnSync(browser,['--headless','--disable-background-networking','--no-first-run','--disable-sync',
-      '--disable-extensions','--allow-file-access-from-files',popup?'--window-size=440,344':'--window-size=980,660','--virtual-time-budget=21000',
+      '--disable-extensions','--allow-file-access-from-files',popup?'--window-size=500,700':'--window-size=980,660','--virtual-time-budget=21000',
       '--user-data-dir='+path.join(temp,'profile'),'--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:35000});
     const status = result.stdout?.match(/<body[^>]*data-test="([^"]+)"/)?.[1];
     assert.equal(status,'pass',status || result.error?.message || result.stderr.slice(-400));

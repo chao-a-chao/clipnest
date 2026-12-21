@@ -39,7 +39,7 @@ pub fn run() {
                 None::<&str>,
             )?;
             let menu = MenuBuilder::new(app)
-                .text("open", "打开工具箱")
+                .text("open", "打开主界面")
                 .item(&login)
                 .separator()
                 .text("quit", "退出 ClipNest")
@@ -47,7 +47,7 @@ pub fn run() {
             app.manage(login);
             let click = tray_host.clone();
             TrayIconBuilder::new()
-                .tooltip("ClipNest · 打开工具箱")
+                .tooltip("ClipNest · 点击展开悬浮窗")
                 .icon(
                     app.default_window_icon()
                         .ok_or("缺少 ClipNest 图标")?
@@ -64,7 +64,7 @@ pub fn run() {
                             ..
                         }
                     ) {
-                        let _ = click.control(Signal::Toggle);
+                        let _ = click.control(Signal::Popup(platform::paste_target()));
                     }
                 })
                 .build(app)?;

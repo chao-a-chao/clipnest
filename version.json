@@ -1,17 +1,19 @@
 {
   "name": "ClipNest",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "releasedAt": "2026-12-21",
   "notes": [
-    "GitHub 仓库与作者地址更新为 chao-a-chao（原 chao2949717794-arch）：设置页作者 / 仓库 / 反馈 / 更新记录链接、检查更新与 Tauri 更新端点同步切换",
-    "界面版本号、安装包文件名与更新清单同步升级到 0.8.2",
-    "其余功能与 0.8.1 保持一致"
+    "菜单栏剪贴板图标点击后改为弹出悬浮窗，不再直接打开主界面；右键菜单仍可打开主界面",
+    "悬浮窗顶栏新增「主界面」「固定」「关闭」按钮：固定后失去焦点不自动收起，未固定时点击其他应用立即收起",
+    "全局快捷键呼出的剪贴板与菜单栏共用同一悬浮窗，失去焦点自动收起，并保留方向键选择与回车粘贴",
+    "悬浮窗内新增本机硬件信息（设备型号、系统、CPU、内存、磁盘、网络，macOS 另含 CPU/GPU/SoC/电池温度）与风扇调节（系统自动 / 手动 / 智能曲线 / 交还系统）",
+    "界面版本号、安装包文件名与更新清单同步升级到 0.8.3"
   ],
   "assets": {
-    "dmg": "ClipNest-0.8.2.dmg",
-    "windows": "ClipNest-0.8.2-windows-x64-setup.exe",
-    "macos": "ClipNest-0.8.2-macos.zip",
-    "web": "ClipNest-web-0.8.2.zip",
-    "icon": "ClipNest-0.8.2.icns"
+    "dmg": "ClipNest-0.8.3.dmg",
+    "windows": "ClipNest-0.8.3-windows-x64-setup.exe",
+    "macos": "ClipNest-0.8.3-macos.zip",
+    "web": "ClipNest-web-0.8.3.zip",
+    "icon": "ClipNest-0.8.3.icns"
   }
 }

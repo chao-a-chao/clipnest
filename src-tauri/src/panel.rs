@@ -144,13 +144,90 @@ impl Drop for Job {
 
 struct PasteTarget(Mutex<Option<i64>>);
 
-/// 快捷键单独使用置顶小窗，不修改工具箱的位置、最小尺寸及手头任务。
-fn open_popup(app: &AppHandle, id: i64) -> tauri::Result<()> {
+/// 悬浮窗尺寸（逻辑像素）：剪贴板、本机硬件与风扇调节共用一个浮窗。
+const POPUP_WIDTH: f64 = 500.;
+const POPUP_HEIGHT: f64 = 700.;
+/// 失焦后稍等再收起，让菜单栏图标的再次点击切换为关闭，而不是先收起再重新弹出。
+const BLUR_HIDE_DELAY: std::time::Duration = std::time::Duration::from_millis(140);
+
+/// 悬浮窗的固定与操作保护状态。固定或正在提交时失焦不自动收起。
+#[derive(Default)]
+struct PopupState {
+    pinned: bool,
+    hold: bool,
+    blur_token: u64,
+}
+
+impl PopupState {
+    /// 只有同一次失焦仍然有效，并且既未固定也不在提交中时才自动收起。
+    fn should_hide(&self, token: u64) -> bool {
+        self.blur_token == token && !self.pinned && !self.hold
+    }
+
+    /// 使所有在途的失焦收起失效，返回新的令牌。
+    fn invalidate_blur(&mut self) -> u64 {
+        self.blur_token = self.blur_token.wrapping_add(1);
+        self.blur_token
+    }
+}
+
+/// 使已经安排的失焦收起失效，例如重新显示窗口或点击固定按钮时。
+fn cancel_pending_blur(app: &AppHandle) {
+    app.state::<Mutex<PopupState>>()
+        .lock()
+        .unwrap()
+        .invalidate_blur();
+}
+
+/// 重置悬浮窗的固定和提交状态，并通知页面恢复未固定外观。
+fn reset_popup_state(app: &AppHandle) {
+    {
+        let state = app.state::<Mutex<PopupState>>();
+        let mut state = state.lock().unwrap();
+        state.pinned = false;
+        state.hold = false;
+        state.invalidate_blur();
+    }
+    let _ = app.emit_to("quick", "popup-pinned", false);
+}
+
+/// 延迟检查失焦结果：窗口仍可见且未固定、未在提交时收起悬浮窗。
+fn schedule_blur_hide(app: AppHandle) {
+    let token = app
+        .state::<Mutex<PopupState>>()
+        .lock()
+        .unwrap()
+        .invalidate_blur();
+    std::thread::spawn(move || {
+        std::thread::sleep(BLUR_HIDE_DELAY);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let hide = {
+                let state = handle.state::<Mutex<PopupState>>();
+                let state = state.lock().unwrap();
+                state.should_hide(token)
+            };
+            if hide
+                && handle
+                    .get_webview_window("quick")
+                    .is_some_and(|w| w.is_visible().unwrap_or(false))
+            {
+                close_popup(handle.clone());
+            }
+        });
+    });
+}
+
+/// 菜单栏点击与快捷键共用同一个悬浮窗，不修改主界面的位置、最小尺寸及手头任务。
+/// `anchor_input` 为真时优先贴近原应用输入框，否则贴近指针（菜单栏图标）位置。
+fn open_popup(app: &AppHandle, id: i64, anchor_input: bool) -> tauri::Result<()> {
+    cancel_pending_blur(app);
+    app.state::<Mutex<PopupState>>().lock().unwrap().hold = false;
     let window = match app.get_webview_window("quick") {
         Some(window) => window,
         None => WebviewWindowBuilder::new(app, "quick", WebviewUrl::App("index.html".into()))
-            .title("剪贴板")
-            .inner_size(440., 344.)
+            .title("ClipNest")
+            .inner_size(POPUP_WIDTH, POPUP_HEIGHT)
             .resizable(false)
             .decorations(false)
             .always_on_top(true)
@@ -166,17 +243,22 @@ fn open_popup(app: &AppHandle, id: i64) -> tauri::Result<()> {
         return Ok(());
     }
     *app.state::<PasteTarget>().0.lock().unwrap() = Some(id);
-    platform::position_popup(&window, id)?;
+    platform::position_popup(&window, id, anchor_input)?;
     window.show()?;
     window.set_focus()?;
+    // 显示和聚焦期间可能产生短暂失焦事件，聚焦完成后再作废一次待执行的收起。
+    cancel_pending_blur(app);
+    let _ = app.emit_to("quick", "popup-active", true);
     let _ = writeln!(std::io::stdout(), "panel-visible");
     Ok(())
 }
 
-/// 只关闭浮窗。工具箱仍可见时保留页面及其独立的文件任务。
+/// 只关闭悬浮窗。主界面仍可见时保留页面及其独立的文件任务。
 #[tauri::command]
 fn close_popup(app: AppHandle) {
     if let Some(window) = app.get_webview_window("quick") {
+        reset_popup_state(&app);
+        let _ = app.emit_to("quick", "popup-active", false);
         *app.state::<PasteTarget>().0.lock().unwrap() = None;
         let _ = window.hide();
         if app
@@ -188,6 +270,47 @@ fn close_popup(app: AppHandle) {
             dismiss(&app, 0);
         }
     }
+}
+
+/// 固定或取消固定悬浮窗。固定后失去焦点不会自动收起。
+#[tauri::command]
+fn set_popup_pinned(app: AppHandle, pinned: bool) {
+    {
+        let state = app.state::<Mutex<PopupState>>();
+        let mut state = state.lock().unwrap();
+        state.pinned = pinned;
+        if pinned {
+            state.invalidate_blur();
+        }
+    }
+    if !pinned
+        && app.get_webview_window("quick").is_some_and(|w| {
+            w.is_visible().unwrap_or(false) && !w.is_focused().unwrap_or(false)
+        })
+    {
+        schedule_blur_hide(app);
+    }
+}
+
+/// 提交温控等需要系统验证的操作期间暂缓失焦收起，结束后恢复。
+#[tauri::command]
+fn set_popup_hold(app: AppHandle, hold: bool) {
+    app.state::<Mutex<PopupState>>().lock().unwrap().hold = hold;
+    if !hold
+        && app.get_webview_window("quick").is_some_and(|w| {
+            w.is_visible().unwrap_or(false) && !w.is_focused().unwrap_or(false)
+        })
+    {
+        schedule_blur_hide(app);
+    }
+}
+
+/// 悬浮窗的「主界面」按钮：收起悬浮窗，并在主窗口打开工具箱入口。
+#[tauri::command]
+fn open_main(app: AppHandle) {
+    *app.state::<PasteTarget>().0.lock().unwrap() = None;
+    reset_popup_state(&app);
+    handle_signal(&app, Signal::Launcher);
 }
 
 /// 复制成功后回到唤起时的目标。仅允许前台面板触发一次，权限不足时保留手动粘贴。
@@ -225,6 +348,8 @@ fn paste_selection(
 /// 收起即释放整个面板和 WebView。仅在有尚未完成的文件工作时短暂保留隐藏窗口。
 fn dismiss(app: &AppHandle, code: i32) {
     if let Some(popup) = app.get_webview_window("quick") {
+        reset_popup_state(app);
+        let _ = app.emit_to("quick", "popup-active", false);
         let _ = popup.hide();
         *app.state::<PasteTarget>().0.lock().unwrap() = None;
     }
@@ -235,6 +360,7 @@ fn dismiss(app: &AppHandle, code: i32) {
     let jobs = app.state::<Mutex<Jobs>>();
     // 父进程可能已先退出，断开的状态管道不能影响文件收尾。
     let _ = writeln!(std::io::stdout(), "panel-hidden");
+    let _ = writeln!(std::io::stdout(), "main-hidden");
     let exit = jobs.lock().unwrap().close(code);
     if let Some(code) = exit {
         app.exit(code);
@@ -265,8 +391,22 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
         }
         Signal::QuickPaste(id) => {
             if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
-                if let Err(error) = open_popup(app, id) {
-                    eprintln!("无法显示剪贴板浮窗：{error}");
+                if let Err(error) = open_popup(app, id, true) {
+                    eprintln!("无法显示悬浮窗：{error}");
+                }
+            }
+        }
+        Signal::Popup(id) => {
+            if app
+                .get_webview_window("quick")
+                .is_some_and(|w| w.is_visible().unwrap_or(false))
+            {
+                close_popup(app.clone());
+                return;
+            }
+            if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
+                if let Err(error) = open_popup(app, id, false) {
+                    eprintln!("无法显示悬浮窗：{error}");
                 }
             }
         }
@@ -291,12 +431,14 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
                     return;
                 }
                 if let Some(popup) = app.get_webview_window("quick") {
+                    reset_popup_state(app);
                     let _ = popup.destroy();
                     *app.state::<PasteTarget>().0.lock().unwrap() = None;
                 }
                 let _ = window.unminimize();
                 let _ = window.show();
                 let _ = writeln!(std::io::stdout(), "panel-visible");
+                let _ = writeln!(std::io::stdout(), "main-visible");
                 let _ = window.set_focus();
                 let _ = app.emit_to("main", "panel-active", true);
                 if matches!(signal, Signal::Launcher) {
@@ -379,13 +521,15 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(Jobs::default()));
     app.manage(crate::update::PendingUpdate::default());
     app.manage(PasteTarget(Mutex::new(None)));
+    app.manage(Mutex::new(PopupState::default()));
     let launch = std::env::var("CLIPNEST_PASTE_TARGET")
         .ok()
         .and_then(|id| id.parse().ok())
         .map_or(Signal::Show, Signal::QuickPaste);
-    // 快捷键冷启动只创建浮窗，避免同时加载工具箱、争抢焦点。
+    // 快捷键或菜单栏点击冷启动只创建悬浮窗，避免同时加载工具箱、争抢焦点。
     if let Signal::QuickPaste(id) = launch {
-        open_popup(app.handle(), id)?;
+        let anchor_input = std::env::var_os("CLIPNEST_POPUP_MOUSE").is_none();
+        open_popup(app.handle(), id, anchor_input)?;
     } else {
         build_panel(app.handle())?;
         handle_signal(app.handle(), launch);
@@ -452,13 +596,21 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(setup)
         .on_window_event(|w, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                if w.label() == "quick" {
-                    close_popup(w.app_handle().clone());
-                } else {
-                    dismiss(w.app_handle(), 0);
+            let app = w.app_handle();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    if w.label() == "quick" {
+                        close_popup(app.clone());
+                    } else {
+                        dismiss(app, 0);
+                    }
                 }
+                // 悬浮窗失去焦点时自动收起；固定或正在提交的操作由 PopupState 保护。
+                WindowEvent::Focused(false) if w.label() == "quick" => {
+                    schedule_blur_hide(app.clone());
+                }
+                _ => {}
             }
         })
         .on_menu_event(|app, event| {
@@ -500,6 +652,9 @@ pub fn run() {
             clipboard::clipboard_remove,
             clipboard::clipboard_copy,
             close_popup,
+            set_popup_pinned,
+            set_popup_hold,
+            open_main,
             #[cfg(target_os = "macos")]
             platform::paste_permission,
             paste_selection,
@@ -526,6 +681,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 失焦收起必须匹配最新令牌，固定或提交期间不收起，重新显示后旧令牌失效。
+    #[test]
+    fn blur_hide_respects_pin_hold_and_stale_token() {
+        let mut state = PopupState::default();
+        let token = state.invalidate_blur();
+        assert!(state.should_hide(token));
+        assert!(!state.should_hide(token.wrapping_sub(1)));
+        state.pinned = true;
+        assert!(!state.should_hide(token));
+        state.pinned = false;
+        state.hold = true;
+        assert!(!state.should_hide(token));
+        state.hold = false;
+        let next = state.invalidate_blur();
+        assert!(!state.should_hide(token) && state.should_hide(next));
+    }
 
     /// 更新和普通文件操作互斥，失败释放更新句柄后仍能正常登记任务。
     #[test]

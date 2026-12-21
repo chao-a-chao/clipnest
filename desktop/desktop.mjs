@@ -315,16 +315,12 @@ window.addEventListener('pagehide',() => { visible = false; syncActivity(); });
 bindConfirm();
 settings();
 if (window.toolbox.quickPaste) {
+  // 菜单栏图标和全局快捷键共用悬浮窗：剪贴板在上，本机硬件与风扇调节在下。
   document.body.classList.add('quick-popup');
   $('#clipboardTitle').textContent = '剪贴板';
   $('#clipSearch').placeholder = '搜索剪贴板';
-  $('.meta-hint').textContent = '方向键选择　↵ 粘贴　Esc 关闭';
-  const close = document.createElement('button');
-  close.className = 'icon-button';
-  close.setAttribute('aria-label','关闭剪贴板');
-  close.innerHTML = icon('x');
-  close.onclick = () => native.call('closePopup').catch(error => showToast(error.message));
-  $('#view-clipboard .header-actions').append(close);
+  $('.meta-hint').textContent = '方向键选择　↵ 粘贴　Esc 收起';
+  window.initPopup?.();
   navigate('clipboard');
 } else {
   navigate('launcher');

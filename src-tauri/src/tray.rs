@@ -43,7 +43,7 @@ define_class!(
                     icon.setTemplate(true);
                     button.setImage(Some(&icon));
                 }
-                button.setToolTip(Some(ns_string!("ClipNest · 点击展开控制面板，右键查看更多")));
+                button.setToolTip(Some(ns_string!("ClipNest · 点击展开悬浮窗，右键打开主界面或退出")));
                 // clicked: 与下方实现一一对应，目标对象在 app.run() 返回前不会释放。
                 unsafe {
                     button.setTarget(Some(self));
@@ -79,18 +79,18 @@ define_class!(
     }
 
     impl Delegate {
-        /// 左键在面板已聚焦时收起，否则显示面板。右键与控制键点击都显示原有菜单。
+        /// 左键切换悬浮窗，不直接呼出主界面；右键与控制键点击仍显示主界面菜单。
         #[unsafe(method(clicked:))]
         fn clicked(&self, _sender: &NSObject) {
             let app = NSApplication::sharedApplication(self.mtm());
             let Some(event) = app.currentEvent() else { return; };
             if event.r#type() != NSEventType::RightMouseUp && !event.modifierFlags().contains(NSEventModifierFlags::Control) {
-                self.send(Signal::Toggle);
+                self.send(Signal::Popup(platform::paste_target()));
                 return;
             }
             let Some(button) = self.ivars().item.get().and_then(|i| i.button(self.mtm())) else { return; };
             let menu = NSMenu::new(self.mtm());
-            let title = if self.ivars().host.has_panel() {ns_string!("隐藏控制面板")} else {ns_string!("打开控制面板")};
+            let title = if self.ivars().host.has_main() {ns_string!("隐藏主界面")} else {ns_string!("打开主界面")};
             // 下列选择器均接收单个菜单项，执行完弹出菜单后即释放临时对象。
             unsafe {
                 let toggle = menu.addItemWithTitle_action_keyEquivalent(title, Some(sel!(panel:)), ns_string!(""));
@@ -105,10 +105,10 @@ define_class!(
             NSMenu::popUpContextMenu_withEvent_forView(&menu, &event, &button);
         }
 
-        /// 右键菜单的显示和隐藏动作只依赖当前面板状态，无需面板抢占焦点。
+        /// 右键菜单的显示和隐藏动作只依赖主界面状态，无需面板抢占焦点。
         #[unsafe(method(panel:))]
         fn panel(&self, _sender: &NSMenuItem) {
-            self.send(if self.ivars().host.has_panel() {Signal::Hide} else {Signal::Show});
+            self.send(if self.ivars().host.has_main() {Signal::Hide} else {Signal::Show});
         }
 
         /// 修改系统登录项并通知已打开的设置页读取真实状态。

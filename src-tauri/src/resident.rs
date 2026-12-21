@@ -26,6 +26,8 @@ pub enum Signal {
     Login,
     Launcher,
     QuickPaste(i64),
+    /// 菜单栏图标点击：悬浮窗已显示时收起，否则在指针附近展开。
+    Popup(i64),
     Shortcut(crate::shortcut::Status),
     Changed(Option<String>),
 }
@@ -34,11 +36,35 @@ pub enum Signal {
 struct State {
     panel: Option<mpsc::SyncSender<Signal>>,
     visible: bool,
+    main_visible: bool,
     #[cfg(target_os = "macos")]
     reopen_pending: Option<Signal>,
     quitting: bool,
     shortcut: crate::shortcut::Status,
     notice: Option<String>,
+}
+
+impl State {
+    /// 应用面板进程上报的状态行。悬浮窗显示只标记面板存活，不把主界面误标为可见。
+    fn apply_status(&mut self, line: &str) -> bool {
+        match line {
+            "panel-visible" => {
+                self.visible = true;
+                #[cfg(target_os = "macos")]
+                {
+                    self.reopen_pending = None;
+                }
+            }
+            "panel-hidden" => {
+                self.visible = false;
+                self.main_visible = false;
+            }
+            "main-visible" => self.main_visible = true,
+            "main-hidden" => self.main_visible = false,
+            _ => return false,
+        }
+        true
+    }
 }
 
 #[derive(Default, Clone)]
@@ -57,10 +83,16 @@ impl Host {
         state.panel.take().is_none()
     }
 
-    /// 向菜单返回窗口实际状态。文件任务等待结束期间面板进程仍存在，但用户可以重新打开面板。
-    #[cfg(any(test, target_os = "macos"))]
+    /// 面板进程是否仍存活。文件任务等待结束期间进程仍存在，但用户可以重新打开面板。
+    #[cfg(test)]
     pub fn has_panel(&self) -> bool {
         self.0.lock().unwrap().visible
+    }
+
+    /// 主界面窗口是否正在显示。只打开悬浮窗时返回 false，供菜单区分打开或隐藏主界面。
+    #[cfg(any(test, target_os = "macos"))]
+    pub fn has_main(&self) -> bool {
+        self.0.lock().unwrap().main_visible
     }
 
     /// 记录注册结果，面板重建时也能取回当前组合或上次失败原因。
@@ -92,8 +124,9 @@ impl Host {
             // 旧面板可能已进入退出流程，也可能还在写文件。先尝试原地恢复，未收到可见回执才重建。
             if state.panel.is_some() && !state.visible {
                 match signal {
-                    // 收起过程可能恰好遇到下一次快捷键，重建时仍须打开浮窗并保留目标。
+                    // 收起过程可能恰好遇到下一次快捷键或菜单栏点击，重建时仍须打开悬浮窗并保留目标。
                     Signal::QuickPaste(id) => state.reopen_pending = Some(Signal::QuickPaste(id)),
+                    Signal::Popup(id) => state.reopen_pending = Some(Signal::Popup(id)),
                     Signal::Show | Signal::Toggle | Signal::Launcher => {
                         state.reopen_pending = Some(Signal::Show)
                     }
@@ -108,14 +141,27 @@ impl Host {
         }
         if !matches!(
             signal,
-            Signal::Show | Signal::Toggle | Signal::Launcher | Signal::QuickPaste(_)
+            Signal::Show
+                | Signal::Toggle
+                | Signal::Launcher
+                | Signal::QuickPaste(_)
+                | Signal::Popup(_)
         ) {
             return Ok(());
         }
         // 冷启动时页面尚未订阅事件，随子进程传递唤起前的目标，避免误记面板自身。
         let mut command = Command::new(std::env::current_exe()?);
-        if let Signal::QuickPaste(target) = signal {
+        // 快捷键定位到输入框附近；菜单栏点击定位到指针（状态栏图标）附近。
+        let target = match &signal {
+            Signal::QuickPaste(target) => Some((*target, false)),
+            Signal::Popup(target) => Some((*target, true)),
+            _ => None,
+        };
+        if let Some((target, at_mouse)) = target {
             command.env("CLIPNEST_PASTE_TARGET", target.to_string());
+            if at_mouse {
+                command.env("CLIPNEST_POPUP_MOUSE", "1");
+            }
         }
         let mut child = command
             .arg("--panel")
@@ -152,26 +198,14 @@ impl Host {
                     }
                     continue;
                 }
-                let visible = match line.as_str() {
-                    #[cfg(windows)]
-                    UPDATE_HANDOFF | UPDATE_HANDOFF_FAILED => {
-                        update_handoff = line == UPDATE_HANDOFF;
-                        continue;
-                    }
-                    #[cfg(windows)]
-                    "login-changed" => {
-                        crate::tray::sync_login();
-                        continue;
-                    }
-                    "panel-visible" => true,
-                    "panel-hidden" => false,
-                    _ => continue,
-                };
-                let mut state = host.0.lock().unwrap();
-                state.visible = visible;
-                #[cfg(target_os = "macos")]
-                if visible {
-                    state.reopen_pending = None;
+                if host.0.lock().unwrap().apply_status(&line) {
+                    continue;
+                }
+                #[cfg(windows)]
+                if line == UPDATE_HANDOFF || line == UPDATE_HANDOFF_FAILED {
+                    update_handoff = line == UPDATE_HANDOFF;
+                } else if line == "login-changed" {
+                    crate::tray::sync_login();
                 }
             }
             let exit = child.wait().ok().and_then(|status| status.code());
@@ -182,6 +216,7 @@ impl Host {
             let mut state = host.0.lock().unwrap();
             state.panel = None;
             state.visible = false;
+            state.main_visible = false;
             state.quitting |= quit;
             let quit = state.quitting;
             #[cfg(target_os = "macos")]
@@ -256,6 +291,20 @@ mod tests {
         ));
     }
 
+    /// 菜单栏点击在收起过程中同样保留为悬浮窗请求，目标窗口不会丢失。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pending_tray_popup_keeps_target() {
+        let host = Host::default();
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        host.0.lock().unwrap().panel = Some(sender);
+        host.control(Signal::Popup(7)).unwrap();
+        assert!(matches!(
+            host.0.lock().unwrap().reopen_pending,
+            Some(Signal::Popup(7))
+        ));
+    }
+
     /// 已隐藏面板的重开请求只保留一次，主动退出应断开管道并阻止后续快捷键重启面板。
     #[cfg(target_os = "macos")]
     #[test]
@@ -277,6 +326,31 @@ mod tests {
         host.control(Signal::Launcher).unwrap();
         let state = host.0.lock().unwrap();
         assert!(state.panel.is_none() && state.reopen_pending.is_none() && state.quitting);
+    }
+
+    /// 面板状态行分别更新面板存活与主界面可见性，悬浮窗显示不会误标主界面。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn status_lines_track_main_window_separately() {
+        let host = Host::default();
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        host.0.lock().unwrap().panel = Some(sender);
+        {
+            let mut state = host.0.lock().unwrap();
+            assert!(state.apply_status("panel-visible"));
+            assert!(state.visible && !state.main_visible);
+            assert!(state.apply_status("main-visible"));
+            assert!(state.main_visible);
+            assert!(state.apply_status("main-hidden"));
+            assert!(state.visible && !state.main_visible);
+            assert!(state.apply_status("panel-hidden"));
+            assert!(!state.visible && !state.main_visible);
+            assert!(!state.apply_status("unknown"));
+        }
+        host.control(Signal::Show).unwrap();
+        assert!(host.0.lock().unwrap().reopen_pending.is_some());
+        assert!(host.0.lock().unwrap().apply_status("panel-visible"));
+        assert!(host.0.lock().unwrap().reopen_pending.is_none());
     }
 
     /// 面板已回收时退出无需等待，仍在后台的通知不能再次创建控制通道。

@@ -89,7 +89,7 @@ async function main() {
     'src-tauri/src/macos_files.rs', 'src-tauri/src/history_tests.rs', 'scripts/clipboard.test.mjs',
     'src-tauri/icons/256x256.png', 'macos/Info.plist', 'macos/scripts/build-macos.sh',
     '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',
-    'ui.js', 'clipboard.js', 'desktop/desktop.mjs', 'desktop/registry.mjs', 'desktop/monitor.js',
+    'ui.js', 'clipboard.js', 'desktop/desktop.mjs', 'desktop/registry.mjs', 'desktop/monitor.js', 'desktop/popup.js',
     'desktop/index.html', 'desktop/desktop.css', 'src-tauri/src/monitor.rs', 'src-tauri/src/shortcut.rs',
     'src-tauri/src/windows.rs', 'src-tauri/src/windows_tray.rs', 'src-tauri/src/windows_files.rs',
     'src-tauri/tauri.windows.conf.json', 'src-tauri/icons/icon.ico', 'src-tauri/installer-hooks.nsh',

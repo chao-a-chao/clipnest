@@ -277,33 +277,41 @@ pub fn send_paste(id: i64) {
     }
 }
 
-/// 优先使用原窗口的系统插入点，无法获取时靠近指针，并限制在显示器工作区内。
-pub fn position_popup(window: &tauri::WebviewWindow, id: i64) -> tauri::Result<()> {
+/// 优先使用原窗口的系统插入点，无法获取或由托盘点击唤起时靠近指针，并限制在显示器工作区内。
+pub fn position_popup(
+    window: &tauri::WebviewWindow,
+    id: i64,
+    anchor_input: bool,
+) -> tauri::Result<()> {
     use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::*};
     let cursor = window.cursor_position()?;
     let (mut x, mut y) = (cursor.x as i32, cursor.y as i32);
-    unsafe {
-        let mut info = GUITHREADINFO {
-            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
-            ..Default::default()
-        };
-        if GetGUIThreadInfo(0, &mut info) != 0
-            && info.hwndActive as i64 == id
-            && !info.hwndCaret.is_null()
-        {
-            let mut point = POINT {
-                x: info.rcCaret.left,
-                y: info.rcCaret.bottom,
+    if anchor_input {
+        unsafe {
+            let mut info = GUITHREADINFO {
+                cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+                ..Default::default()
             };
-            if windows_sys::Win32::Graphics::Gdi::ClientToScreen(info.hwndCaret, &mut point) != 0 {
-                (x, y) = (point.x, point.y);
+            if GetGUIThreadInfo(0, &mut info) != 0
+                && info.hwndActive as i64 == id
+                && !info.hwndCaret.is_null()
+            {
+                let mut point = POINT {
+                    x: info.rcCaret.left,
+                    y: info.rcCaret.bottom,
+                };
+                if windows_sys::Win32::Graphics::Gdi::ClientToScreen(info.hwndCaret, &mut point) != 0
+                {
+                    (x, y) = (point.x, point.y);
+                }
             }
         }
     }
     if let Some(screen) = window.monitor_from_point(x as f64, y as f64)? {
         let area = screen.work_area();
-        let w = (440. * screen.scale_factor()) as i32;
-        let h = (344. * screen.scale_factor()) as i32;
+        let size = window.outer_size()?;
+        let w = size.width as i32;
+        let h = size.height as i32;
         let right = area.position.x + area.size.width as i32;
         let bottom = area.position.y + area.size.height as i32;
         x = x.min(right - w).max(area.position.x);

@@ -28,6 +28,7 @@ jobs:
           node --check ui.js
           node --check desktop/desktop.mjs
           node --check desktop/monitor.js
+          node --check desktop/popup.js
           node --check desktop/registry.mjs
           node --check release.js
           node --check config.js

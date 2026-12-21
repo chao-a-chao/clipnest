@@ -16,6 +16,14 @@
     <symbol id="i-fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M10 11C4 7 9 1 13 2s1 5 0 8m0 4c6 4 1 10-3 8s0-5 1-8m-1-1c-4 6-10 1-8-3s5 0 8 1m4 0c4-6 10-1 8 3s-5 0-8-1"/></symbol>
     <symbol id="i-pulse" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M3 13h5l2-6 4 11 2-5h5"/></symbol>
   </svg>
+  <header class="popup-bar" id="popupBar" aria-label="悬浮窗工具栏">
+    <div class="popup-brand"><span class="popup-brand-icon"><img src="assets/icon.svg" alt=""></span><strong>ClipNest</strong></div>
+    <div class="popup-actions">
+      <button class="popup-btn" type="button" id="popupMain" title="打开主界面"><svg class="icon icon-14"><use href="#i-home"></use></svg><span>主界面</span></button>
+      <button class="popup-btn" type="button" id="popupPin" aria-pressed="false" title="固定悬浮窗"><svg class="icon icon-14"><use href="#i-pin"></use></svg><span>固定</span></button>
+      <button class="popup-btn icon-only" type="button" id="popupClose" title="关闭悬浮窗" aria-label="关闭悬浮窗"><svg class="icon icon-14"><use href="#i-x"></use></svg></button>
+    </div>
+  </header>
   <aside class="sidebar">
     <div class="brand"><span class="brand-icon"><img src="assets/icon.svg" alt=""></span><strong>ClipNest</strong></div>
     <button class="nav-item" data-nav="launcher"><svg class="icon"><use href="#i-toolbox"/></svg><span class="nav-text">工具箱</span><span class="nav-kbd" data-key="K"></span></button>
@@ -40,6 +48,44 @@
       </div>
     </section>
     <!-- clipboard -->
+    <section class="popup-extra" id="popupExtra" aria-label="本机硬件与风扇">
+      <div class="popup-section-head">
+        <h2><svg class="icon icon-14"><use href="#i-pulse"></use></svg>本机硬件</h2>
+        <span class="popup-device" id="popupDevice"></span>
+      </div>
+      <div class="hw-grid">
+        <div class="hw-tile" id="hw-cpu"><span>CPU</span><strong>—</strong><small>正在采样…</small></div>
+        <div class="hw-tile" id="hw-memory"><span>内存</span><strong>—</strong><small>正在采样…</small></div>
+        <div class="hw-tile" id="hw-disk"><span>磁盘</span><strong>—</strong><small>正在采样…</small></div>
+        <div class="hw-tile" id="hw-network"><span>网络</span><strong>—</strong><small>正在采样…</small></div>
+      </div>
+      <div class="hw-temps" id="hwTemps" aria-label="芯片温度">
+        <span>CPU <b id="hw-temp-cpu">—</b></span>
+        <span>GPU <b id="hw-temp-gpu">—</b></span>
+        <span>SoC <b id="hw-temp-soc">—</b></span>
+        <span>电池 <b id="hw-temp-battery">—</b></span>
+      </div>
+      <div class="popup-fan" id="popupFan">
+        <div class="popup-section-head">
+          <h2><svg class="icon icon-14"><use href="#i-fan"></use></svg>风扇</h2>
+          <span id="popupFanState" role="status">正在读取…</span>
+          <button id="popupFanAuto" class="btn secondary small hidden" type="button">交还系统</button>
+        </div>
+        <div class="popup-fans" id="popupFans"></div>
+        <div class="popup-fan-controls hidden" id="popupFanControls">
+          <div class="popup-modes" id="popupFanModes" role="group" aria-label="控制策略">
+            <button type="button" data-mode="auto">系统自动</button><button type="button" data-mode="manual">手动</button><button type="button" data-mode="curve">智能曲线</button>
+          </div>
+          <div id="popupFanEditor" class="popup-fan-editor"></div>
+          <div class="popup-fan-actions">
+            <span id="popupFanMessage" role="status"></span>
+            <button id="popupFanAuth" class="btn secondary small hidden" type="button">授权温控助手</button>
+            <button id="popupFanApply" class="btn primary small hidden" type="button">应用策略</button>
+          </div>
+        </div>
+        <p id="popupFanNotice" role="status"></p>
+      </div>
+    </section>
     <!-- tools -->
     <section class="view" id="view-monitor" aria-labelledby="monitorTitle">
       <div class="monitor-body">
@@ -144,7 +190,7 @@
           <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
           <h1 class="settings-hero-title">ClipNest</h1>
           <div class="settings-hero-pills">
-            <span class="version-pill" id="version">v0.8.2</span>
+            <span class="version-pill" id="version">v0.8.3</span>
             <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
             <a class="pill-btn" id="changelogLink" href="https://github.com/chao-a-chao/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
           </div>
@@ -199,6 +245,7 @@
   </main>
   <!-- dialogs -->
   <script src="ui.js"></script>
+  <script src="popup.js"></script>
   <script type="module" src="desktop.mjs"></script>
 </body>
 </html>
