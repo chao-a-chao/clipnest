@@ -1,18 +1,17 @@
 {
   "name": "ClipNest",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "releasedAt": "2026-12-21",
   "notes": [
-    "重做设置页：顶部居中显示应用图标、名称、版本号、「检查更新」与「更新记录」入口，以及更新状态",
-    "新增「主作者 / 开源仓库 / 赞助支持 / 意见反馈」四张卡片：作者与仓库跳转 GitHub，意见反馈直达 Issues 新建页面，赞助支持打开微信打赏弹窗",
-    "链接随 config.js 的 repo 自动解析，更换仓库后无需改页面；桌面版与网页版设置页保持一致",
-    "保留全部原有设置：桌面版通用（快捷键、自动粘贴、登录项、外观）与剪贴板历史；网页版剪贴板保护、自动填充、剪贴板历史、本地数据、启动与后台、关于与更新"
+    "GitHub 仓库与作者地址更新为 chao-a-chao（原 chao2949717794-arch）：设置页作者 / 仓库 / 反馈 / 更新记录链接、检查更新与 Tauri 更新端点同步切换",
+    "界面版本号、安装包文件名与更新清单同步升级到 0.8.2",
+    "其余功能与 0.8.1 保持一致"
   ],
   "assets": {
-    "dmg": "ClipNest-0.8.1.dmg",
-    "windows": "ClipNest-0.8.1-windows-x64-setup.exe",
-    "macos": "ClipNest-0.8.1-macos.zip",
-    "web": "ClipNest-web-0.8.1.zip",
-    "icon": "ClipNest-0.8.1.icns"
+    "dmg": "ClipNest-0.8.2.dmg",
+    "windows": "ClipNest-0.8.2-windows-x64-setup.exe",
+    "macos": "ClipNest-0.8.2-macos.zip",
+    "web": "ClipNest-web-0.8.2.zip",
+    "icon": "ClipNest-0.8.2.icns"
   }
 }

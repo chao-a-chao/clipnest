@@ -2,7 +2,7 @@
  * 安装包由 Tauri 读取发布版本，只有用户点击检查更新才会发起请求。 */
 (function () {
   var cfg = window.CLIPNEST_CONFIG || {};
-  var CURRENT_VERSION = String(cfg.version || '0.8.1').replace(/^v/i, '');
+  var CURRENT_VERSION = String(cfg.version || '0.8.2').replace(/^v/i, '');
 
   function resolveRepo() {
     var repo = String(cfg.repo || '').trim()
