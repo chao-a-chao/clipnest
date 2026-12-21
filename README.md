@@ -229,3 +229,13 @@ Windows 实机验收见工程内的 `docs/windows-gui-acceptance.md`。先用 `s
 - macOS 应用已在本机构建验证：通用二进制（arm64 + x86_64）、`codesign --verify --strict` 通过、实际启动后窗口正常加载 ClipNest 界面；`.dmg` 与 `.app.zip` 由 `release.yml` 的 macOS 任务在 GitHub 托管机上构建并校验。
 
 > 账号保险箱、TOTP 和验证码仍为演示数据。桌面版剪贴板历史来自真实系统复制。只有主动检查更新时才读取版本信息，不上传剪贴板数据。
+
+---
+
+## 许可协议
+
+本项目采用 [PolyForm Noncommercial License 1.0.0](./LICENSE)（源代码可见，非 OSI 开源协议）：
+
+- **允许**：个人学习、研究、测试、娱乐等非商业用途，可修改并按相同条款分发（须保留 [LICENSE](./LICENSE) 与版权声明）。
+- **禁止**：任何商业用途。
+- **商业授权**：商业使用须事先取得作者书面授权，请通过 [GitHub Issues](https://github.com/chao2949717794-arch/clipnest/issues) 联系作者。
