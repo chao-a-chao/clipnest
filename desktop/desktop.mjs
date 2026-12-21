@@ -173,19 +173,23 @@ async function checkDesktopUpdate() {
   const button = $('#update'), status = $('#updateStatus'), latest = $('#latest');
   button.disabled = true;
   status.textContent = '正在检查更新…';
+  status.dataset.state = 'busy';
   latest.classList.add('hidden');
   try {
     const update = await native.call('checkUpdate');
     if (!update) {
       status.textContent = '已经是最新版本';
+      status.dataset.state = 'ok';
       return;
     }
     status.textContent = `发现新版本 ${update.version}`;
+    status.dataset.state = 'new';
     latest.classList.remove('hidden');
     openConfirm({title:`更新到 ClipNest ${update.version}？`, message:'将下载安装新版，并自动重启 ClipNest。',
       confirmText:'下载安装', onConfirm:() => installDesktopUpdate(update.version)});
   } catch (error) {
     status.textContent = error.message;
+    status.dataset.state = 'error';
     latest.classList.remove('hidden');
   } finally {
     button.disabled = false;
@@ -238,8 +242,22 @@ function settings() {
   };
   $('#donateBtn').onclick = openDonate;
   $('#donateClose').onclick = $('#donateBackdrop').onclick = closeDonate;
-  $('#version').textContent = 'ClipNest ' + ClipNestRelease.currentVersion;
-  $('#latest').href = ClipNestRelease.urls().latest;
+  $('#version').textContent = 'v' + ClipNestRelease.currentVersion;
+  const urls = ClipNestRelease.urls();
+  $('#latest').href = urls.latest;
+  // 作者 / 开源仓库 / 意见反馈 / 更新记录链接随 config.js 的 repo 解析
+  const repo = urls.configured ? urls.repo : '';
+  const owner = repo ? repo.split('/')[0] : '';
+  if (owner) {
+    $('#authorCard').href = 'https://github.com/' + owner;
+    $('#authorName').textContent = owner;
+  }
+  if (repo) {
+    $('#repoCard').href = 'https://github.com/' + repo;
+    $('#repoName').textContent = repo.split('/')[1];
+    $('#feedbackCard').href = 'https://github.com/' + repo + '/issues/new';
+  }
+  if (urls.releases) $('#changelogLink').href = urls.releases;
   $('#update').onclick = checkDesktopUpdate;
 }
 

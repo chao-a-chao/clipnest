@@ -209,3 +209,21 @@ body.quick-popup { overflow:hidden; }
 .quick-popup .clip-empty { grid-column:1/-1; grid-row:span 2; padding:12px; }
 .quick-popup .toast { width:max-content; border-radius:10px; }
 #pastePermission { flex-shrink:0; }
+
+/* 设置页：居中头部 + 设置卡片 + 作者 / 仓库 / 支持 / 反馈四张卡片。 */
+.preferences.settings-page { padding:0 32px 36px; }
+.preferences.settings-page .settings-hero { margin:0 -32px 24px; padding:30px 32px 24px; }
+.preferences.settings-page .settings-hero-title { font-size:26px; }
+.preferences.settings-page .settings-links { margin-top:2px; }
+.preferences.settings-page .settings-link-card { padding:20px 16px 18px; }
+.preferences.settings-page .settings-link-card strong { font-size:14px; }
+.preferences.settings-page .settings-link-sub { font-size:12px; }
+.pill-btn:disabled { opacity:.6; cursor:default; }
+@media(max-width:1080px) {
+  .preferences.settings-page { padding:0 22px 24px; }
+  .preferences.settings-page .settings-hero { margin:0 -22px 20px; padding:24px 22px 20px; }
+}
+@media(max-width:720px) {
+  .preferences.settings-page .settings-hero { margin:0 -22px 18px; padding:20px 22px 16px; }
+  .preferences.settings-page .settings-links { gap:10px; }
+}

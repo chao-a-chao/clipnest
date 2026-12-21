@@ -62,6 +62,9 @@
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4l2 2.5h8A1.5 1.5 0 0 1 20.5 10v7A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17V7.5z"/></symbol>
   <symbol id="i-hash" viewBox="0 0 24 24"><path d="M9.5 4L7.5 20M16.5 4l-2 16M4.5 9h16M3.5 15h16"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="M9 7l-5 5 5 5M15 7l5 5-5 5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.8 20c.9-3.5 3.8-5.6 7.2-5.6s6.3 2.1 7.2 5.6"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 .3C5.4.3.1 5.7.1 12.3c0 5.3 3.4 9.8 8.2 11.4.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2 1-.3 2-.4 3-.4s2 .1 3 .4c2.3-1.6 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6 4.8-1.6 8.2-6.1 8.2-11.4C23.9 5.7 18.6.3 12 .3z"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M4.5 5h15A1.5 1.5 0 0 1 21 6.5v8A1.5 1.5 0 0 1 19.5 16H12l-4.5 3.6V16h-3A1.5 1.5 0 0 1 3 14.5v-8A1.5 1.5 0 0 1 4.5 5z"/><path d="M8 9.5h8M8 12.5h5"/></symbol>
 </svg>
 
 <div class="desktop">
@@ -72,7 +75,7 @@
       <div class="titlebar-title">ClipNest</div>
       <div class="titlebar-right">
         <span class="titlebar-chip"><svg class="icon icon-12"><use href="#i-check-circle"></use></svg>本地保存</span>
-        <span class="titlebar-version">v0.8.0</span>
+        <span class="titlebar-version">v0.8.1</span>
       </div>
     </header>
 
@@ -134,7 +137,7 @@
           <svg class="icon"><use href="#i-settings"></use></svg>
           <span class="nav-text">设置</span>
         </button>
-        <div class="sidebar-foot">ClipNest 0.8.0 · 仅本机存储</div>
+        <div class="sidebar-foot">ClipNest 0.8.1 · 仅本机存储</div>
       </aside>
 
       <main class="main" id="main">
@@ -424,14 +427,19 @@
 
         <!-- 设置 -->
         <section class="view" id="view-settings" aria-labelledby="settingsTitle">
-          <header class="view-header">
-            <div class="view-title">
-              <div class="eyebrow">偏好设置</div>
-              <h1 id="settingsTitle">设置</h1>
-              <p class="subtitle">安全、自动填充、历史记录与本地数据。所有内容只保存在本机。</p>
-            </div>
-          </header>
           <div class="settings-scroll">
+            <div class="settings-hero">
+              <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
+              <h1 class="settings-hero-title" id="settingsTitle">ClipNest</h1>
+              <div class="settings-hero-pills">
+                <span class="version-pill" id="appVersion">v0.8.1</span>
+                <button class="pill-btn" type="button" id="checkUpdateBtn"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
+                <a class="pill-btn" href="home.html#changelog"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
+              </div>
+              <p class="settings-hero-sub">剪贴板 · 账号保险箱 · 常用工具</p>
+              <p class="settings-hero-status"><span id="updateStatus" data-state="idle">尚未检查更新</span></p>
+            </div>
+
             <div class="settings-grid">
               <div class="settings-card">
                 <div class="settings-card-head"><span class="settings-icon blue"><svg class="icon"><use href="#i-shield"></use></svg></span><div><h3>剪贴板保护</h3><p>密码不进入历史，复制后自动清除</p></div></div>
@@ -449,16 +457,16 @@
 
               <div class="settings-card">
                 <div class="settings-card-head"><span class="settings-icon orange"><svg class="icon"><use href="#i-clipboard"></use></svg></span><div><h3>剪贴板历史</h3><p>保留周期与清理</p></div></div>
-                <div class="setting-row"><div><div class="setting-title">历史保留时长</div><div class="setting-desc">保留时长偏好，当前按条数清理</div></div><select class="select" id="retentionSelect" aria-label="历史保留时长"><option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option></select></div>
-                <div class="setting-row"><div><div class="setting-title">最大记录条数</div><div class="setting-desc">固定项计入上限，优先淘汰未固定的旧记录</div></div><span class="setting-value">100 条</span></div>
+                <div class="setting-row"><div><div class="setting-title">历史保留时长</div><div class="setting-desc">过期内容由后台任务自动清理</div></div><select class="select" id="retentionSelect" aria-label="历史保留时长"><option value="7">7 天</option><option value="30" selected>30 天</option><option value="90">90 天</option></select></div>
+                <div class="setting-row"><div><div class="setting-title">最大记录条数</div><div class="setting-desc">超出后优先淘汰未固定的旧记录</div></div><span class="setting-value">500 条</span></div>
                 <div class="setting-row"><div><div class="setting-title">清空全部剪贴板历史</div><div class="setting-desc">包括已固定的内容，操作不可撤销</div></div><button class="btn secondary small danger-text" type="button" id="clearAllHistory">清空历史</button></div>
               </div>
 
               <div class="settings-card">
                 <div class="settings-card-head"><span class="settings-icon green"><svg class="icon"><use href="#i-check-circle"></use></svg></span><div><h3>本地数据</h3><p>账号与剪贴板记录保存在本机</p></div></div>
-                <div class="setting-row"><div><div class="setting-title">保存位置</div><div class="setting-desc">账号与偏好保存在本机 · 桌面版历史使用 SQLite</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>已启用</span></div>
+                <div class="setting-row"><div><div class="setting-title">保存位置</div><div class="setting-desc">浏览器 localStorage · 键名 clipnest.local.v1</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>已启用</span></div>
                 <div class="setting-row"><div><div class="setting-title">导出本地数据</div><div class="setting-desc">下载为 clipnest-local-data.json，便于备份或迁移</div></div><button class="btn secondary small" type="button" id="exportLocalBtn">导出 JSON</button></div>
-                <div class="setting-row"><div><div class="setting-title">恢复演示数据</div><div class="setting-desc">清空剪贴板历史并重置账号示例与偏好</div></div><button class="btn secondary small danger-text" type="button" id="resetLocalBtn">恢复默认</button></div>
+                <div class="setting-row"><div><div class="setting-title">恢复演示数据</div><div class="setting-desc">清除本机保存的内容并还原初始示例</div></div><button class="btn secondary small danger-text" type="button" id="resetLocalBtn">恢复默认</button></div>
               </div>
 
               <div class="settings-card" id="startupCard">
@@ -467,29 +475,42 @@
                 <div class="setting-row"><div><div class="setting-title">关闭面板后仍在菜单栏待命</div><div class="setting-desc">点窗口关闭按钮只隐藏面板；点击菜单栏图标或从启动台、应用程序、访达再次打开即展开控制面板</div></div><span class="perm-badge ok"><svg class="icon icon-12"><use href="#i-check"></use></svg>安装包</span></div>
               </div>
 
-              <div class="settings-card">
-                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>ClipNest 0.8.0</p></div></div>
-                <div class="about-brand">
-                  <img src="assets/icon.svg" alt="ClipNest 图标">
-                  <div class="about-brand-copy"><strong>ClipNest</strong><span>剪贴板 · 保险箱 · 常用工具</span></div>
-                  <span class="version-pill" id="appVersion">v0.8.0</span>
-                </div>
-                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.8.0</span></div>
+              <div class="settings-card" id="aboutCard">
+                <div class="settings-card-head"><span class="settings-icon purple"><svg class="icon"><use href="#i-info"></use></svg></span><div><h3>关于与更新</h3><p>版本信息、运行方式与下载</p></div></div>
+                <div class="about-row"><span>当前版本</span><span id="aboutVersion">0.8.1</span></div>
                 <div class="about-row"><span>运行方式</span><span id="aboutPlatform">网页版</span></div>
-                <div class="about-row"><span>更新状态</span><span id="updateStatus">尚未检查</span></div>
                 <div class="about-row"><span>数据位置</span><span>本机存储 · 桌面版历史使用 SQLite</span></div>
                 <div class="about-row"><span>数据说明</span><span>仅保存在本机 · 无需登录</span></div>
                 <div class="update-actions">
-                  <button class="btn primary small" type="button" id="checkUpdateBtn"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
-                  <a class="btn secondary small" id="downloadUpdateBtn" href="#" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-download"></use></svg>下载更新</a>
-                </div>
-                <div class="about-actions">
-                  <button class="btn ghost small donate-entry" type="button" id="donateBtn"><svg class="icon icon-14"><use href="#i-heart"></use></svg>打赏支持</button>
+                  <a class="btn primary small" id="downloadUpdateBtn" href="#" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-download"></use></svg>下载更新</a>
                   <a class="btn ghost small" href="home.html"><svg class="icon icon-14"><use href="#i-home"></use></svg>产品首页</a>
                   <a class="btn ghost small" href="home.html#deploy"><svg class="icon icon-14"><use href="#i-rocket"></use></svg>部署与发布</a>
                   <a class="btn ghost small" href="design-spec.html" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-external"></use></svg>设计规格</a>
                 </div>
               </div>
+            </div>
+
+            <div class="settings-links" aria-label="作者与支持">
+              <a class="settings-link-card" id="authorCard" href="https://github.com/chao2949717794-arch" target="_blank" rel="noopener">
+                <span class="settings-link-icon"><svg class="icon"><use href="#i-user"></use></svg></span>
+                <strong>主作者</strong>
+                <span class="settings-link-sub" id="authorName">chao2949717794-arch</span>
+              </a>
+              <a class="settings-link-card" id="repoCard" href="https://github.com/chao2949717794-arch/clipnest" target="_blank" rel="noopener">
+                <span class="settings-link-icon dark"><svg class="icon"><use href="#i-github"></use></svg></span>
+                <strong>开源仓库</strong>
+                <span class="settings-link-sub" id="repoName">clipnest</span>
+              </a>
+              <button class="settings-link-card" type="button" id="donateBtn" aria-haspopup="dialog">
+                <span class="settings-link-icon heart"><svg class="icon"><use href="#i-heart"></use></svg></span>
+                <strong>赞助支持</strong>
+                <span class="settings-link-sub">支持项目持续开发</span>
+              </button>
+              <a class="settings-link-card feedback" id="feedbackCard" href="https://github.com/chao2949717794-arch/clipnest/issues/new" target="_blank" rel="noopener">
+                <span class="settings-link-icon accent"><svg class="icon"><use href="#i-message"></use></svg></span>
+                <strong>意见反馈</strong>
+                <span class="settings-link-sub">报告问题或提交建议</span>
+              </a>
             </div>
           </div>
         </section>

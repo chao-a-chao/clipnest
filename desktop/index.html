@@ -139,8 +139,18 @@
       </div>
     </section>
     <section class="view" id="view-settings">
-      <div class="view-header"><h1>设置</h1></div>
-      <div class="preferences">
+      <div class="preferences settings-page">
+        <div class="settings-hero">
+          <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
+          <h1 class="settings-hero-title">ClipNest</h1>
+          <div class="settings-hero-pills">
+            <span class="version-pill" id="version">v0.8.1</span>
+            <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
+            <a class="pill-btn" id="changelogLink" href="https://github.com/chao2949717794-arch/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
+          </div>
+          <p class="settings-hero-sub">剪贴板 · 压缩解压 · 系统监控</p>
+          <p class="settings-hero-status"><span id="updateStatus" role="status" data-state="idle">尚未检查更新</span><a id="latest" class="quiet hidden" target="_blank" rel="noopener">查看新版</a></p>
+        </div>
         <h2>通用</h2>
         <div class="settings-card">
           <div class="setting-row"><div><div class="setting-title">全局唤起剪贴板</div><div class="setting-desc" id="shortcutHint" role="status">点按右侧按钮，按下新的组合键</div></div>
@@ -162,12 +172,27 @@
             <button class="btn danger small" id="clearAllHistory">全部清空</button>
           </div>
         </div>
-        <h2>关于</h2>
-        <div class="settings-card">
-          <div class="setting-row"><div><strong id="version"></strong><div class="setting-desc" id="updateStatus" role="status"></div></div><a id="latest" class="quiet hidden" target="_blank" rel="noopener">查看新版</a>
-            <button class="btn secondary small" id="donateBtn">支持作者</button>
-            <button class="btn secondary small" id="update">检查更新</button>
-          </div>
+        <div class="settings-links" aria-label="作者与支持">
+          <a class="settings-link-card" id="authorCard" href="https://github.com/chao2949717794-arch" target="_blank" rel="noopener">
+            <span class="settings-link-icon"><svg class="icon"><use href="#i-user"></use></svg></span>
+            <strong>主作者</strong>
+            <span class="settings-link-sub" id="authorName">chao2949717794-arch</span>
+          </a>
+          <a class="settings-link-card" id="repoCard" href="https://github.com/chao2949717794-arch/clipnest" target="_blank" rel="noopener">
+            <span class="settings-link-icon dark"><svg class="icon"><use href="#i-github"></use></svg></span>
+            <strong>开源仓库</strong>
+            <span class="settings-link-sub" id="repoName">clipnest</span>
+          </a>
+          <button class="settings-link-card" type="button" id="donateBtn" aria-haspopup="dialog">
+            <span class="settings-link-icon heart"><svg class="icon"><use href="#i-heart"></use></svg></span>
+            <strong>赞助支持</strong>
+            <span class="settings-link-sub">支持项目持续开发</span>
+          </button>
+          <a class="settings-link-card feedback" id="feedbackCard" href="https://github.com/chao2949717794-arch/clipnest/issues/new" target="_blank" rel="noopener">
+            <span class="settings-link-icon accent"><svg class="icon"><use href="#i-message"></use></svg></span>
+            <strong>意见反馈</strong>
+            <span class="settings-link-sub">报告问题或提交建议</span>
+          </a>
         </div>
       </div>
     </section>

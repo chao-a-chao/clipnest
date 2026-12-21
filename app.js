@@ -177,7 +177,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.8.0';
+  const current = api ? api.currentVersion : '0.8.1';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');
@@ -188,9 +188,9 @@ function initReleaseUI() {
       ? 'macOS 安装包 · 本机工具可用'
       : '网页版 · 文件工具需安装包';
   }
+  const urls = api ? api.urls() : { configured: false };
   const link = $('#downloadUpdateBtn');
   if (link) {
-    const urls = api ? api.urls() : { configured: false };
     if (urls.configured) {
       link.href = urls.dmg || urls.latest;
       link.title = `下载 ClipNest v${current} macOS 安装包 .dmg（${urls.repo}）`;
@@ -199,6 +199,23 @@ function initReleaseUI() {
       link.title = '尚未配置 GitHub 仓库：在 config.js 填写 repo';
     }
   }
+  // 作者 / 开源仓库 / 意见反馈链接随 config.js 的 repo 解析
+  const repo = urls.configured ? urls.repo : '';
+  const owner = repo ? repo.split('/')[0] : '';
+  const authorCard = $('#authorCard');
+  const authorName = $('#authorName');
+  if (owner) {
+    if (authorCard) authorCard.href = `https://github.com/${owner}`;
+    if (authorName) authorName.textContent = owner;
+  }
+  const repoCard = $('#repoCard');
+  const repoName = $('#repoName');
+  if (repo) {
+    if (repoCard) repoCard.href = `https://github.com/${repo}`;
+    if (repoName) repoName.textContent = repo.split('/')[1];
+  }
+  const feedbackCard = $('#feedbackCard');
+  if (feedbackCard && repo) feedbackCard.href = `https://github.com/${repo}/issues/new`;
 }
 
 function handleDownloadClick(event) {
@@ -222,20 +239,24 @@ async function checkForUpdate() {
   const original = button.innerHTML;
   button.innerHTML = `${icon('refresh', 'icon-14')}检查中…`;
   status.textContent = '正在检查更新…';
+  status.dataset.state = 'busy';
   try {
     const result = await api.checkUpdate();
     if (result.hasUpdate) {
       status.textContent = `发现新版本 v${result.remote}`;
+      status.dataset.state = 'new';
       const link = $('#downloadUpdateBtn');
       const urls = api.urls();
       if (link && urls.configured) link.href = urls.latest;
       showToast(`发现新版本 v${result.remote}，可点击「下载更新」`);
     } else {
       status.textContent = `已是最新版本 v${result.current}`;
+      status.dataset.state = 'ok';
       showToast(`当前已是最新版本 v${result.current}`);
     }
   } catch (error) {
     status.textContent = `当前 v${api.currentVersion} · 离线或本地预览`;
+    status.dataset.state = 'offline';
     showToast('无法获取更新信息：本地预览或离线环境');
   } finally {
     button.removeAttribute('aria-busy');

@@ -1,22 +1,18 @@
 {
   "name": "ClipNest",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "releasedAt": "2026-12-21",
   "notes": [
-    "macOS 和 Windows x64 新增应用内更新。在设置的「关于」中检查更新，确认后自动下载安装并重启。",
-    "旧版需要先通过发布页手动安装本版，后续版本可在应用内更新。",
-    "修复 Windows 下中文 ZIP 路径和文件名导致压缩包无法预览或解压的问题。",
-    "新增独立剪贴板浮窗，macOS 按 Option + V，Windows 按 Ctrl + Alt + 空格，在输入位置附近查看历史。",
-    "使用方向键选择，按回车或点击卡片粘贴，按 Esc 关闭。Mac 用户可在设置中查看并申请辅助功能权限。",
-    "支持在本机搜索和固定最近 100 条剪贴板记录，保留文本、链接、图片和文件引用。",
-    "桌面工具箱支持 macOS 和 Windows x64，提供压缩解压、文件校验及 CPU、内存、磁盘和网络监控。",
-    "Mac 新增硬件温控。支持的机型可在管理员授权后使用风扇控制，不支持的机型仅显示监测数据。"
+    "重做设置页：顶部居中显示应用图标、名称、版本号、「检查更新」与「更新记录」入口，以及更新状态",
+    "新增「主作者 / 开源仓库 / 赞助支持 / 意见反馈」四张卡片：作者与仓库跳转 GitHub，意见反馈直达 Issues 新建页面，赞助支持打开微信打赏弹窗",
+    "链接随 config.js 的 repo 自动解析，更换仓库后无需改页面；桌面版与网页版设置页保持一致",
+    "保留全部原有设置：桌面版通用（快捷键、自动粘贴、登录项、外观）与剪贴板历史；网页版剪贴板保护、自动填充、剪贴板历史、本地数据、启动与后台、关于与更新"
   ],
   "assets": {
-    "dmg": "ClipNest-0.8.0.dmg",
-    "windows": "ClipNest-0.8.0-windows-x64-setup.exe",
-    "macos": "ClipNest-0.8.0-macos.zip",
-    "web": "ClipNest-web-0.8.0.zip",
-    "icon": "ClipNest-0.8.0.icns"
+    "dmg": "ClipNest-0.8.1.dmg",
+    "windows": "ClipNest-0.8.1-windows-x64-setup.exe",
+    "macos": "ClipNest-0.8.1-macos.zip",
+    "web": "ClipNest-web-0.8.1.zip",
+    "icon": "ClipNest-0.8.1.icns"
   }
 }

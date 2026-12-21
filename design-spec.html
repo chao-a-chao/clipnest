@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClipNest · 设计规格 v0.6</title>
+<title>ClipNest · 设计规格 v0.8</title>
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <style>
   :root {
@@ -314,7 +314,7 @@
 
 <header class="spec-top">
   <div class="spec-top-inner">
-    <a class="spec-brand" href="home.html"><img class="spec-logo" src="assets/icon.svg" alt="ClipNest 图标">ClipNest <span class="slash">/</span> 设计规格 <span class="spec-version">v0.6</span></a>
+    <a class="spec-brand" href="home.html"><img class="spec-logo" src="assets/icon.svg" alt="ClipNest 图标">ClipNest <span class="slash">/</span> 设计规格 <span class="spec-version">v0.8</span></a>
     <div class="spec-top-actions">
       <a class="btn" href="fill-recipes.example.json" target="_blank" rel="noopener">示例配方</a>
       <a class="btn primary" href="index.html">打开高保真原型 →</a>
@@ -323,7 +323,7 @@
 </header>
 
 <section class="hero">
-  <div class="eyebrow">Product design specification · v0.6</div>
+  <div class="eyebrow">Product design specification · v0.8</div>
   <h1>剪贴板、账号保险箱与自动回填</h1>
   <p class="lede">四个核心界面、一份保存在本机的 JSON 数据，以及一份“配方不含密码”的声明式填充协议。目标是把 ClipNest 从剪贴板历史工具扩展为打开即用的账号工作台：不设登录，不依赖数据库与后端，同时保持 macOS 原生体验。</p>
   <div class="meta-row">
@@ -966,11 +966,11 @@
         <div class="rule"><h4><span class="dot orange"></span>下载、部署与更新</h4><p><a href="home.html">home.html</a> 提供“下载 macOS 版”“在线使用”“检查更新”与“部署与发布”入口；应用设置页“关于与更新”提供“检查更新”“下载更新”。在 <code>config.js</code> 填写 <code>repo: 'owner/repo'</code> 后按钮直达 GitHub Releases；未配置时给出提示。更新检查读取 <code>version.json</code> 并与当前版本比较，离线或 <code>file://</code> 预览时显示“离线或本地预览”。</p></div>
         <div class="rule"><h4><span class="dot green"></span>macOS 安装包</h4><p><code>macos/</code> 是 Swift + WKWebView 原生外壳：窗口加载内置的网页资源，外链交默认浏览器，应用内「检查更新」通过原生通道读取线上 <code>version.json</code>。<code>macos/Sources/ArchiveTools.swift</code> 封装系统 <code>tar</code> / <code>ditto</code> / CryptoKit，并通过 <code>WKScriptMessageHandler</code> 原生通道供前端调用；<code>macos/scripts/build-macos.sh</code> 编译 arm64 + x86_64 通用二进制、临时签名并打包 <code>ClipNest-&lt;版本&gt;.dmg</code> 与 <code>ClipNest-&lt;版本&gt;-macos.zip</code>；未做 Apple 开发者公证，首次打开需右键 → 打开。</p></div>
         <div class="rule"><h4><span class="dot orange"></span>常用工具</h4><p>侧边栏“常用工具”提供四类工具：解压压缩包（ZIP / RAR / 7Z / TAR / GZ / BZ2 / XZ 等，原生侧调用系统 <code>tar</code> 的 libarchive 能力，先列出条目再选择解压目录）、压缩为 ZIP（<code>ditto</code>，排除 <code>._*</code> 资源分叉）、文件哈希校验（MD5 / SHA-1 / SHA-256 / SHA-512，分块读取）、文本工具（Base64 编解码、JSON 格式化与压缩、时间戳转换、随机密码生成）。文件类工具只在 macOS 安装包内可用，网页版显示提示并禁用选择按钮；文本工具在网页版同样可用。</p></div>
-        <div class="rule"><h4><span class="dot green"></span>版本与运行方式</h4><p>应用内不再出现“原型”字样：标题栏与“关于与更新”显示真实版本号，运行方式按环境显示为“macOS 安装包 · 本机工具可用”或“网页版 · 文件工具需安装包”；安装包通过 <code>document.documentElement.classList.add('native-app')</code> 隐藏底部演示场景条。</p></div>
+        <div class="rule"><h4><span class="dot green"></span>版本与运行方式</h4><p>应用内不再出现“原型”字样：标题栏与设置页显示真实版本号，运行方式按环境显示为“macOS 安装包 · 本机工具可用”或“网页版 · 文件工具需安装包”。设置页采用居中头部（应用图标、名称、版本胶囊、检查更新、更新记录、更新状态）+ 设置卡片 + 底部四张入口卡片（主作者、开源仓库、赞助支持、意见反馈），链接随 <code>config.js</code> 的 <code>repo</code> 自动解析；桌面版与网页版保持一致。</p></div>
         <div class="rule"><h4><span class="dot orange"></span>菜单栏与登录项</h4><p>安装包为菜单栏应用（<code>LSUIElement</code>）：不在程序坞显示图标，只在屏幕顶部菜单栏右侧显示小图标，但仍出现在启动台、「应用程序」与访达中。点击菜单栏图标展开 / 收起控制面板；从启动台、应用程序或访达打开（或应用已在运行时再点一次）会自动展开面板；关闭面板只隐藏，应用继续在菜单栏待命。右键菜单可打开面板、切换「登录时自动启动」与退出。设置页「启动与后台」提供同一开关（<code>SMAppService.mainApp</code>）；随登录拉起时只在后台待命，不弹出面板。</p></div>
         <div class="rule"><h4><span class="dot"></span>构建流水线</h4><p><code>.github/workflows/</code> 含三条流水线：<code>ci.yml</code> 在推送与 PR 时校验网页，并在 <code>macos-latest</code> 上构建与验证 <code>ClipNest.app</code> / <code>.dmg</code>；<code>pages.yml</code> 在 <code>main</code> 更新时部署 GitHub Pages；<code>release.yml</code> 在推送 <code>v*</code> 标签时由 <code>web</code> 与 <code>macos</code> 两个任务分别产出网页包与安装包，再由 <code>publish</code> 汇总校验和并创建 GitHub Release。本地可用 <code>node scripts/check.mjs</code>、<code>node scripts/build.mjs</code> 与 <code>bash macos/scripts/build-macos.sh</code> 复现。</p></div>
       </div>
-      <div class="footer-note"><span>ClipNest 设计规格 v0.6 · 2026-12-18 · 界面与文档均为本地静态文件</span><span><a href="home.html">产品首页</a> · <a href="index.html">打开应用</a> · <a href="fill-recipe.schema.json">配方 Schema</a> · <a href="fill-recipes.example.json">示例配方</a></span></div>
+      <div class="footer-note"><span>ClipNest 设计规格 v0.8 · 2026-12-18 · 界面与文档均为本地静态文件</span><span><a href="home.html">产品首页</a> · <a href="index.html">打开应用</a> · <a href="fill-recipe.schema.json">配方 Schema</a> · <a href="fill-recipes.example.json">示例配方</a></span></div>
     </section>
 
   </main>
