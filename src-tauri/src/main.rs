@@ -3,6 +3,7 @@
 mod clipboard;
 mod history;
 mod monitor;
+mod notes;
 mod panel;
 mod resident;
 mod shortcut;

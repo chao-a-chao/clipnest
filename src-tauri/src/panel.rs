@@ -2,7 +2,7 @@ use crate::{
     clipboard,
     platform::{self, get_login_item, LoginStatus},
     resident::{Signal, QUIT_ALL},
-    tools,
+    tools, SystemClipboard,
 };
 use std::{
     io::{BufRead, Write},
@@ -144,6 +144,9 @@ impl Drop for Job {
 
 struct PasteTarget(Mutex<Option<i64>>);
 
+/// 最近一次唤起悬浮窗时的目标进程，供主界面「回填到当前窗口」使用。
+struct LastTarget(Mutex<Option<i64>>);
+
 /// 悬浮窗尺寸（逻辑像素）：剪贴板、本机硬件与风扇调节共用一个浮窗。
 const POPUP_WIDTH: f64 = 500.;
 const POPUP_HEIGHT: f64 = 700.;
@@ -243,6 +246,9 @@ fn open_popup(app: &AppHandle, id: i64, anchor_input: bool) -> tauri::Result<()>
         return Ok(());
     }
     *app.state::<PasteTarget>().0.lock().unwrap() = Some(id);
+    if id != 0 {
+        *app.state::<LastTarget>().0.lock().unwrap() = Some(id);
+    }
     platform::position_popup(&window, id, anchor_input)?;
     window.show()?;
     window.set_focus()?;
@@ -343,6 +349,110 @@ fn paste_selection(
         }
     });
     Ok(())
+}
+
+/// 列出本机密码本条目（最近修改的排前面），数据只来自本机 notes.json。
+#[tauri::command]
+fn notes_list(store: tauri::State<'_, crate::notes::Notes>) -> Result<Vec<crate::notes::Note>, String> {
+    store.list()
+}
+
+/// 新建或更新一条记录，返回带编号与时间戳的完整内容。
+#[tauri::command]
+fn notes_save(
+    store: tauri::State<'_, crate::notes::Notes>,
+    note: crate::notes::Note,
+) -> Result<crate::notes::Note, String> {
+    store.save(note)
+}
+
+#[tauri::command]
+fn notes_delete(store: tauri::State<'_, crate::notes::Notes>, id: String) -> Result<(), String> {
+    store.delete(&id)
+}
+
+/// 返回本机密码本文件的完整路径，便于界面显示数据保存位置。
+#[tauri::command]
+fn notes_location(store: tauri::State<'_, crate::notes::Notes>) -> Result<String, String> {
+    store.location()
+}
+
+/// 打开保存密码本的文件夹，数据仅保存在本机。
+#[tauri::command]
+fn notes_open_folder(store: tauri::State<'_, crate::notes::Notes>) -> Result<(), String> {
+    let path = std::path::PathBuf::from(store.location()?);
+    let dir = path.parent().ok_or("无法定位密码本目录")?;
+    open::that_detached(dir).map_err(|_| "无法打开密码本文件夹".into())
+}
+
+/// 把密码本条目回填到唤起悬浮窗前所在的窗口。主界面没有目标窗口时复制密码作为回退。
+#[tauri::command]
+fn notes_fill(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    target: tauri::State<'_, PasteTarget>,
+    last: tauri::State<'_, LastTarget>,
+    store: tauri::State<'_, crate::notes::Notes>,
+    id: String,
+    submit: Option<bool>,
+) -> Result<String, String> {
+    let mut note = store.get(&id)?;
+    if let Some(submit) = submit {
+        note.submit = submit;
+    }
+    let popup = window.label() == "quick";
+    let pid = if popup {
+        let slot = target.0.lock().unwrap();
+        let pid = slot
+            .filter(|id| *id != 0)
+            .ok_or("已复制，未找到原窗口，请手动粘贴")?;
+        if !window.is_focused().unwrap_or(false) {
+            return Err("已复制，焦点已改变，请手动粘贴".into());
+        }
+        pid
+    } else {
+        last.0.lock().unwrap().unwrap_or(0)
+    };
+    let copy_password = |note: &crate::notes::Note| {
+        platform::Clipboard::write(crate::history::Content::Text(note.password.clone()), true)
+    };
+    if pid == 0 {
+        copy_password(&note)?;
+        return Ok("已复制密码，请到输入框按 ⌘V 粘贴".into());
+    }
+    // 悬浮窗回填后会收起，用任务句柄保证面板进程在按键发送完成前不退出。
+    let job = if popup {
+        Some(begin_job(app.clone())?)
+    } else {
+        None
+    };
+    if let Err(error) = platform::prepare_paste(pid) {
+        drop(job);
+        let _ = copy_password(&note);
+        return Err(error);
+    }
+    store.touch(&id);
+    if popup {
+        close_popup(app.clone());
+    }
+    std::thread::spawn(move || {
+        let _job = job;
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if platform::paste_target() == pid {
+                break;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        if let Err(error) = crate::notes::fill_sequence(pid, &note) {
+            eprintln!("回填失败：{error}");
+        }
+    });
+    Ok(if popup {
+        "正在回填…".into()
+    } else {
+        "正在回填到刚才的窗口…".into()
+    })
 }
 
 /// 收起即释放整个面板和 WebView。仅在有尚未完成的文件工作时短暂保留隐藏窗口。
@@ -521,6 +631,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(Mutex::new(Jobs::default()));
     app.manage(crate::update::PendingUpdate::default());
     app.manage(PasteTarget(Mutex::new(None)));
+    app.manage(LastTarget(Mutex::new(None)));
+    app.manage(crate::notes::Notes::new());
     app.manage(Mutex::new(PopupState::default()));
     let launch = std::env::var("CLIPNEST_PASTE_TARGET")
         .ok()
@@ -660,6 +772,12 @@ pub fn run() {
             paste_selection,
             clipboard::copy_private,
             clipboard::export_local,
+            notes_list,
+            notes_save,
+            notes_delete,
+            notes_location,
+            notes_open_folder,
+            notes_fill,
         ])
         .build(tauri::generate_context!())
         .expect("无法启动 ClipNest");

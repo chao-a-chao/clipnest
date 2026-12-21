@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.8.3</span> · <span data-released>2026-12-21</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.9.0</span> · <span data-released>2026-12-21</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.8.3</span></span>
+        <span>当前版本 <span data-version>v0.9.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -290,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.8.3</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.9.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.8.3</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.9.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -372,18 +372,17 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.8.3</strong>
+        <strong data-version>v0.9.0</strong>
         <span data-released>2026-12-21</span>
       </div>
       <ul>
-        <li>菜单栏剪贴板图标点击后改为弹出悬浮窗，不再直接打开主界面；悬浮窗顶栏新增「主界面」「固定」「关闭」按钮，未固定时失去焦点自动收起，固定后保持显示。</li>
-        <li>全局快捷键（macOS Option + V，Windows Ctrl + Alt + 空格）与菜单栏共用同一悬浮窗；悬浮窗内显示本机硬件信息（设备、系统、CPU、内存、磁盘、网络及芯片温度）与风扇调节（系统自动 / 手动 / 智能曲线 / 交还系统）。</li>
-        <li>重做设置页：顶部居中显示应用图标、名称、版本号与「检查更新」「更新记录」入口；底部新增「主作者 / 开源仓库 / 赞助支持 / 意见反馈」四张卡片，作者与仓库跳转 GitHub、意见反馈直达 Issues、赞助支持打开打赏弹窗。</li>
-        <li>修复 Windows 下中文 ZIP 路径和文件名导致压缩包无法预览或解压的问题。</li>
-        <li>使用方向键选择，按回车或点击卡片粘贴，按 Esc 收起。Mac 用户可在设置中查看并申请辅助功能权限。</li>
-        <li>支持在本机搜索和固定最近 100 条剪贴板记录，保留文本、链接、图片和文件引用。</li>
-        <li>桌面工具箱支持 macOS 和 Windows x64，提供压缩解压、文件校验及 CPU、内存、磁盘和网络监控。</li>
-        <li>Mac 新增硬件温控。支持的机型可在管理员授权后使用风扇控制，不支持的机型仅显示监测数据。</li>
+        <li>新增「密码本」：像备忘录一样在本机保存测试账号、密码和备注。数据只写入本机 <code>notes.json</code>，不上传网络，也不进入剪贴板历史。</li>
+        <li>悬浮窗顶栏新增「剪贴板 / 密码本」切换：在网页或微信开发者工具里聚焦输入框，按快捷键呼出悬浮窗后点击条目，即可自动回填账号和密码；支持自动识别账号框 / 密码框、按 Tab 回退，以及可选的「回填后按回车」。</li>
+        <li>主界面新增「密码本」页：搜索、新建、自动保存、显示 / 隐藏密码、随机生成、复制账号或密码、删除，并可打开本机保存文件夹。</li>
+        <li>回填后自动清理剪贴板里的密码；主界面的「回填到当前窗口」在没有目标窗口时会复制密码供手动粘贴。</li>
+        <li>菜单栏剪贴板图标点击弹出悬浮窗，顶栏提供「主界面」「固定」「关闭」；全局快捷键与菜单栏共用同一悬浮窗，内含剪贴板、本机硬件信息与风扇调节。</li>
+        <li>重做设置页：居中显示应用图标、版本号与「检查更新」「更新记录」，底部提供主作者 / 开源仓库 / 赞助支持 / 意见反馈四张卡片。</li>
+        <li>桌面工具箱支持 macOS 和 Windows x64，提供压缩解压、文件校验、系统监控与硬件温控（macOS 风扇调节需管理员授权）。</li>
       </ul>
     </div>
   </div>

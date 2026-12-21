@@ -49,6 +49,9 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
   const page=await readFile(new URL('../build/desktop/index.html',import.meta.url),'utf8');
   assert.doesNotMatch(page,/view-vault|fillOverlay|app\.js|wecom-admin|账号保险箱|captchaOverlay/);
   for(const id of ['launcher','view-clipboard','view-tools','view-monitor','shortcutRecord',
-    'popupBar','popupMain','popupPin','popupExtra','hw-cpu','popupFan','popupFanModes'])assert.ok(page.includes('id="'+id+'"'));
-  assert.ok(page.includes('src="popup.js"'));
+    'popupBar','popupMain','popupPin','popupExtra','hw-cpu','popupFan','popupFanModes',
+    'popupTabs','view-notes','notesList','noteSearch','noteForm','noteTitle','noteUsername','notePassword',
+    'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder'])assert.ok(page.includes('id="'+id+'"'));
+  assert.ok(page.includes('src="popup.js"') && page.includes('src="notes.js"'));
+  assert.ok(page.includes('data-nav="notes"') && page.includes('data-tab="notes"'));
 });

@@ -21,7 +21,11 @@ function bridge(mac) {
   Object.defineProperty(navigator,'platform',{value:mac?'MacIntel':'Win32'});
   const listeners = {};
   const binding = mac ? 'Alt+KeyV' : 'Control+Alt+Space';
-  window.fixture = {mac,listeners,samples:0,queries:0};
+  window.fixture = {mac,listeners,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
+    notes:[
+      {id:'n1',title:'商家后台（测试）',username:'merchant@test.local',password:'Test@123456',note:'测试环境',mode:'auto',submit:false,updatedAt:2000,lastUsedAt:0},
+      {id:'n2',title:'微信开发者工具',username:'dev@test.local',password:'Dev#2026',note:'',mode:'both',submit:true,updatedAt:1000,lastUsedAt:0}
+    ]};
   window.__TAURI__ = {
     event:{listen:async(name,fn)=>{listeners[name]=fn;}},
     core:{invoke:async(cmd,args)=>{
@@ -31,6 +35,21 @@ function bridge(mac) {
         case 'clipboard_copy': fixture.copied=args.id; return;
         case 'paste_selection': fixture.pastes=(fixture.pastes || 0)+1; return;
         case 'open_main': fixture.main=(fixture.main || 0)+1; return;
+        case 'copy_private': fixture.copiedText.push(args.text); return;
+        case 'notes_list': return fixture.notes.slice().sort((a,b)=>b.updatedAt-a.updatedAt);
+        case 'notes_save': {
+          const note = {...args.note};
+          if (!note.id) note.id = 'n' + (fixture.noteSeq = (fixture.noteSeq || 10) + 1);
+          note.updatedAt = (fixture.noteClock = (fixture.noteClock || 3000) + 1);
+          const index = fixture.notes.findIndex(item=>item.id===note.id);
+          if (index >= 0) fixture.notes[index] = note; else fixture.notes.push(note);
+          fixture.saved.push(note);
+          return note;
+        }
+        case 'notes_delete': fixture.deleted.push(args.id); fixture.notes = fixture.notes.filter(item=>item.id!==args.id); return;
+        case 'notes_location': return '/Users/test/Library/Application Support/app.clipnest.mac/notes/notes.json';
+        case 'notes_open_folder': fixture.folder = true; return;
+        case 'notes_fill': fixture.fills.push({id:args.id,submit:args.submit}); return '正在回填…';
         case 'set_popup_pinned': fixture.pinned=args.pinned; return;
         case 'set_popup_hold': fixture.hold=args.hold; return;
         case 'get_login_item': return {enabled:false};
@@ -163,6 +182,33 @@ async function exercise() {
       await sleep(100);
       check(fixture.samples>samples,'悬浮窗重新显示后未恢复采样');
 
+      // 密码本：顶部切换、点击条目回填、复制密码与搜索过滤
+      $('#popupTabs [data-tab="notes"]').click();
+      await sleep(100);
+      check($('#view-notes.active') && $('#popupTabs [data-tab="notes"]').getAttribute('aria-selected')==='true','浮窗未切到密码本');
+      check(!$('#popupExtra').offsetWidth,'密码本页不应显示硬件区');
+      const noteRows=$$('#notesList .note-row');
+      check(noteRows.length===2 && noteRows[0].textContent.includes('商家后台（测试）'),'密码本列表未载入');
+      check(!$('#noteEditor').offsetWidth,'浮窗不应显示编辑区');
+      check(noteRows[0].querySelector('.note-row-copy').offsetWidth>0,'浮窗条目缺少复制按钮');
+      noteRows[0].querySelector('.note-row-copy').click();
+      await sleep(20);
+      check(fixture.copiedText.at(-1)==='Test@123456' && !fixture.fills.length,'复制密码按钮误触发回填');
+      noteRows[0].click();
+      await sleep(30);
+      check(fixture.fills.length===1 && fixture.fills[0].id==='n1' && fixture.fills[0].submit===false,'点击条目未回填');
+      const noteSearch=$('#noteSearch');
+      noteSearch.value='微信'; noteSearch.dispatchEvent(new Event('input'));
+      await sleep(20);
+      check($$('#notesList .note-row').length===1 && $$('#notesList .note-row')[0].dataset.id==='n2','密码本搜索过滤');
+      await sleep(420);
+      noteSearch.focus(); key('Enter');
+      await sleep(30);
+      check(fixture.fills.length===2 && fixture.fills[1].id==='n2' && fixture.fills[1].submit===true,'搜索回车未回填并带回车设置');
+      $('#popupTabs [data-tab="clipboard"]').click();
+      await sleep(40);
+      check($('#view-clipboard.active') && $('#popupExtra').offsetWidth>0 && !$('#view-notes.active'),'无法切回剪贴板');
+
       key('Escape');
       check(fixture.closed,'没有关闭浮窗');
       document.body.dataset.test='pass';
@@ -247,6 +293,44 @@ async function exercise() {
     fixture.listeners['clipboard-changed']({});
     await sleep(2300);
     check(fixture.queries===before && fixture.samples===4,'非活动页面仍在查询');
+    // 密码本：备忘录式列表 + 编辑区，自动保存、复制、回填、新建与删除
+    key('Digit4', true);
+    await sleep(150);
+    check($('#view-notes.active') && document.querySelector('.nav-item[data-nav="notes"]').classList.contains('active'),'⌘4 未打开密码本');
+    check(!$('#noteForm').classList.contains('hidden') && $('#noteTitle').value==='商家后台（测试）','密码本未载入首条记录');
+    check($$('#notesList .note-row').length===2 && $('#noteEditor').offsetWidth>0,'密码本列表或编辑区缺失');
+    $('#noteUsername').value='new@test.local';
+    $('#noteUsername').dispatchEvent(new Event('input',{bubbles:true}));
+    await sleep(600);
+    check(fixture.notes.find(item=>item.id==='n1').username==='new@test.local','编辑后未自动保存');
+    $('#noteCopyPass').click();
+    await sleep(20);
+    check(fixture.copiedText.at(-1)==='Test@123456','复制密码失败');
+    $('#noteNew').click();
+    await sleep(40);
+    check($('#noteTitle').value==='' && $('#notePassword').value==='','新建未清空编辑区');
+    $('#noteTitle').value='新测试账号'; $('#noteTitle').dispatchEvent(new Event('input',{bubbles:true}));
+    $('#noteUsername').value='fresh@test.local'; $('#noteUsername').dispatchEvent(new Event('input',{bubbles:true}));
+    $('#notePassword').value='Fresh#99'; $('#notePassword').dispatchEvent(new Event('input',{bubbles:true}));
+    await sleep(600);
+    const fresh=fixture.notes.find(item=>item.title==='新测试账号');
+    check(fresh && fresh.password==='Fresh#99','新建条目未保存');
+    $('#noteFill').click();
+    await sleep(60);
+    check(fixture.fills.at(-1)?.id===fresh.id && fixture.fills.at(-1).submit===false,'回填按钮未调用原生回填');
+    $('#noteGenerate').click();
+    await sleep(30);
+    check($('#notePassword').value.length===16 && $('#notePassword').type==='text' && fixture.saved.at(-1).password===$('#notePassword').value,'生成密码未填入或未保存');
+    $('#noteTogglePass').click();
+    check($('#notePassword').type==='password','无法隐藏密码');
+    $('#noteDelete').click();
+    await sleep(20);
+    check($('#confirmMessage').textContent.includes('新测试账号'),'删除缺少确认');
+    $('#confirmOk').click();
+    await sleep(150);
+    check(fixture.deleted.includes(fresh.id) && fixture.notes.length===2 && $$('#notesList .note-row').length===2,'删除未生效');
+    key('Escape');
+    await sleep(40);
     nav('settings');
     await sleep(20);
     $('#update').click(); await sleep(20);
@@ -358,8 +442,8 @@ for (const mac of [true,false]) for (const popup of [false,true]) {
       .replace('</body>',()=>'<script>window.addEventListener("load",'+exercise.toString()+')</script></body>');
     writeFileSync(page,content);
     const result=spawnSync(browser,['--headless','--disable-background-networking','--no-first-run','--disable-sync',
-      '--disable-extensions','--allow-file-access-from-files',popup?'--window-size=500,700':'--window-size=980,660','--virtual-time-budget=21000',
-      '--user-data-dir='+path.join(temp,'profile'),'--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:35000});
+      '--disable-extensions','--allow-file-access-from-files',popup?'--window-size=500,700':'--window-size=980,660','--virtual-time-budget=28000',
+      '--user-data-dir='+path.join(temp,'profile'),'--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000});
     const status = result.stdout?.match(/<body[^>]*data-test="([^"]+)"/)?.[1];
     assert.equal(status,'pass',status || result.error?.message || result.stderr.slice(-400));
     console.log('界面模拟通过',mac?'macOS':'Windows',popup?'浮窗':'工具箱');

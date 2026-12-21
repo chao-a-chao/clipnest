@@ -241,6 +241,48 @@ pub fn send_paste(id: i64) {
     }
 }
 
+/// 向原进程定向发送一次按键，`flags` 为 0 或 Command 等修饰键位。
+fn send_key(id: i64, keycode: u16, flags: u64) {
+    unsafe {
+        for down in [true, false] {
+            let event = CGEventCreateKeyboardEvent(std::ptr::null(), keycode, down);
+            if !event.is_null() {
+                CGEventSetFlags(event, flags);
+                CGEventPostToPid(id as i32, event);
+                CFRelease(event);
+            }
+        }
+    }
+}
+
+/// 发送 Tab（键码 48），用于从账号框切到密码框。
+pub fn send_tab(id: i64) {
+    send_key(id, 48, 0);
+}
+
+/// 发送回车（键码 36），用于回填后的可选提交。
+pub fn send_return(id: i64) {
+    send_key(id, 36, 0);
+}
+
+/// 发送 ⌘A（键码 0），粘贴前全选原内容，避免新值被追加到旧内容后面。
+pub fn send_select_all(id: i64) {
+    send_key(id, 0, 1 << 20);
+}
+
+/// 仅在剪贴板仍是刚写入的密码时清空，避免误删用户后来复制的内容。
+pub fn clear_clipboard_if(text: &str) {
+    autoreleasepool(|_| {
+        let board = NSPasteboard::generalPasteboard();
+        if board
+            .stringForType(ns_string!("public.utf8-plain-text"))
+            .is_some_and(|value| value.to_string() == text)
+        {
+            board.clearContents();
+        }
+    });
+}
+
 /// 查询当前签名的辅助功能权限。仅用户点击设置按钮时才打开系统授权页。
 #[tauri::command]
 pub fn paste_permission(request: bool) -> Result<bool, String> {
@@ -294,6 +336,114 @@ impl Ax {
             AXUIElementCopyAttributeValue(self.0, std::ptr::from_ref(key).cast(), &mut result)
         };
         (status == 0 && !result.is_null()).then(|| Self(result))
+    }
+
+    /// 读取字符串属性（AXRole、AXSubrole 等），CFString 与 NSString 免费桥接。
+    fn string(&self, key: &objc2_foundation::NSString) -> Option<String> {
+        let value = self.attribute(key)?;
+        Some(unsafe { &*value.0.cast::<objc2_foundation::NSString>() }.to_string())
+    }
+
+    /// 读取 AXChildren 并逐个 retain，父数组释放后子节点仍然有效。
+    fn children(&self) -> Option<Vec<Self>> {
+        let list = self.attribute(ns_string!("AXChildren"))?;
+        let count = unsafe { CFArrayGetCount(list.0) }.clamp(0, 2000);
+        Some(
+            (0..count)
+                .filter_map(|index| unsafe {
+                    let child = CFArrayGetValueAtIndex(list.0, index);
+                    (!child.is_null()).then(|| Self(CFRetain(child)))
+                })
+                .collect(),
+        )
+    }
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFRetain(object: AxRef) -> AxRef;
+    fn CFArrayGetCount(array: AxRef) -> isize;
+    fn CFArrayGetValueAtIndex(array: AxRef, index: isize) -> AxRef;
+    fn AXUIElementSetAttributeValue(element: AxRef, name: AxRef, value: AxRef) -> i32;
+    static kCFBooleanTrue: AxRef;
+}
+
+/// 判断节点是否为密码输入框；原生与 Chromium 页面可能通过 role 或 subrole 暴露。
+fn is_secure_field(node: &Ax) -> bool {
+    node.string(ns_string!("AXRole"))
+        .is_some_and(|role| role == "AXSecureTextField")
+        || node
+            .string(ns_string!("AXSubrole"))
+            .is_some_and(|role| role == "AXSecureTextField")
+}
+
+/// 读取目标进程当前焦点控件的类型，用于决定回填账号还是密码。
+pub fn focused_field(pid: i64) -> crate::notes::FieldKind {
+    use crate::notes::FieldKind;
+    if pid <= 0 || !unsafe { AXIsProcessTrusted() } {
+        return FieldKind::Unknown;
+    }
+    unsafe {
+        let raw = AXUIElementCreateApplication(pid as i32);
+        if raw.is_null() {
+            return FieldKind::Unknown;
+        }
+        let app = Ax(raw);
+        AXUIElementSetMessagingTimeout(app.0, 0.08);
+        let Some(field) = app.attribute(ns_string!("AXFocusedUIElement")) else {
+            return FieldKind::Unknown;
+        };
+        AXUIElementSetMessagingTimeout(field.0, 0.08);
+        let role = field.string(ns_string!("AXRole")).unwrap_or_default();
+        let subrole = field.string(ns_string!("AXSubrole")).unwrap_or_default();
+        if role == "AXSecureTextField" || subrole == "AXSecureTextField" {
+            return FieldKind::Secure;
+        }
+        match role.as_str() {
+            "AXTextField" | "AXTextArea" | "AXComboBox" => FieldKind::Text,
+            _ => FieldKind::Unknown,
+        }
+    }
+}
+
+/// 在当前聚焦窗口的无障碍树中查找密码框并直接聚焦，找不到时返回 false 由调用方退回 Tab。
+pub fn focus_secure_field(pid: i64) -> bool {
+    if pid <= 0 || !unsafe { AXIsProcessTrusted() } {
+        return false;
+    }
+    unsafe {
+        let raw = AXUIElementCreateApplication(pid as i32);
+        if raw.is_null() {
+            return false;
+        }
+        let app = Ax(raw);
+        AXUIElementSetMessagingTimeout(app.0, 0.08);
+        let Some(window) = app.attribute(ns_string!("AXFocusedWindow")) else {
+            return false;
+        };
+        AXUIElementSetMessagingTimeout(window.0, 0.08);
+        let mut queue = std::collections::VecDeque::from([window]);
+        let mut visited = 0;
+        while let Some(node) = queue.pop_front() {
+            visited += 1;
+            if visited > 800 {
+                break;
+            }
+            if is_secure_field(&node) {
+                return AXUIElementSetAttributeValue(
+                    node.0,
+                    std::ptr::from_ref(ns_string!("AXFocusedAttribute")).cast(),
+                    kCFBooleanTrue,
+                ) == 0;
+            }
+            if let Some(children) = node.children() {
+                for child in children.into_iter().take(120) {
+                    AXUIElementSetMessagingTimeout(child.0, 0.05);
+                    queue.push_back(child);
+                }
+            }
+        }
+        false
     }
 }
 

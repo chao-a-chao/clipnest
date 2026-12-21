@@ -277,6 +277,78 @@ pub fn send_paste(id: i64) {
     }
 }
 
+/// 在前台仍是目标窗口时发送一组按键，避免回填内容落到其他窗口。
+fn send_keys(id: i64, keys: &[(u16, u32)]) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    let inputs: Vec<INPUT> = keys
+        .iter()
+        .map(|&(key, flags)| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: key,
+                    dwFlags: flags,
+                    ..Default::default()
+                },
+            },
+        })
+        .collect();
+    if paste_target() == id {
+        unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    }
+}
+
+/// Windows 不读取无障碍焦点控件，回填时按「账号 → Tab → 密码」的固定顺序处理。
+pub fn focused_field(_pid: i64) -> crate::notes::FieldKind {
+    crate::notes::FieldKind::Unknown
+}
+
+/// Windows 暂不通过无障碍接口定位密码框，由调用方退回 Tab 切换。
+pub fn focus_secure_field(_pid: i64) -> bool {
+    false
+}
+
+pub fn send_tab(id: i64) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    send_keys(id, &[(VK_TAB, 0), (VK_TAB, KEYEVENTF_KEYUP)]);
+}
+
+pub fn send_return(id: i64) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    send_keys(id, &[(VK_RETURN, 0), (VK_RETURN, KEYEVENTF_KEYUP)]);
+}
+
+/// 粘贴前全选原内容，使新值替换旧值而不是追加。
+pub fn send_select_all(id: i64) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
+    send_keys(
+        id,
+        &[
+            (VK_CONTROL, 0),
+            (VK_A, 0),
+            (VK_A, KEYEVENTF_KEYUP),
+            (VK_CONTROL, KEYEVENTF_KEYUP),
+        ],
+    );
+}
+
+/// 仅在剪贴板仍是刚写入的密码时清空，避免误删用户后来复制的内容。
+pub fn clear_clipboard_if(text: &str) {
+    let Ok(_guard) = win::Clipboard::new_attempts(10) else {
+        return;
+    };
+    let current: Result<String, _> = win::get(formats::Unicode);
+    if current.is_ok_and(|value| value == text) {
+        let _ = raw::empty();
+    }
+}
+
 /// 优先使用原窗口的系统插入点，无法获取或由托盘点击唤起时靠近指针，并限制在显示器工作区内。
 pub fn position_popup(
     window: &tauri::WebviewWindow,

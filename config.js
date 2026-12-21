@@ -2,7 +2,7 @@
  * 部署到 GitHub Pages 后，若 repo 留空会自动从 *.github.io 域名推导。 */
 window.CLIPNEST_CONFIG = {
   name: 'ClipNest',
-  version: '0.8.3',
+  version: '0.9.0',
   repo: 'chao-a-chao/clipnest',
   pagesUrl: ''
 };

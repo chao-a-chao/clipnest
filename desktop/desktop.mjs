@@ -40,21 +40,28 @@ function syncActivity() {
 /** 切换工具时保留正在运行的文件操作，首次进入时加载对应模块。 */
 async function navigate(id) {
   const tool = mac && id === thermal.id ? thermal : tools.find(item => item.id === id);
-  if (!tool && id !== 'launcher' && id !== 'settings') return;
+  if (!tool && id !== 'launcher' && id !== 'settings' && id !== 'notes') return;
   if (recording) showShortcut(shortcut);
   if (id === 'settings' && mac) updatePastePermission();
+  if (current === 'notes' && id !== 'notes') window.Notes?.flush?.();
   current = id;
+  document.body.dataset.view = id;
   $$('.view').forEach(view => view.classList.toggle('active', view.id === (id === 'launcher' ? id : 'view-' + id)));
   $$('.nav-item').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.nav === id);
     if (btn.dataset.nav === id) btn.setAttribute('aria-current','page');
     else btn.removeAttribute('aria-current');
   });
+  $$('#popupTabs [data-tab]').forEach(btn => btn.setAttribute('aria-selected', String(btn.dataset.tab === id)));
   syncActivity();
   if (id === 'launcher') {
     $('#toolSearch').value = '';
     filterTools();
     $('#toolSearch').focus();
+  }
+  if (id === 'notes') {
+    try { await window.Notes?.show?.(); } catch (error) { showToast(error.message); }
+    return;
   }
   if (!tool) return;
   try {
@@ -124,15 +131,18 @@ function handleKey(event) {
     }
     if (code === 'KeyF' && (mac ? event.metaKey : event.ctrlKey)) {
       event.preventDefault();
-      $('#clipSearch').select();
+      (current === 'notes' ? $('#noteSearch') : $('#clipSearch')).select();
     }
     return;
   }
   const command = mac ? event.metaKey : event.ctrlKey;
   if (command && !event.altKey && !event.shiftKey) {
-    const id = code === 'KeyK' ? 'launcher' : code === 'Comma' ? 'settings' : /^Digit[1-9]$/.test(code) && tools[Number(code.at(-1))-1]?.id;
+    const id = code === 'KeyK' ? 'launcher' : code === 'Comma' ? 'settings' : code === 'Digit4' ? 'notes' : /^Digit[1-9]$/.test(code) && tools[Number(code.at(-1))-1]?.id;
     if (id) { event.preventDefault(); navigate(id); return; }
-    if (code === 'KeyF' && current === 'clipboard') { event.preventDefault(); $('#clipSearch').select(); }
+    if (code === 'KeyF' && (current === 'clipboard' || current === 'notes')) {
+      event.preventDefault();
+      (current === 'notes' ? $('#noteSearch') : $('#clipSearch')).select();
+    }
   }
   if (code === 'Escape' && current !== 'launcher' && !(event.target.type === 'search' && event.target.value)) navigate('launcher');
   if (current !== 'launcher' || event.target !== $('#toolSearch') || !results.length) return;
@@ -321,6 +331,10 @@ if (window.toolbox.quickPaste) {
   $('#clipSearch').placeholder = '搜索剪贴板';
   $('.meta-hint').textContent = '方向键选择　↵ 粘贴　Esc 收起';
   window.initPopup?.();
+  $('#popupTabs')?.addEventListener('click', (event) => {
+    const tab = event.target.closest('[data-tab]');
+    if (tab) navigate(tab.dataset.tab);
+  });
   navigate('clipboard');
 } else {
   navigate('launcher');

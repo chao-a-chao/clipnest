@@ -18,6 +18,10 @@
   </svg>
   <header class="popup-bar" id="popupBar" aria-label="悬浮窗工具栏">
     <div class="popup-brand"><span class="popup-brand-icon"><img src="assets/icon.svg" alt=""></span><strong>ClipNest</strong></div>
+    <nav class="popup-tabs" id="popupTabs" role="tablist" aria-label="悬浮窗内容">
+      <button type="button" role="tab" data-tab="clipboard" aria-selected="true">剪贴板</button>
+      <button type="button" role="tab" data-tab="notes" aria-selected="false">密码本</button>
+    </nav>
     <div class="popup-actions">
       <button class="popup-btn" type="button" id="popupMain" title="打开主界面"><svg class="icon icon-14"><use href="#i-home"></use></svg><span>主界面</span></button>
       <button class="popup-btn" type="button" id="popupPin" aria-pressed="false" title="固定悬浮窗"><svg class="icon icon-14"><use href="#i-pin"></use></svg><span>固定</span></button>
@@ -29,6 +33,7 @@
     <button class="nav-item" data-nav="launcher"><svg class="icon"><use href="#i-toolbox"/></svg><span class="nav-text">工具箱</span><span class="nav-kbd" data-key="K"></span></button>
     <div class="nav-label">我的工具</div>
     <nav id="toolNav" aria-label="工具"></nav>
+    <button class="nav-item" data-nav="notes"><svg class="icon"><use href="#i-key"></use></svg><span class="nav-text">密码本</span><span class="nav-kbd" data-key="4"></span></button>
     <div class="sidebar-spacer"></div>
     <button class="nav-item" data-nav="settings"><svg class="icon"><use href="#i-settings"/></svg><span class="nav-text">设置</span><span class="nav-kbd" data-key=","></span></button>
   </aside>
@@ -184,17 +189,82 @@
         </div>
       </div>
     </section>
+    <section class="view" id="view-notes" aria-labelledby="notesTitle">
+      <div class="notes-layout">
+        <aside class="notes-list-pane" aria-label="密码条目">
+          <header class="notes-head">
+            <div>
+              <div class="eyebrow">本机保存 · 不上传</div>
+              <h1 id="notesTitle">密码本</h1>
+            </div>
+            <button class="btn primary small" type="button" id="noteNew"><svg class="icon icon-14"><use href="#i-plus"></use></svg>新建</button>
+          </header>
+          <label class="search-box notes-search" for="noteSearch">
+            <svg class="icon"><use href="#i-search"></use></svg>
+            <input id="noteSearch" type="search" placeholder="搜索标题、账号或备注" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="notes-list-meta"><span id="noteCount">共 0 条</span><span class="meta-hint" id="noteHint"></span></div>
+          <div class="notes-list" id="notesList" role="listbox" aria-label="密码条目"></div>
+          <div class="notes-foot"><span id="notePath">仅保存在本机</span><button class="quiet" type="button" id="noteFolder">打开文件夹</button></div>
+        </aside>
+        <section class="notes-editor-pane" id="noteEditor" aria-label="条目详情">
+          <div class="note-empty" id="noteEmpty">
+            <div class="empty-orb"><svg class="icon"><use href="#i-key"></use></svg></div>
+            <h3>选择或新建一条</h3>
+            <p>像备忘录一样记下测试账号。在网页或微信开发者工具里聚焦输入框，用快捷键呼出悬浮窗，点一下条目即可回填。</p>
+          </div>
+          <div class="note-form hidden" id="noteForm">
+            <input id="noteTitle" class="note-title-input" placeholder="标题，例如：测试环境 · 商家后台" aria-label="标题" autocomplete="off">
+            <div class="note-field">
+              <label for="noteUsername">账号</label>
+              <div class="note-input-row">
+                <input id="noteUsername" type="text" placeholder="手机号 / 邮箱 / 用户名" autocomplete="off" spellcheck="false">
+                <button class="btn secondary small" type="button" id="noteCopyUser">复制</button>
+              </div>
+            </div>
+            <div class="note-field">
+              <label for="notePassword">密码</label>
+              <div class="note-input-row">
+                <input id="notePassword" type="password" placeholder="测试密码" autocomplete="off" spellcheck="false">
+                <button class="icon-button subtle small" type="button" id="noteTogglePass" title="显示密码" aria-label="显示密码" aria-pressed="false"><svg class="icon icon-14"><use href="#i-eye"></use></svg></button>
+                <button class="btn secondary small" type="button" id="noteCopyPass">复制</button>
+                <button class="btn secondary small" type="button" id="noteGenerate">生成</button>
+              </div>
+            </div>
+            <div class="note-field">
+              <label for="noteMode">回填方式</label>
+              <select id="noteMode">
+                <option value="auto">自动识别输入框（推荐）</option>
+                <option value="both">账号 → 切换密码框 → 密码</option>
+                <option value="password">仅密码</option>
+                <option value="username">仅账号</option>
+              </select>
+            </div>
+            <label class="note-check"><input type="checkbox" id="noteSubmit"> 回填后按回车（登录）</label>
+            <div class="note-field">
+              <label for="noteNote">备注</label>
+              <textarea id="noteNote" rows="4" placeholder="例如：测试环境地址、账号用途…"></textarea>
+            </div>
+            <div class="note-actions">
+              <button class="btn primary" type="button" id="noteFill"><svg class="icon icon-14"><use href="#i-bolt"></use></svg>回填到当前窗口</button>
+              <span class="note-status" id="noteStatus" role="status"></span>
+              <button class="btn danger small" type="button" id="noteDelete">删除</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
     <section class="view" id="view-settings">
       <div class="preferences settings-page">
         <div class="settings-hero">
           <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
           <h1 class="settings-hero-title">ClipNest</h1>
           <div class="settings-hero-pills">
-            <span class="version-pill" id="version">v0.8.3</span>
+            <span class="version-pill" id="version">v0.9.0</span>
             <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
             <a class="pill-btn" id="changelogLink" href="https://github.com/chao-a-chao/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
           </div>
-          <p class="settings-hero-sub">剪贴板 · 压缩解压 · 系统监控</p>
+          <p class="settings-hero-sub">剪贴板 · 密码本 · 压缩解压 · 系统监控</p>
           <p class="settings-hero-status"><span id="updateStatus" role="status" data-state="idle">尚未检查更新</span><a id="latest" class="quiet hidden" target="_blank" rel="noopener">查看新版</a></p>
         </div>
         <h2>通用</h2>
@@ -246,6 +316,7 @@
   <!-- dialogs -->
   <script src="ui.js"></script>
   <script src="popup.js"></script>
+  <script src="notes.js"></script>
   <script type="module" src="desktop.mjs"></script>
 </body>
 </html>
