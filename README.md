@@ -15,7 +15,7 @@ ClipNest 为 macOS 和 Windows 提供剪贴板历史、压缩与解压、系统�
 | `styles.css` | 界面样式（Apple HIG 风格，浅色 / 深色） |
 | `app.js` | 应用数据、交互逻辑、本地保存与更新检查 |
 | `tools.js` | 常用工具前端逻辑：压缩包列表 / 解压 / 压缩、哈希、Base64、JSON、时间戳、随机密码，以及原生通道调用 |
-| `config.js` | 发布配置：`name` / `version` / `repo` / `pagesUrl`（当前 `repo: 'chao2949717794-arch/clipnest'`） |
+| `config.js` | 发布配置：`name` / `version` / `repo` / `pagesUrl`（当前 `repo: 'chao-a-chao/clipnest'`） |
 | `release.js` | 无依赖的发布辅助：解析 GitHub 链接、比较版本、读取 `version.json` 检查更新；在安装包内走原生通道 |
 | `version.json` | 版本唯一数据源：版本号、发布日期、更新说明、发布产物文件名（`dmg` / `macos` / `windows` / `web` / `icon`） |
 | `manifest.webmanifest` | PWA 清单（名称、主题色、图标） |
@@ -238,4 +238,4 @@ Windows 实机验收见工程内的 `docs/windows-gui-acceptance.md`。先用 `s
 
 - **允许**：个人学习、研究、测试、娱乐等非商业用途，可修改并按相同条款分发（须保留 [LICENSE](./LICENSE) 与版权声明）。
 - **禁止**：任何商业用途。
-- **商业授权**：商业使用须事先取得作者书面授权，请通过 [GitHub Issues](https://github.com/chao2949717794-arch/clipnest/issues) 联系作者。
+- **商业授权**：商业使用须事先取得作者书面授权，请通过 [GitHub Issues](https://github.com/chao-a-chao/clipnest/issues) 联系作者。

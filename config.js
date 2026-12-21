@@ -3,6 +3,6 @@
 window.CLIPNEST_CONFIG = {
   name: 'ClipNest',
   version: '0.8.1',
-  repo: 'chao2949717794-arch/clipnest',
+  repo: 'chao-a-chao/clipnest',
   pagesUrl: ''
 };
