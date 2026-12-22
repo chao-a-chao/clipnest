@@ -81,12 +81,19 @@ async function exercise() {
   const key = (target, name, extra = {}) => target.dispatchEvent(new KeyboardEvent('keydown', {
     key: name, bubbles: true, cancelable: true, ...extra
   }));
-  async function waitFor(condition, reason, timeout = 4000) {
-    const start = Date.now();
-    while (!condition()) {
-      if (Date.now() - start > timeout) throw Error(reason);
-      await sleep(20);
+  // 虚拟时间会把 setTimeout 立刻快进，导致等待真实图片解码时提前超时；
+  // 用 MessageChannel 让出任务（不推进虚拟时钟），在真实时间里轮询直到条件成立。
+  const yieldTask = () => new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(0);
+  });
+  async function waitFor(condition, reason, spins = 200000) {
+    for (let i = 0; i < spins; i += 1) {
+      if (condition()) return;
+      await yieldTask();
     }
+    throw Error(reason);
   }
   const pngSize = (url) => new Promise((resolve, reject) => {
     const image = new Image();
