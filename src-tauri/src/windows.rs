@@ -291,9 +291,9 @@ impl SystemClipboard for Clipboard {
             app.get_webview_window("main")
                 .or_else(|| app.get_webview_window("editor"))
                 .or_else(|| app.webview_windows().into_values().next())
-        });
-            .and_then(|window| window.hwnd().ok())
-            .ok_or("找不到面板窗口")?;
+        })
+        .and_then(|window| window.hwnd().ok())
+        .ok_or("找不到面板窗口")?;
         let _guard =
             win::Clipboard::new_attempts_for(owner.0, 20).map_err(|_| "系统剪贴板忙，请重试")?;
         raw::set(marker, &[1, 0, 0, 0]).map_err(|_| "无法写入剪贴板标记")?;
