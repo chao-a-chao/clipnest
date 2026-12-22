@@ -118,6 +118,61 @@ pub fn restore_frame(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+/// 抬高选区与固定窗口的层级，使其覆盖菜单栏与 Dock；关闭失焦隐藏以免切换应用时消失。
+pub fn elevate_overlay(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2::msg_send;
+    let raw = window.ns_window()?;
+    unsafe {
+        let panel = &*raw.cast::<NSWindow>();
+        let _: () = msg_send![panel, setLevel: 1000isize];
+        let _: () = msg_send![panel, setHidesOnDeactivate: false];
+    }
+    Ok(())
+}
+
+/// 查询或请求录屏权限；未授权时由系统弹窗把 ClipNest 加入授权列表。
+pub fn screen_permission(request: bool) -> bool {
+    if unsafe { CGPreflightScreenCaptureAccess() } {
+        return true;
+    }
+    if request {
+        unsafe { CGRequestScreenCaptureAccess() };
+        let _ = open::that_detached(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+        );
+    }
+    false
+}
+
+/// 用系统截图命令捕获主显示器，输出 PNG 字节；未授权时明确提示而不返回空白桌面。
+pub fn capture_screen() -> Result<Vec<u8>, String> {
+    if !unsafe { CGPreflightScreenCaptureAccess() } {
+        unsafe { CGRequestScreenCaptureAccess() };
+        return Err(
+            "需要「录屏与系统录音」权限：请在系统设置 → 隐私与安全性 → 录屏与系统录音中允许 ClipNest，然后重新截图".into(),
+        );
+    }
+    let path = std::env::temp_dir().join(format!("clipnest-screen-{}.png", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "png"])
+        .arg(&path)
+        .status()
+        .map_err(|_| "无法启动系统截图".to_string())?;
+    let bytes = std::fs::read(&path).unwrap_or_default();
+    let _ = std::fs::remove_file(&path);
+    if !status.success() || bytes.is_empty() {
+        return Err("系统截图失败，请检查录屏权限后重试".into());
+    }
+    Ok(bytes)
+}
+
 /// 子进程从应用菜单要求完整退出时，切到 AppKit 主线程退出常驻应用。
 pub fn quit() {
     dispatch2::DispatchQueue::main().exec_async(|| {

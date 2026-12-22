@@ -30,9 +30,11 @@ jobs:
       - name: Build desktop assets
         run: node scripts/build.mjs
       - name: Test desktop modules
-        run: node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+        run: node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs
       - name: Test desktop UI
         run: node scripts/desktop-ui.mjs
+      - name: Test screenshot UI
+        run: node scripts/shot-ui.mjs
       - name: Validate Windows test scripts
         run: |
           Get-ChildItem scripts/*.ps1 | ForEach-Object {

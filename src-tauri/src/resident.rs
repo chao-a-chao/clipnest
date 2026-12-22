@@ -28,6 +28,8 @@ pub enum Signal {
     QuickPaste(i64),
     /// 菜单栏图标点击：悬浮窗已显示时收起，否则在指针附近展开。
     Popup(i64),
+    /// 全局快捷键或菜单栏触发的截图流程。
+    Screenshot,
     Shortcut(crate::shortcut::Status),
     Changed(Option<String>),
 }
@@ -127,6 +129,7 @@ impl Host {
                     // 收起过程可能恰好遇到下一次快捷键或菜单栏点击，重建时仍须打开悬浮窗并保留目标。
                     Signal::QuickPaste(id) => state.reopen_pending = Some(Signal::QuickPaste(id)),
                     Signal::Popup(id) => state.reopen_pending = Some(Signal::Popup(id)),
+                    Signal::Screenshot => state.reopen_pending = Some(Signal::Screenshot),
                     Signal::Show | Signal::Toggle | Signal::Launcher => {
                         state.reopen_pending = Some(Signal::Show)
                     }
@@ -146,11 +149,15 @@ impl Host {
                 | Signal::Launcher
                 | Signal::QuickPaste(_)
                 | Signal::Popup(_)
+                | Signal::Screenshot
         ) {
             return Ok(());
         }
         // 冷启动时页面尚未订阅事件，随子进程传递唤起前的目标，避免误记面板自身。
         let mut command = Command::new(std::env::current_exe()?);
+        if matches!(signal, Signal::Screenshot) {
+            command.env("CLIPNEST_SCREENSHOT", "1");
+        }
         // 快捷键定位到输入框附近；菜单栏点击定位到指针（状态栏图标）附近。
         let target = match &signal {
             Signal::QuickPaste(target) => Some((*target, false)),

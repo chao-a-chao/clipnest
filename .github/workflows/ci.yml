@@ -31,6 +31,10 @@ jobs:
           node --check desktop/popup.js
           node --check desktop/notes.js
           node --check desktop/registry.mjs
+          node --check desktop/capture.js
+          node --check desktop/editor.js
+          node --check desktop/pin.js
+          node --check desktop/shot-geom.mjs
           node --check release.js
           node --check config.js
 
@@ -59,8 +63,9 @@ jobs:
       - name: Build static site
         run: |
           node scripts/build.mjs
-          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs
           node scripts/desktop-ui.mjs
+          node scripts/shot-ui.mjs
 
       - uses: actions/upload-artifact@v7
         with:
@@ -87,7 +92,7 @@ jobs:
         run: |
           node scripts/check.mjs
           node scripts/build.mjs
-          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs
 
       - name: Test Rust desktop and prepare universal targets
         run: |

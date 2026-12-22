@@ -455,6 +455,61 @@ fn notes_fill(
     })
 }
 
+/// 在隐藏主界面与悬浮窗后捕获屏幕并打开选区，避免把面板自身截进画面。
+pub fn start_capture(app: AppHandle) {
+    if app.get_webview_window("capture").is_some() {
+        return;
+    }
+    let main_visible = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    crate::shot::remember_origin(&app, main_visible);
+    if main_visible {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+        }
+        let _ = app.emit_to("main", "panel-active", false);
+        let _ = writeln!(std::io::stdout(), "main-hidden");
+    }
+    if let Some(popup) = app.get_webview_window("quick") {
+        if popup.is_visible().unwrap_or(false) {
+            reset_popup_state(&app);
+            let _ = app.emit_to("quick", "popup-active", false);
+            *app.state::<PasteTarget>().0.lock().unwrap() = None;
+            let _ = popup.hide();
+        }
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(180));
+        let result = platform::capture_screen();
+        let target = handle.clone();
+        let _ = handle.run_on_main_thread(move || match result {
+            Ok(png) => {
+                if let Err(error) = crate::shot::open_capture(&target, png) {
+                    crate::shot::abort_capture(&target);
+                    crate::shot::alert("无法截图", &error);
+                }
+            }
+            Err(error) => {
+                crate::shot::abort_capture(&target);
+                crate::shot::alert("无法截图", &error);
+            }
+        });
+    });
+}
+
+/// 主界面与悬浮窗均不可见且没有截图重叠窗口时，结束按需启动的面板进程。
+pub fn finish_if_idle(app: &AppHandle) {
+    let visible = ["main", "quick"].iter().any(|label| {
+        app.get_webview_window(label)
+            .is_some_and(|w| w.is_visible().unwrap_or(false))
+    });
+    if !visible && !crate::shot::has_overlays(app) {
+        dismiss(app, 0);
+    }
+}
+
 /// 收起即释放整个面板和 WebView。仅在有尚未完成的文件工作时短暂保留隐藏窗口。
 fn dismiss(app: &AppHandle, code: i32) {
     if let Some(popup) = app.get_webview_window("quick") {
@@ -466,6 +521,10 @@ fn dismiss(app: &AppHandle, code: i32) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = app.emit_to("main", "panel-active", false);
         let _ = window.hide();
+    }
+    // 还有选区、编辑或桌面固定窗口时保持面板进程存活，待最后一个窗口关闭后再退出。
+    if code != QUIT_ALL && crate::shot::has_overlays(app) {
+        return;
     }
     let jobs = app.state::<Mutex<Jobs>>();
     // 父进程可能已先退出，断开的状态管道不能影响文件收尾。
@@ -493,6 +552,11 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
             let _ = app.emit_to("main", "login-changed", get_login_item());
         }
         Signal::Hide => dismiss(app, 0),
+        Signal::Screenshot => {
+            if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
+                start_capture(app.clone());
+            }
+        }
         Signal::Shortcut(status) => {
             *app.state::<Mutex<crate::shortcut::Status>>()
                 .lock()
@@ -609,7 +673,7 @@ fn main_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
 }
 
 /// 只让内置页面留在窗口中，网页和邮件链接交由系统打开。
-fn internal(url: &Url) -> bool {
+pub(crate) fn internal(url: &Url) -> bool {
     #[cfg(windows)]
     if matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost") {
         return true;
@@ -633,6 +697,8 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(PasteTarget(Mutex::new(None)));
     app.manage(LastTarget(Mutex::new(None)));
     app.manage(crate::notes::Notes::new());
+    app.manage(crate::shot::Shots::default());
+    crate::shot::init();
     app.manage(Mutex::new(PopupState::default()));
     let launch = std::env::var("CLIPNEST_PASTE_TARGET")
         .ok()
@@ -642,6 +708,10 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Signal::QuickPaste(id) = launch {
         let anchor_input = std::env::var_os("CLIPNEST_POPUP_MOUSE").is_none();
         open_popup(app.handle(), id, anchor_input)?;
+    } else if std::env::var_os("CLIPNEST_SCREENSHOT").is_some() {
+        // 截图冷启动先建立隐藏主窗口（Windows 剪贴板写入需要所有者窗口），再进入选区。
+        build_panel(app.handle())?;
+        start_capture(app.handle().clone());
     } else {
         build_panel(app.handle())?;
         handle_signal(app.handle(), launch);
@@ -709,18 +779,27 @@ pub fn run() {
         .setup(setup)
         .on_window_event(|w, event| {
             let app = w.app_handle();
+            let label = w.label();
             match event {
-                WindowEvent::CloseRequested { api, .. } => {
-                    api.prevent_close();
-                    if w.label() == "quick" {
+                WindowEvent::CloseRequested { api, .. } => match label {
+                    "quick" => {
+                        api.prevent_close();
                         close_popup(app.clone());
-                    } else {
+                    }
+                    "main" => {
+                        api.prevent_close();
                         dismiss(app, 0);
                     }
-                }
+                    _ => {}
+                },
                 // 悬浮窗失去焦点时自动收起；固定或正在提交的操作由 PopupState 保护。
-                WindowEvent::Focused(false) if w.label() == "quick" => {
+                WindowEvent::Focused(false) if label == "quick" => {
                     schedule_blur_hide(app.clone());
+                }
+                WindowEvent::Destroyed
+                    if label == "capture" || label == "editor" || label.starts_with("pin-") =>
+                {
+                    crate::shot::on_destroyed(app, label);
                 }
                 _ => {}
             }
@@ -778,6 +857,20 @@ pub fn run() {
             notes_location,
             notes_open_folder,
             notes_fill,
+            crate::shot::shot_source,
+            crate::shot::shot_overlay_ready,
+            crate::shot::shot_cancel,
+            crate::shot::shot_close,
+            crate::shot::shot_open_editor,
+            crate::shot::shot_editor_image,
+            crate::shot::shot_pin,
+            crate::shot::shot_pin_image,
+            crate::shot::shot_close_pin,
+            crate::shot::shot_drag_pin,
+            crate::shot::shot_copy,
+            crate::shot::shot_save,
+            crate::shot::shot_permission,
+            crate::shot::screenshot_capture,
         ])
         .build(tauri::generate_context!())
         .expect("无法启动 ClipNest");

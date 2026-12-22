@@ -6,6 +6,7 @@ mod monitor;
 mod notes;
 mod panel;
 mod resident;
+mod shot;
 mod shortcut;
 #[cfg(target_os = "macos")]
 mod thermal;

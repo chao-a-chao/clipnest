@@ -9,6 +9,11 @@ use std::{cell::RefCell, path::PathBuf, sync::Mutex};
 const DEFAULT: &str = "Alt+KeyV";
 #[cfg(windows)]
 const DEFAULT: &str = "Control+Alt+Space";
+/// 截图快捷键固定注册，不与剪贴板快捷键共用可编辑配置。
+#[cfg(target_os = "macos")]
+const SHOT: &str = "Meta+Shift+KeyA";
+#[cfg(windows)]
+const SHOT: &str = "Control+Alt+KeyA";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Status {
     binding: String,
@@ -19,6 +24,7 @@ struct Registration {
     manager: GlobalHotKeyManager,
     current: Option<HotKey>,
     binding: String,
+    shot: Option<HotKey>,
 }
 
 thread_local! {
@@ -120,15 +126,36 @@ pub fn init(host: Host) {
         .filter(|v| parse(v).is_ok())
         .unwrap_or_else(|| DEFAULT.into());
     REGISTRATION.with(|slot| {
-        *slot.borrow_mut() = GlobalHotKeyManager::new().ok().map(|manager| Registration {
-            manager,
-            current: None,
-            binding: String::new(),
+        *slot.borrow_mut() = GlobalHotKeyManager::new().ok().map(|manager| {
+            let mut registration = Registration {
+                manager,
+                current: None,
+                binding: String::new(),
+                shot: None,
+            };
+            match SHOT.parse::<HotKey>() {
+                Ok(key) if registration.manager.register(key).is_ok() => {
+                    registration.shot = Some(key);
+                }
+                _ => eprintln!("截图快捷键不可用，可能已被其他应用占用"),
+            }
+            registration
         })
     });
     change(&host, binding, false);
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-        if event.state == HotKeyState::Pressed {
+        if event.state != HotKeyState::Pressed {
+            return;
+        }
+        let shot = REGISTRATION.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .and_then(|registration| registration.shot.as_ref())
+                .is_some_and(|key| key.id() == event.id)
+        });
+        if shot {
+            let _ = host.control(crate::resident::Signal::Screenshot);
+        } else {
             let _ = host.control(crate::resident::Signal::QuickPaste(
                 crate::platform::paste_target(),
             ));

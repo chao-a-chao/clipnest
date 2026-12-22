@@ -1,0 +1,295 @@
+#!/usr/bin/env node
+// 在一次性浏览器配置中验证截图选区、标注编辑与桌面固定页面的交互。
+// 测试桥只存在于临时副本，不访问真实屏幕、剪贴板或文件系统。
+import { cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const root = fileURLToPath(new URL('../build/desktop', import.meta.url));
+const browser = process.env.CHROMIUM || [
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser'
+].find((file) => existsSync(file));
+assert.ok(browser, '找不到用于界面测试的浏览器，请指定 CHROMIUM');
+
+/** 在临时页面注入虚构的原生命令，返回固定尺寸的测试 PNG。 */
+function bridge() {
+  const fixture = window.fixture = {
+    calls: [], ready: false, editor: null, pin: null, copy: null, save: null,
+    closePin: null, dragPin: null, close: null, cancelled: 0
+  };
+  function makePng(width, height) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#f4f6fb';
+    ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = '#dbe6ff';
+    ctx.fillRect(width * 0.08, height * 0.1, width * 0.84, height * 0.32);
+    ctx.fillStyle = '#2f7bff';
+    ctx.fillRect(width * 0.08, height * 0.52, width * 0.4, height * 0.34);
+    ctx.fillStyle = '#34c759';
+    ctx.fillRect(width * 0.54, height * 0.52, width * 0.38, height * 0.34);
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 28px sans-serif';
+    ctx.fillText('ClipNest 截图测试', width * 0.12, height * 0.3);
+    return canvas.toDataURL('image/png');
+  }
+  window.__TAURI__ = {
+    event: { listen: async () => {} },
+    core: {
+      invoke: async (cmd, args) => {
+        fixture.calls.push(cmd);
+        switch (cmd) {
+          // 选区窗口的截图与窗口同尺寸，等价于真实环境里整屏截图按显示比例铺满窗口。
+          case 'shot_source': return makePng(window.innerWidth, window.innerHeight);
+          case 'shot_overlay_ready': fixture.ready = true; return;
+          case 'shot_open_editor': fixture.editor = args; return;
+          case 'shot_pin': fixture.pin = args; return '1';
+          case 'shot_copy': fixture.copy = args; return;
+          case 'shot_cancel': fixture.cancelled += 1; return;
+          case 'shot_close': fixture.close = args; return;
+          case 'shot_editor_image': return makePng(600, 400);
+          case 'shot_save': fixture.save = args; return '/tmp/ClipNest-截图.png';
+          case 'shot_pin_image': return makePng(300, 200);
+          case 'shot_close_pin': fixture.closePin = args; return;
+          case 'shot_drag_pin': fixture.dragPin = args; return;
+          default: throw Error('意外调用 ' + cmd);
+        }
+      }
+    }
+  };
+}
+
+/** 三个截图页面的交互检查，结果写入 body[data-test]。 */
+async function exercise() {
+  const f = window.fixture;
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const check = (condition, reason) => { if (!condition) throw Error(reason); };
+  const $ = (selector) => document.querySelector(selector);
+  const mouse = (target, type, x, y, extra = {}) => target.dispatchEvent(new MouseEvent(type, {
+    bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...extra
+  }));
+  const key = (target, name, extra = {}) => target.dispatchEvent(new KeyboardEvent('keydown', {
+    key: name, bubbles: true, cancelable: true, ...extra
+  }));
+  async function waitFor(condition, reason, timeout = 4000) {
+    const start = Date.now();
+    while (!condition()) {
+      if (Date.now() - start > timeout) throw Error(reason);
+      await sleep(20);
+    }
+  }
+  const pngSize = (url) => new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => reject(Error('PNG 无法解码'));
+    image.src = url;
+  });
+  const scenario = window.__SHOT_TEST || { page: 'capture', action: 'edit' };
+
+  try {
+    await sleep(120);
+    if (scenario.page === 'capture') {
+      await waitFor(() => f.ready, '选区截图未加载');
+      const body = document.body;
+      mouse(body, 'mousedown', 100, 120, { detail: 1 });
+      mouse(body, 'mousemove', 250, 220);
+      mouse(body, 'mouseup', 400, 320);
+      await sleep(30);
+      const sel = $('#sel');
+      check(!sel.classList.contains('hidden'), '拖动后未显示选区');
+      check(sel.offsetWidth === 300 && sel.offsetHeight === 200, '选区尺寸错误 ' + sel.offsetWidth + 'x' + sel.offsetHeight);
+      check($('#selSize').textContent === '300 × 200', '选区尺寸标签错误 ' + $('#selSize').textContent);
+      check($('#shade').classList.contains('hidden'), '选区出现后遮罩未隐藏');
+      const bar = $('#bar');
+      check(!bar.classList.contains('hidden') && bar.offsetWidth > 0, '选区后未显示操作栏');
+      const barRect = bar.getBoundingClientRect();
+      check(barRect.left >= 0 && barRect.top >= 0 && barRect.right <= window.innerWidth && barRect.bottom <= window.innerHeight,
+        '操作栏超出窗口');
+
+      if (scenario.action === 'edit') {
+        // 单击选区内部不重置，双击进入编辑。
+        mouse(body, 'mousedown', 200, 200, { detail: 1 });
+        mouse(body, 'mouseup', 200, 200);
+        check(!sel.classList.contains('hidden') && !f.editor, '单击选区误重置或误编辑');
+        mouse(body, 'mousedown', 200, 200, { detail: 2 });
+        await sleep(40);
+        check(f.editor && f.editor.dataUrl.startsWith('data:image/png;base64,'), '双击未触发编辑');
+        const edited = await pngSize(f.editor.dataUrl);
+        check(edited.width === 300 && edited.height === 200, '双击未按选区裁剪 ' + edited.width + 'x' + edited.height);
+        check(f.editor.width >= 620 && f.editor.height >= 220, '编辑窗口尺寸异常');
+        check(Number.isFinite(f.editor.x) && Number.isFinite(f.editor.y), '编辑窗口缺少位置');
+      } else if (scenario.action === 'pin') {
+        $('#shotPin').click();
+        await sleep(40);
+        check(f.pin && f.pin.width === 300 && f.pin.height === 200, '固定未传入选区尺寸');
+        check(f.pin.x === Math.round(window.screenX + 100) && f.pin.y === Math.round(window.screenY + 120), '固定位置错误');
+        const pinned = await pngSize(f.pin.dataUrl);
+        check(pinned.width === 300 && pinned.height === 200, '固定图片尺寸错误 ' + pinned.width + 'x' + pinned.height);
+      } else if (scenario.action === 'copy') {
+        $('#shotCopy').click();
+        await sleep(40);
+        check(f.copy?.dataUrl.startsWith('data:image/png;base64,'), '复制未发送图片');
+        const copied = await pngSize(f.copy.dataUrl);
+        check(copied.width === 300 && copied.height === 200, '复制图片尺寸错误');
+        check($('#toast').textContent.includes('已复制'), '复制后未提示');
+        await sleep(500);
+        check(f.cancelled >= 1, '复制后未关闭选区');
+      } else if (scenario.action === 'cancel') {
+        $('#shotReset').click();
+        check(sel.classList.contains('hidden') && bar.classList.contains('hidden') && !$('#shade').classList.contains('hidden'), '重选未恢复初始状态');
+        mouse(body, 'mousedown', 200, 200);
+        mouse(body, 'mouseup', 201, 201);
+        check(sel.classList.contains('hidden'), '过小的选区未被忽略');
+        key(window, 'Escape');
+        await sleep(20);
+        check(f.cancelled >= 1, 'Esc 未取消截图');
+      }
+    } else if (scenario.page === 'editor') {
+      const canvas = $('#canvas');
+      await waitFor(() => canvas.width === 600 && canvas.height === 400, '编辑图片未加载');
+      check(canvas.getBoundingClientRect().width > 0, '画布不可见');
+      const before = canvas.toDataURL('image/png');
+      const rect = () => canvas.getBoundingClientRect();
+      const at = (x, y) => {
+        const r = rect();
+        return { x: r.left + x * r.width / canvas.width, y: r.top + y * r.height / canvas.height };
+      };
+      const drag = async (x0, y0, x1, y1) => {
+        const a = at(x0, y0), b = at(x1, y1);
+        mouse(canvas, 'mousedown', a.x, a.y);
+        mouse(window, 'mousemove', (a.x + b.x) / 2, (a.y + b.y) / 2);
+        mouse(window, 'mousemove', b.x, b.y);
+        mouse(window, 'mouseup', b.x, b.y);
+        await sleep(15);
+      };
+
+      check($('#editorUndo').disabled && $('#editorRedo').disabled, '初始撤销状态错误');
+      await drag(40, 40, 160, 120);
+      check(!$('#editorUndo').disabled, '矩形绘制后无法撤销');
+      check(canvas.toDataURL('image/png') !== before, '矩形未绘制到画布');
+
+      $('#editorTools [data-tool="ellipse"]').click();
+      check($('#editorTools [data-tool="ellipse"]').getAttribute('aria-pressed') === 'true' && canvas.dataset.tool === 'ellipse', '工具切换失败');
+      await drag(200, 50, 320, 130);
+
+      $('#editorTools [data-tool="arrow"]').click();
+      await drag(40, 160, 180, 240);
+
+      $('#editorTools [data-tool="pen"]').click();
+      const p0 = at(240, 170), p1 = at(270, 200), p2 = at(310, 190);
+      mouse(canvas, 'mousedown', p0.x, p0.y);
+      mouse(window, 'mousemove', p1.x, p1.y);
+      mouse(window, 'mousemove', p2.x, p2.y);
+      mouse(window, 'mouseup', p2.x, p2.y);
+
+      $('#editorTools [data-tool="mosaic"]').click();
+      await drag(400, 220, 540, 330);
+
+      $('#editorColors [data-color="#2f7bff"]').click();
+      $('#editorWidths [data-width="7"]').click();
+      $('#editorTools [data-tool="text"]').click();
+      const tp = at(60, 300);
+      mouse(canvas, 'mousedown', tp.x, tp.y);
+      await sleep(30);
+      const input = $('#textInput');
+      check(!input.classList.contains('hidden') && input.style.color === 'rgb(47, 123, 255)', '文字输入框未打开或颜色未应用');
+      input.value = '问题在这里';
+      key(input, 'Enter');
+      await sleep(20);
+      check(input.classList.contains('hidden'), '文字确认后输入框未隐藏');
+
+      // 撤销与重做
+      const withText = canvas.toDataURL('image/png');
+      $('#editorUndo').click();
+      check(canvas.toDataURL('image/png') !== withText && !$('#editorRedo').disabled, '撤销未生效');
+      $('#editorRedo').click();
+      check(canvas.toDataURL('image/png') === withText && $('#editorRedo').disabled, '重做未恢复');
+
+      // 空拖拽不产生图形
+      $('#editorTools [data-tool="rect"]').click();
+      const emptyBefore = canvas.toDataURL('image/png');
+      await drag(500, 60, 501, 61);
+      check(canvas.toDataURL('image/png') === emptyBefore, '过小的拖动产生了图形');
+
+      $('#editorCopy').click();
+      await sleep(40);
+      check(f.copy?.dataUrl.startsWith('data:image/png;base64,') && !$('#editorCopy').disabled, '复制未发送图片');
+      $('#editorSave').click();
+      await sleep(40);
+      check(/^截图-\d{8}-\d{6}\.png$/.test(f.save?.name || ''), '保存默认文件名错误 ' + f.save?.name);
+      check(f.save.dataUrl.startsWith('data:image/png;base64,'), '保存内容不是 PNG');
+      check($('#toast').textContent.includes('已保存到'), '保存后未提示路径');
+      $('#editorPin').click();
+      await sleep(40);
+      check(f.pin?.fromEditor === true && f.pin.width > 0 && f.pin.height > 0, '固定未传入尺寸');
+      check(f.pin.dataUrl.startsWith('data:image/png;base64,'), '固定内容不是 PNG');
+      $('#editorClose').click();
+      await sleep(20);
+      check(f.close?.label === 'editor', '关闭未通知原生层');
+    } else if (scenario.page === 'pin') {
+      const img = $('#pinImg');
+      await waitFor(() => img.src.startsWith('data:image/png;base64,'), '固定图片未加载');
+      check(img.naturalWidth === 300 && img.naturalHeight === 200, '固定图片尺寸错误');
+      if (scenario.action === 'escape') {
+        key(window, 'Escape');
+        await sleep(20);
+        check(f.closePin?.id === '7' && !f.dragPin, 'Esc 未关闭固定窗口');
+      } else {
+        mouse(img, 'mousedown', 50, 50);
+        await sleep(20);
+        check(f.dragPin?.id === '7' && !f.closePin, '首次按下未开始拖动');
+        await sleep(60);
+        mouse(img, 'mousedown', 50, 50);
+        await sleep(20);
+        check(f.closePin?.id === '7', '双击未关闭固定窗口');
+      }
+    }
+    document.body.dataset.test = 'pass';
+  } catch (error) {
+    document.body.dataset.test = 'fail ' + error.message;
+  }
+}
+
+const scenarios = [
+  { page: 'capture', action: 'edit', size: '1200,800', budget: 6000 },
+  { page: 'capture', action: 'pin', size: '1200,800', budget: 6000 },
+  { page: 'capture', action: 'copy', size: '1200,800', budget: 6000 },
+  { page: 'capture', action: 'cancel', size: '1200,800', budget: 6000 },
+  { page: 'pin', action: 'double', size: '320,240', budget: 4000 },
+  { page: 'pin', action: 'escape', size: '320,240', budget: 4000 },
+  { page: 'editor', action: 'draw', size: '900,700', budget: 12000 }
+];
+
+for (const scenario of scenarios) {
+  const temp = mkdtempSync(path.join(tmpdir(), 'clipnest-shot-'));
+  try {
+    const app = path.join(temp, 'desktop');
+    cpSync(root, app, { recursive: true });
+    const page = path.join(app, scenario.page + '.html');
+    const content = readFileSync(page, 'utf8')
+      .replace('<script src="release.js"></script>',
+        '<script>window.__SHOT_ID="7";window.__SHOT_TEST=' + JSON.stringify({ page: scenario.page, action: scenario.action }) + ';(' + bridge.toString() + ')();</script><script src="release.js"></script>')
+      .replace('</body>', () => '<script>window.addEventListener("load",' + exercise.toString() + ')</script></body>');
+    writeFileSync(page, content);
+    const result = spawnSync(browser, ['--headless', '--disable-background-networking', '--no-first-run', '--disable-sync',
+      '--disable-extensions', '--allow-file-access-from-files', '--no-sandbox', '--disable-gpu',
+      '--window-size=' + scenario.size, '--virtual-time-budget=' + scenario.budget,
+      '--user-data-dir=' + path.join(temp, 'profile'), '--dump-dom', pathToFileURL(page).href],
+      { encoding: 'utf8', timeout: 40000 });
+    const status = result.stdout?.match(/<body[^>]*data-test="([^"]+)"/)?.[1];
+    assert.equal(status, 'pass', status || result.error?.message || result.stderr.slice(-400));
+    console.log('截图界面模拟通过', scenario.page, scenario.action);
+  } finally {
+    rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
+  }
+}

@@ -34,6 +34,7 @@
     <div class="nav-label">我的工具</div>
     <nav id="toolNav" aria-label="工具"></nav>
     <button class="nav-item" data-nav="notes"><svg class="icon"><use href="#i-key"></use></svg><span class="nav-text">密码本</span><span class="nav-kbd" data-key="4"></span></button>
+    <button class="nav-item" type="button" data-shot><svg class="icon"><use href="#i-camera"></use></svg><span class="nav-text">截图</span><span class="nav-kbd" data-shot-key></span></button>
     <div class="sidebar-spacer"></div>
     <button class="nav-item" data-nav="settings"><svg class="icon"><use href="#i-settings"/></svg><span class="nav-text">设置</span><span class="nav-kbd" data-key=","></span></button>
   </aside>
@@ -260,21 +261,28 @@
           <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
           <h1 class="settings-hero-title">ClipNest</h1>
           <div class="settings-hero-pills">
-            <span class="version-pill" id="version">v0.9.0</span>
+            <span class="version-pill" id="version">v0.10.0</span>
             <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
             <a class="pill-btn" id="changelogLink" href="https://github.com/chao-a-chao/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
           </div>
-          <p class="settings-hero-sub">剪贴板 · 密码本 · 压缩解压 · 系统监控</p>
+          <p class="settings-hero-sub">剪贴板 · 密码本 · 截图 · 压缩解压 · 系统监控</p>
           <p class="settings-hero-status"><span id="updateStatus" role="status" data-state="idle">尚未检查更新</span><a id="latest" class="quiet hidden" target="_blank" rel="noopener">查看新版</a></p>
         </div>
         <h2>通用</h2>
         <div class="settings-card">
+          <div class="setting-row"><div><div class="setting-title">截图</div><div class="setting-desc">全局快捷键 <span id="shotShortcut">⇧⌘A</span>，也可右键菜单栏图标或点击侧栏「截图」</div></div>
+            <button class="btn secondary" id="shotStart">开始截图</button>
+          </div>
           <div class="setting-row"><div><div class="setting-title">全局唤起剪贴板</div><div class="setting-desc" id="shortcutHint" role="status">点按右侧按钮，按下新的组合键</div></div>
             <button class="btn secondary" id="shortcutRecord">录入快捷键</button>
           </div>
           <div class="setting-row hidden" id="pastePermissionRow">
             <div><div class="setting-title">自动粘贴</div><div class="setting-desc" id="pastePermissionStatus" role="status">正在检查辅助功能权限…</div></div>
             <button class="btn secondary" id="pastePermission" disabled>去授权</button>
+          </div>
+          <div class="setting-row hidden" id="shotPermissionRow">
+            <div><div class="setting-title">截图权限</div><div class="setting-desc" id="shotPermissionStatus" role="status">正在检查录屏权限…</div></div>
+            <button class="btn secondary" id="shotPermission" disabled>去授权</button>
           </div>
           <div class="setting-row"><div><div class="setting-title">登录时自动启动</div><div class="setting-desc" id="loginItemStatus">登录后在后台待命，不弹出面板</div></div>
             <button class="switch" role="switch" aria-checked="false" id="loginItemToggle" aria-label="登录时自动启动" disabled><span></span></button>

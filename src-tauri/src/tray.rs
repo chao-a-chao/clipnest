@@ -95,6 +95,8 @@ define_class!(
             unsafe {
                 let toggle = menu.addItemWithTitle_action_keyEquivalent(title, Some(sel!(panel:)), ns_string!(""));
                 toggle.setTarget(Some(self));
+                let shot = menu.addItemWithTitle_action_keyEquivalent(ns_string!("截图"), Some(sel!(shot:)), ns_string!(""));
+                shot.setTarget(Some(self));
                 let login = menu.addItemWithTitle_action_keyEquivalent(ns_string!("登录时自动启动"), Some(sel!(login:)), ns_string!(""));
                 login.setTarget(Some(self));
                 login.setState(platform::get_login_item().enabled as isize);
@@ -109,6 +111,12 @@ define_class!(
         #[unsafe(method(panel:))]
         fn panel(&self, _sender: &NSMenuItem) {
             self.send(if self.ivars().host.has_main() {Signal::Hide} else {Signal::Show});
+        }
+
+        /// 右键菜单直接进入截图选区，不先显示主界面。
+        #[unsafe(method(shot:))]
+        fn shot(&self, _sender: &NSMenuItem) {
+            self.send(Signal::Screenshot);
         }
 
         /// 修改系统登录项并通知已打开的设置页读取真实状态。

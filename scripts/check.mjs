@@ -91,6 +91,8 @@ async function main() {
     '.github/workflows/ci.yml', '.github/workflows/pages.yml', '.github/workflows/release.yml',
     'ui.js', 'clipboard.js', 'desktop/desktop.mjs', 'desktop/registry.mjs', 'desktop/monitor.js', 'desktop/popup.js', 'desktop/notes.js',
     'desktop/index.html', 'desktop/desktop.css', 'src-tauri/src/monitor.rs', 'src-tauri/src/shortcut.rs', 'src-tauri/src/notes.rs',
+    'desktop/shot-geom.mjs', 'desktop/shot.css', 'desktop/capture.html', 'desktop/capture.js', 'desktop/editor.html', 'desktop/editor.js', 'desktop/pin.html', 'desktop/pin.js',
+    'src-tauri/src/shot.rs', 'scripts/shot.test.mjs', 'scripts/shot-ui.mjs',
     'src-tauri/src/windows.rs', 'src-tauri/src/windows_tray.rs', 'src-tauri/src/windows_files.rs',
     'src-tauri/tauri.windows.conf.json', 'src-tauri/icons/icon.ico', 'src-tauri/installer-hooks.nsh',
     '.github/workflows/windows.yml', 'scripts/verify-windows.ps1', 'scripts/measure-windows.ps1', 'scripts/verify-windows-binary.mjs', 'scripts/desktop.test.mjs', 'scripts/desktop-ui.mjs', 'scripts/build-windows.mjs', 'scripts/build.mjs',

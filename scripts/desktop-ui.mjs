@@ -31,6 +31,8 @@ function bridge(mac) {
     core:{invoke:async(cmd,args)=>{
       switch(cmd) {
         case 'paste_permission': return Boolean(args.request);
+        case 'shot_permission': return Boolean(args.request);
+        case 'screenshot_capture': fixture.shots=(fixture.shots||0)+1; return;
         case 'close_popup': fixture.closed=true; return;
         case 'clipboard_copy': fixture.copied=args.id; return;
         case 'paste_selection': fixture.pastes=(fixture.pastes || 0)+1; return;
@@ -215,6 +217,11 @@ async function exercise() {
       return;
     }
     check(!$('#popupBar').offsetWidth && !$('#popupExtra').offsetWidth,'主界面不应显示悬浮窗组件');
+    const shotBtn=document.querySelector('[data-shot]');
+    check(shotBtn && shotBtn.offsetWidth>0 && shotBtn.textContent.includes('截图'),'侧栏缺少截图入口');
+    check(shotBtn.querySelector('[data-shot-key]').textContent===(fixture.mac?'⇧⌘A':'Ctrl+Alt+A'),'截图快捷键提示错误');
+    shotBtn.click(); await sleep(10);
+    check(fixture.shots===1,'侧栏截图按钮未调用原生截图');
     check(document.querySelectorAll('.tool-row').length===(fixture.mac?4:3),'未载入平台工具入口');
     const thermalRow = '#results [data-nav="thermal"]';
     check(Boolean($(thermalRow))===fixture.mac,'温控未按平台显示在主页列表');
@@ -354,6 +361,15 @@ async function exercise() {
       await sleep(20);
       check($('#pastePermission').disabled && $('#pastePermission').textContent==='已授权','授权状态未更新');
     }
+    check($('#shotPermissionRow').classList.contains('hidden')!==fixture.mac,'截图授权提示平台不符');
+    if (fixture.mac) {
+      check(!$('#shotPermission').disabled && $('#shotPermissionStatus').textContent.includes('尚未授权'),'缺少截图授权指引');
+      $('#shotPermission').click();
+      await sleep(20);
+      check($('#shotPermission').disabled && $('#shotPermission').textContent==='已授权','截图授权状态未更新');
+    }
+    $('#shotStart').click(); await sleep(10);
+    check(fixture.shots===2,'设置页开始截图未调用原生截图');
     document.querySelector('#shortcutRecord').click();
     key('KeyG',true);
     check(document.querySelector('#binding').textContent===(fixture.mac?'⌘G':'Ctrl + G'),'快捷键未更新');

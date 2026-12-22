@@ -69,6 +69,86 @@ pub fn restore_frame(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Windows 无需额外抬高窗口层级，始终置顶已覆盖任务栏。
+pub fn elevate_overlay(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    Ok(())
+}
+
+/// Windows 截图不需要单独授权。
+pub fn screen_permission(_request: bool) -> bool {
+    true
+}
+
+/// 用 GDI 捕获主显示器并编码为 PNG，不依赖额外截图程序。
+pub fn capture_screen() -> Result<Vec<u8>, String> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
+        DIB_RGB_COLORS, SRCCOPY,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    unsafe {
+        let width = GetSystemMetrics(SM_CXSCREEN);
+        let height = GetSystemMetrics(SM_CYSCREEN);
+        if width <= 0 || height <= 0 {
+            return Err("无法读取屏幕尺寸".into());
+        }
+        let screen = GetDC(std::ptr::null_mut());
+        if screen.is_null() {
+            return Err("无法访问屏幕内容".into());
+        }
+        let memory = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, width, height);
+        let previous = SelectObject(memory, bitmap);
+        let copied = BitBlt(memory, 0, 0, width, height, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+        let mut pixels = vec![0u8; (width as usize) * (height as usize) * 4];
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines = if copied != 0 {
+            GetDIBits(
+                memory,
+                bitmap,
+                0,
+                height as u32,
+                pixels.as_mut_ptr().cast(),
+                &mut info,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
+        SelectObject(memory, previous);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(std::ptr::null_mut() as HWND, screen);
+        if lines == 0 {
+            return Err("屏幕捕获失败".into());
+        }
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        let image = image::RgbaImage::from_raw(width as u32, height as u32, pixels)
+            .ok_or("截图数据无效")?;
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .map_err(|_| "无法生成截图图片")?;
+        Ok(png.into_inner())
+    }
+}
+
 /// 由面板退出请求通知托盘关闭事件循环。
 pub fn quit() {
     if let Some(app) = APP.get() {
@@ -206,9 +286,12 @@ impl SystemClipboard for Clipboard {
             "app.clipnest.replay"
         })?;
         // EmptyClipboard 后需要真实的所有者窗口才能可靠写回，不能用空句柄打开。
-        let owner = APP
-            .get()
-            .and_then(|app| app.get_webview_window("main"))
+        // 主界面未创建时（例如只打开了截图编辑窗口）退回到任一现有窗口。
+        let owner = APP.get().and_then(|app| {
+            app.get_webview_window("main")
+                .or_else(|| app.get_webview_window("editor"))
+                .or_else(|| app.webview_windows().into_values().next())
+        });
             .and_then(|window| window.hwnd().ok())
             .ok_or("找不到面板窗口")?;
         let _guard =

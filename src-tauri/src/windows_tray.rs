@@ -40,6 +40,7 @@ pub fn run() {
             )?;
             let menu = MenuBuilder::new(app)
                 .text("open", "打开主界面")
+                .text("screenshot", "截图")
                 .item(&login)
                 .separator()
                 .text("quit", "退出 ClipNest")
@@ -78,6 +79,9 @@ pub fn run() {
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => {
                 let _ = host.control(Signal::Show);
+            }
+            "screenshot" => {
+                let _ = host.control(Signal::Screenshot);
             }
             "login" => {
                 if let Err(message) =

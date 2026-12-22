@@ -66,6 +66,10 @@ jobs:
           node --check desktop/popup.js
           node --check desktop/notes.js
           node --check desktop/registry.mjs
+          node --check desktop/capture.js
+          node --check desktop/editor.js
+          node --check desktop/pin.js
+          node --check desktop/shot-geom.mjs
           node --check release.js
           node --check config.js
           node scripts/check.mjs
@@ -89,8 +93,9 @@ jobs:
       - name: Build dist
         run: |
           node scripts/build.mjs
-          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs
           node scripts/desktop-ui.mjs
+          node scripts/shot-ui.mjs
 
       - name: Package web assets
         run: |
@@ -136,11 +141,15 @@ jobs:
           node --check desktop/popup.js
           node --check desktop/notes.js
           node --check desktop/registry.mjs
+          node --check desktop/capture.js
+          node --check desktop/editor.js
+          node --check desktop/pin.js
+          node --check desktop/shot-geom.mjs
           node --check release.js
           node --check config.js
           node scripts/check.mjs
           node scripts/build.mjs
-          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs
+          node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs
 
       - name: Test Rust desktop and prepare universal targets
         run: |

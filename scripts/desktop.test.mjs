@@ -51,7 +51,25 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
   for(const id of ['launcher','view-clipboard','view-tools','view-monitor','shortcutRecord',
     'popupBar','popupMain','popupPin','popupExtra','hw-cpu','popupFan','popupFanModes',
     'popupTabs','view-notes','notesList','noteSearch','noteForm','noteTitle','noteUsername','notePassword',
-    'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder'])assert.ok(page.includes('id="'+id+'"'));
+    'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder',
+    'shotStart','shotShortcut','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'));
   assert.ok(page.includes('src="popup.js"') && page.includes('src="notes.js"'));
   assert.ok(page.includes('data-nav="notes"') && page.includes('data-tab="notes"'));
+  assert.ok(page.includes('data-shot') && page.includes('data-shot-key'));
+});
+
+test('截图页面与资源齐全，工具栏、画布和固定窗口控件存在', async ()=>{
+  const capture=await readFile(new URL('../build/desktop/capture.html',import.meta.url),'utf8');
+  for(const id of ['shot','shade','sel','selSize','hint','bar','shotEdit','shotPin','shotCopy','shotReset','shotCancel'])
+    assert.ok(capture.includes('id="'+id+'"'),'capture.html missing '+id);
+  assert.ok(capture.includes('src="capture.js"') && capture.includes('href="shot.css"'));
+  const editor=await readFile(new URL('../build/desktop/editor.html',import.meta.url),'utf8');
+  for(const id of ['editorBar','editorTools','editorColors','editorWidths','editorUndo','editorRedo',
+    'editorCopy','editorSave','editorPin','editorClose','stage','canvas','textInput'])
+    assert.ok(editor.includes('id="'+id+'"'),'editor.html missing '+id);
+  for(const tool of ['rect','ellipse','arrow','pen','text','mosaic'])
+    assert.ok(editor.includes('data-tool="'+tool+'"'),'editor.html missing tool '+tool);
+  assert.ok(editor.includes('src="editor.js"'));
+  const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
+  assert.ok(pin.includes('id="pinImg"') && pin.includes('id="pinHint"') && pin.includes('src="pin.js"'));
 });

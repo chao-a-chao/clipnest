@@ -14,7 +14,7 @@
     "security": {
       "capabilities": [{
         "identifier": "main",
-        "windows": ["main", "quick"],
+        "windows": ["main", "quick", "capture", "editor", "pin-*"],
         "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
       }]
     }

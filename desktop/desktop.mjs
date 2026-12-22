@@ -42,7 +42,10 @@ async function navigate(id) {
   const tool = mac && id === thermal.id ? thermal : tools.find(item => item.id === id);
   if (!tool && id !== 'launcher' && id !== 'settings' && id !== 'notes') return;
   if (recording) showShortcut(shortcut);
-  if (id === 'settings' && mac) updatePastePermission();
+  if (id === 'settings' && mac) {
+    updatePastePermission();
+    updateShotPermission();
+  }
   if (current === 'notes' && id !== 'notes') window.Notes?.flush?.();
   current = id;
   document.body.dataset.view = id;
@@ -244,6 +247,7 @@ function settings() {
     catch (error) { showToast(error.message); }
     finally { btn.disabled = false; }
   };
+  $('#shotStart').onclick = () => native.call('screenshotCapture').catch(error => showToast(error.message));
   $('#clearAllHistory').onclick = () => clearHistory().catch(error=>showToast(error.message));
   $('#exportLocal').onclick = async () => {
     try {
@@ -291,6 +295,27 @@ async function updatePastePermission(request = false) {
   }
 }
 
+/**
+ * 检查录屏权限，仅用户主动点击时请求授权并打开系统设置。
+ * @param {boolean} request 是否请求系统授权。
+ */
+async function updateShotPermission(request = false) {
+  const button = $('#shotPermission');
+  const status = $('#shotPermissionStatus');
+  if (!button || !status) return;
+  button.disabled = true;
+  try {
+    const granted = await native.call('shotPermission', { request });
+    status.textContent = granted ? '录屏权限已授权，可以使用截图。' :
+      '尚未授权。请在系统设置 → 隐私与安全性 → 录屏与系统录音中开启 ClipNest。';
+    button.textContent = granted ? '已授权' : '去授权';
+    button.disabled = granted;
+  } catch (error) {
+    status.textContent = error.message;
+    button.disabled = false;
+  }
+}
+
 /** 订阅常驻进程信号，读取启动时的实际状态。 */
 async function connect() {
   if (!native.isNative()) return;
@@ -307,15 +332,28 @@ async function connect() {
 $('#toolNav').innerHTML = tools.map((tool,i) =>
   `<button class="nav-item" data-nav="${tool.id}">${icon(tool.icon)}<span class="nav-text">${tool.title}</span><span class="nav-kbd">${primary}${i+1}</span></button>`).join('');
 $$('[data-key]').forEach(el => { el.textContent = primary + el.dataset.key; });
+$$('[data-shot-key]').forEach(el => { el.textContent = mac ? '⇧⌘A' : 'Ctrl+Alt+A'; });
+$('#shotShortcut').textContent = mac ? '⇧⌘A' : 'Ctrl+Alt+A';
 $('#clipSearch').nextElementSibling.textContent = primary + 'F';
 if (mac && !window.toolbox.quickPaste) {
   $('#pastePermissionRow').classList.remove('hidden');
   $('#pastePermission').onclick = () => updatePastePermission(true);
-  window.addEventListener('focus', () => { if (current === 'settings') updatePastePermission(); });
+  $('#shotPermissionRow').classList.remove('hidden');
+  $('#shotPermission').onclick = () => updateShotPermission(true);
+  window.addEventListener('focus', () => {
+    if (current === 'settings') {
+      updatePastePermission();
+      updateShotPermission();
+    }
+  });
 }
 if (!mac) for (const id of ['extractRevealBtn','zipRevealBtn']) $('#' + id).lastChild.textContent = '在资源管理器中显示';
 $('#toolSearch').addEventListener('input',filterTools);
 document.addEventListener('click',event => {
+  if (event.target.closest('[data-shot]')) {
+    native.call('screenshotCapture').catch(error => showToast(error.message));
+    return;
+  }
   const button = event.target.closest('[data-nav]');
   if (button) navigate(button.dataset.nav);
 });
