@@ -406,6 +406,15 @@ async function exercise() {
         check(f.copy?.dataUrl.startsWith('data:image/png;base64,'), '工具条复制未发送图片');
         await click('save');
         check(/^截图-\d{8}-\d{6}\.png$/.test(f.save?.name || '') && f.save.dataUrl.startsWith('data:image/png;base64,'), '工具条另存为未发送图片');
+        await click('collapse');
+        check(bar.classList.contains('hidden') && hint.textContent.includes('右键'), '收起工具条未隐藏或未提示右键唤醒');
+        mouse(window, 'mousemove', 150, 110);
+        await sleep(20);
+        check(bar.classList.contains('hidden'), '收起后悬停不应显示工具条');
+        f.menuPin = null;
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(20);
+        check(!bar.classList.contains('hidden') && !f.menuPin, '收起后右键未唤醒工具条或误弹菜单 ' + JSON.stringify(f.menuPin));
         await click('close');
         check(f.closePin?.id === '7', '工具条关闭未关闭贴图窗口');
       } else if (scenario.action === 'menu') {
@@ -430,6 +439,12 @@ async function exercise() {
         menu('top');
         await sleep(20);
         check(f.topPin?.id === '7' && f.topPin.top === false, '置顶切换未生效 ' + JSON.stringify(f.topPin));
+        mouse(window, 'mousemove', 150, 110);
+        await sleep(20);
+        check(!bar.classList.contains('hidden'), '悬停未显示工具条');
+        menu('collapse');
+        await sleep(10);
+        check(bar.classList.contains('hidden'), '菜单收起工具条未生效');
         menu('through');
         await sleep(20);
         check(f.throughPin?.id === '7' && f.throughPin.through === true, '鼠标穿透未生效 ' + JSON.stringify(f.throughPin));

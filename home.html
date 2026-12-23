@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.12.2</span> · <span data-released>2026-12-23</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.12.3</span> · <span data-released>2026-12-23</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.12.2</span></span>
+        <span>当前版本 <span data-version>v0.12.3</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -290,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.12.2</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.12.3</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.12.2</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.12.3</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -372,12 +372,12 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.12.2</strong>
+        <strong data-version>v0.12.3</strong>
         <span data-released>2026-12-23</span>
       </div>
       <ul>
-        <li>修复 macOS 上贴图右键菜单被图片遮住的问题：贴图窗口层级由 1000 调整为 25（高于普通窗口、低于系统菜单的 101），原生右键菜单完整显示在贴图上方。</li>
-        <li>贴图窗口不再盖住菜单栏与 Dock；截图选区窗口仍保持高层级覆盖菜单栏。</li>
+        <li>贴图工具条可收起：点击工具条最右侧的向下箭头即可收起，收起后不再随鼠标悬停出现；右键点击图片会重新显示工具条，再次右键打开原生菜单。</li>
+        <li>原生右键菜单新增「收起工具条」；收起状态仅作用于当前贴图窗口，滚轮缩放、拖动与快捷键不受影响。</li>
       </ul>
     </div>
   </div>

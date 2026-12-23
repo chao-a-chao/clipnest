@@ -11,7 +11,7 @@
   const opacityValue = document.getElementById('opacityValue');
   const topBtn = document.getElementById('pinTopBtn');
   const PAD = 14;
-  const state = { rotation: 0, flipH: false, flipV: false, opacity: 1, top: true, through: false };
+  const state = { rotation: 0, flipH: false, flipV: false, opacity: 1, top: true, through: false, collapsed: false };
   let baseSize = { width: 0, height: 0 };
   let sourceUrl = '';
   let lastDown = -Infinity;
@@ -58,7 +58,23 @@
   }
 
   function showBar() {
-    if (state.through || closing) return;
+    if (state.through || closing || state.collapsed) return;
+    bar.classList.remove('hidden');
+    clearTimeout(barTimer);
+  }
+
+  /** 收起工具条：不再随悬停出现，右键图片可再次显示。 */
+  function collapseBar() {
+    state.collapsed = true;
+    clearTimeout(barTimer);
+    bar.classList.add('hidden');
+    opacityPop.classList.add('hidden');
+    flashHint('工具条已收起，右键图片可再次显示');
+  }
+
+  /** 右键唤醒收起的工具条。 */
+  function wakeBar() {
+    state.collapsed = false;
     bar.classList.remove('hidden');
     clearTimeout(barTimer);
   }
@@ -298,6 +314,7 @@
     if (action === 'top') return toggleTop();
     if (action === 'reset') return resetZoom();
     if (action === 'close') return close();
+    if (action === 'collapse') return collapseBar();
     if (action === 'opacity') {
       showBar();
       toggleOpacityPop();
@@ -319,6 +336,11 @@
   window.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     if (closing) return;
+    if (state.collapsed) {
+      wakeBar();
+      flashHint('工具条已显示，再次右键打开菜单');
+      return;
+    }
     opacityPop.classList.add('hidden');
     native.call('shotPinMenu', {
       id,

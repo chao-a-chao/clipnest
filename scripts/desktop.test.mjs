@@ -75,12 +75,14 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
   for(const id of ['pinImg','pinBar','pinHint','opacityPop','opacityRange','opacityValue','pinTopBtn'])
     assert.ok(pin.includes('id="'+id+'"'),'pin.html missing '+id);
-  for(const action of ['rotate','fliph','flipv','opacity','through','top','reset','copy','save','close'])
+  for(const action of ['rotate','fliph','flipv','opacity','through','top','reset','copy','save','close','collapse'])
     assert.ok(pin.includes('data-action="'+action+'"'),'pin.html missing action '+action);
   assert.ok(pin.includes('src="pin.js"'));
   const pinScript=await readFile(new URL('../build/desktop/pin.js',import.meta.url),'utf8');
   for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotSwapPin','shotPinTop','shotPinThrough','shotPinMenu','shotClosePin'])
     assert.ok(pinScript.includes(call),'pin.js missing '+call);
+  assert.ok(pinScript.includes('collapseBar') && pinScript.includes('wakeBar'),'pin.js missing toolbar collapse/wake');
+  assert.ok(pin.includes('收起工具条') && pin.includes('右键图片可再次显示'),'pin.html should describe toolbar collapse');
   const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
   const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';
   assert.ok(pinImgRule && !/pointer-events\s*:\s*none/.test(pinImgRule),'#pinImg must receive mouse events');

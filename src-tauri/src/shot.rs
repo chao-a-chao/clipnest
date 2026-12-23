@@ -500,6 +500,7 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
     let flip_v = MenuItem::with_id(&app, format!("{prefix}flipv"), "垂直翻转", true, None::<&str>).map_err(fail)?;
     let through = MenuItem::with_id(&app, format!("{prefix}through"), "鼠标穿透", true, None::<&str>).map_err(fail)?;
     let reset = MenuItem::with_id(&app, format!("{prefix}reset"), "重置缩放", true, None::<&str>).map_err(fail)?;
+    let collapse = MenuItem::with_id(&app, format!("{prefix}collapse"), "收起工具条", true, None::<&str>).map_err(fail)?;
     let close = MenuItem::with_id(&app, format!("{prefix}close"), "关闭", true, None::<&str>).map_err(fail)?;
     let mut levels = Vec::new();
     for value in [100u32, 75, 50, 25, 10] {
@@ -524,7 +525,7 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
     let sep1 = PredefinedMenuItem::separator(&app).map_err(fail)?;
     let sep2 = PredefinedMenuItem::separator(&app).map_err(fail)?;
     let sep3 = PredefinedMenuItem::separator(&app).map_err(fail)?;
-    let items: [&dyn IsMenuItem<tauri::Wry>; 13] = [
+    let items: [&dyn IsMenuItem<tauri::Wry>; 14] = [
         &copy,
         &save,
         &sep1,
@@ -537,6 +538,7 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
         &through,
         &reset,
         &sep3,
+        &collapse,
         &close,
     ];
     let menu = Menu::with_items(&app, &items).map_err(fail)?;
