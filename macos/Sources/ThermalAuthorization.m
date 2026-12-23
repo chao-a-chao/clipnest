@@ -4,32 +4,31 @@
 #import <libproc.h>
 #import <sys/stat.h>
 
-/// 从已校验的通用二进制中获取两个架构的代码哈希，覆盖 Rosetta 与原生运行。
+/// 读取已校验二进制的指定要求：使用固定证书签名时只绑定证书与标识，更新版本后保持不变；
+/// ad-hoc 签名时绑定各架构的代码哈希，覆盖 Rosetta 与原生运行。
 NSString *CNCodeRequirement(NSURL *url, NSString *identifier) {
     if (!url) return nil;
-    NSMutableOrderedSet *hashes = [NSMutableOrderedSet orderedSet];
-    for (NSString *arch in @[@"arm64", @"x86_64"]) {
-        NSDictionary *attributes = @{(__bridge NSString *)kSecCodeAttributeArchitecture:arch};
-        SecStaticCodeRef code = NULL;
-        CFDictionaryRef raw = NULL;
-        OSStatus status = SecStaticCodeCreateWithPathAndAttributes((__bridge CFURLRef)url, 0,
-            (__bridge CFDictionaryRef)attributes, &code);
-        if (status != errSecSuccess) return nil;
-        status = SecStaticCodeCheckValidity(code, kSecCSStrictValidate, NULL);
-        if (status == errSecSuccess) status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &raw);
-        CFRelease(code);
-        if (status != errSecSuccess) return nil;
-        NSDictionary *info = CFBridgingRelease(raw);
-        NSData *hash = info[(__bridge NSString *)kSecCodeInfoUnique];
-        if (![identifier isEqual:info[(__bridge NSString *)kSecCodeInfoIdentifier]] || hash.length != 20) return nil;
-        NSMutableString *hex = [NSMutableString string];
-        const uint8_t *bytes = hash.bytes;
-        for (NSUInteger i=0; i<hash.length; i++) [hex appendFormat:@"%02x", bytes[i]];
-        [hashes addObject:[NSString stringWithFormat:@"cdhash H\"%@\"", hex]];
+    SecStaticCodeRef code = NULL;
+    SecRequirementRef requirement = NULL;
+    CFStringRef text = NULL;
+    NSString *result = nil;
+    OSStatus status = SecStaticCodeCreateWithPath((__bridge CFURLRef)url, 0, &code);
+    if (status == errSecSuccess) status = SecStaticCodeCheckValidity(code, kSecCSStrictValidate, NULL);
+    CFDictionaryRef raw = NULL;
+    if (status == errSecSuccess) status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &raw);
+    NSDictionary *info = CFBridgingRelease(raw);
+    if (status == errSecSuccess && ![identifier isEqual:info[(__bridge NSString *)kSecCodeInfoIdentifier]]) {
+        status = errSecCSBadBundleFormat;
     }
-    NSString *requirement = [NSString stringWithFormat:@"identifier \"%@\" and (%@)", identifier,
-        [hashes.array componentsJoinedByString:@" or "]];
-    return CNValidRequirement(requirement) ? requirement : nil;
+    if (status == errSecSuccess) status = SecCodeCopyDesignatedRequirement(code, kSecCSDefaultFlags, &requirement);
+    if (status == errSecSuccess) status = SecRequirementCopyString(requirement, kSecCSDefaultFlags, &text);
+    if (text) {
+        if (status == errSecSuccess) result = CFBridgingRelease(text);
+        else CFRelease(text);
+    }
+    if (requirement) CFRelease(requirement);
+    if (code) CFRelease(code);
+    return CNValidRequirement(result) ? result : nil;
 }
 
 /// 解析签名要求后立即释放 Security 对象。

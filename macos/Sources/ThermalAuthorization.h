@@ -8,7 +8,7 @@
 #define CNJournal CNDirectory @"/ownership.json"
 #define CNLaunchPlist @"/Library/LaunchDaemons/app.clipnest.mac.thermal.plist"
 
-/// 读取有效签名，绑定通用二进制的两个架构的代码哈希。
+/// 读取有效签名：证书签名时绑定证书与标识，ad-hoc 签名时绑定各架构的代码哈希。
 NSString *CNCodeRequirement(NSURL *url, NSString *identifier);
 /// 只接受 root 所有且普通用户不可写的安装目录和授权记录。
 NSDictionary *CNInstalledAuthorization(void);

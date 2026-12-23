@@ -22,7 +22,7 @@ static NSDictionary *request(NSString *requirement, NSDictionary *command) {
     return [NSJSONSerialization JSONObjectWithData:response options:0 error:nil];
 }
 
-/// 本次面板进程只验证一次随包签名。更新应用后重新启动即重新计算代码哈希。
+/// 本次面板进程只验证一次随包签名。证书签名时要求跨版本一致，ad-hoc 签名时随代码哈希变化。
 static NSDictionary *localAuthorization(void) {
     static NSDictionary *authorization;
     static dispatch_once_t once;

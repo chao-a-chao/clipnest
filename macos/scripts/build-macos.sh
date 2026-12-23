@@ -49,7 +49,9 @@ lipo -create -output "$APP/Contents/MacOS/ClipNest" \
   "$CARGO_TARGET_DIR/x86_64-apple-darwin/release/clipnest"
 chmod +x "$APP/Contents/MacOS/ClipNest"
 
-# 4. 助手不随应用启动。默认 ad-hoc 签名，首次授权绑定通用二进制的代码哈希。
+# 4. 助手不随应用启动。签名决定 macOS 如何识别应用：使用固定签名证书时，指定要求只绑定证书，
+#    更新版本后辅助功能、录屏与温控助手授权都能沿用；ad-hoc 签名绑定代码哈希，每次构建都会变化，
+#    系统会把新版本当成另一个应用，需要重新授权。未提供证书时回退为 ad-hoc。
 mkdir -p "$APP/Contents/Library/LaunchServices"
 cp macos/app.clipnest.mac.thermal.plist "$APP/Contents/Resources/"
 HELPER="$APP/Contents/Library/LaunchServices/ClipNestThermal"
@@ -57,9 +59,15 @@ xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min="$MIN_MACOS" -Os -fobj
   macos/Sources/{Thermal,FanPolicy,ThermalService,ThermalAuthorization}.m -framework Foundation -framework IOKit -framework Security -o "$HELPER"
 IDENTITY="${CLIPNEST_SIGN_IDENTITY:--}"
 codesign --force --sign "$IDENTITY" --options runtime --identifier app.clipnest.mac.thermal.helper --timestamp=none "$HELPER"
-codesign --force --sign "$IDENTITY" --options runtime --timestamp=none "$APP" >/dev/null
+codesign --force --sign "$IDENTITY" --options runtime --identifier app.clipnest.mac --timestamp=none "$APP" >/dev/null
 codesign --verify --strict "$HELPER"
 codesign --verify --strict "$APP"
+if [ "$IDENTITY" != "-" ] && codesign -dvv "$APP" 2>&1 | grep -q 'Signature=adhoc'; then
+  echo "::error::签名身份 $IDENTITY 未生效，应用仍是 ad-hoc 签名" >&2
+  exit 1
+fi
+echo "==> 签名身份：$IDENTITY"
+codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => /==> 指定要求：/p'
 
 # 5. 打包 zip 与 dmg
 echo "==> 打包 zip / dmg"

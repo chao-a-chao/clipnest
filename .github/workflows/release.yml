@@ -154,6 +154,36 @@ jobs:
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           MACOSX_DEPLOYMENT_TARGET=13.0 cargo test --locked --release --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/^host: //p')"
 
+      - name: Import macOS signing certificate
+        env:
+          SIGN_CERT_P12: ${{ secrets.MACOS_SIGN_CERT_P12 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.MACOS_SIGN_CERT_PASSWORD }}
+          SIGN_IDENTITY: ${{ vars.MACOS_SIGN_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SIGN_CERT_P12:-}" ]; then
+            echo "未配置 MACOS_SIGN_CERT_P12，回退为 ad-hoc 签名（每次更新都需要重新授权）"
+            exit 0
+          fi
+          test -n "${SIGN_CERT_PASSWORD:-}"
+          KEYCHAIN="$RUNNER_TEMP/clipnest-signing.keychain-db"
+          KEYCHAIN_PASSWORD="clipnest-ci-signing"
+          echo "$SIGN_CERT_P12" | base64 --decode > "$RUNNER_TEMP/clipnest-signing.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/clipnest-signing.p12" -k "$KEYCHAIN" -P "$SIGN_CERT_PASSWORD" -A -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/clipnest-signing.p12"
+          IDENTITY="${SIGN_IDENTITY:-$(security find-identity -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(.*\)".*/\1/p' | head -1)}"
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::签名证书已导入但找不到签名身份" >&2
+            exit 1
+          fi
+          echo "CLIPNEST_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "使用固定签名证书：$IDENTITY"
+
       - name: Build ClipNest.app and .dmg
         env:
           CLIPNEST_UPDATER_PUBLIC_KEY: ${{ vars.CLIPNEST_UPDATER_PUBLIC_KEY }}
@@ -166,6 +196,14 @@ jobs:
           mkdir -p build/verify
           ditto -x -k "release/ClipNest-${VERSION}-macos.zip" build/verify
           codesign --verify --strict "build/verify/ClipNest.app"
+          if [ -n "${CLIPNEST_SIGN_IDENTITY:-}" ]; then
+            if codesign -dvv "build/verify/ClipNest.app" 2>&1 | grep -q 'Signature=adhoc'; then
+              echo "::error::应用仍是 ad-hoc 签名，更新后会丢失系统授权" >&2
+              exit 1
+            fi
+            codesign -dvv "build/verify/ClipNest.app" 2>&1 | grep '^Authority='
+            codesign -d -r- "build/verify/ClipNest.app" 2>&1 | grep 'certificate'
+          fi
           for arch in arm64 x86_64; do
             lipo "build/verify/ClipNest.app/Contents/MacOS/ClipNest" -verify_arch "$arch"
           done
@@ -258,7 +296,7 @@ jobs:
             exit 1
           fi
           NOTES=$(node -e "const v=require('./version.json'); console.log((v.notes||[]).map(n=>'- '+n).join('\n'))")
-          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-%s-windows-x64-setup.exe` Windows x64 当前用户安装包\n- `ClipNest-web-%s.zip` 离线网页原型（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> macOS 仅做临时签名，Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
+          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-%s-windows-x64-setup.exe` Windows x64 当前用户安装包\n- `ClipNest-web-%s.zip` 离线网页原型（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> macOS 使用固定签名证书（升级后保留辅助功能 / 录屏授权，首次打开请右键 → 打开；未做 Apple 公证），Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
           if gh release view "$TAG" >/dev/null 2>&1; then
             # 更新清单最后上传，避免客户端看见指向尚未上传的更新包。
             assets=()

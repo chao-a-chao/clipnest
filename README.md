@@ -36,7 +36,7 @@ ClipNest 为 macOS 和 Windows 提供剪贴板历史、本机密码本、截图�
 | `src-tauri/src/tools.rs`、`macos_files.rs` | 文件选择、归档接口、分块哈希、macOS 压缩解压和访达定位 |
 | `src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` | 桌面构建、权限和依赖版本 |
 | `macos/Info.plist` | 应用信息模板（`LSUIElement` 隐藏程序坞图标；`__VERSION__` / `__BUILD__` 由构建脚本替换） |
-| `macos/scripts/build-macos.sh` | 构建 `ClipNest.app`（arm64 + x86_64 通用二进制）、临时签名、打包 `.zip` 与 `.dmg` |
+| `macos/scripts/build-macos.sh` | 构建 `ClipNest.app`（arm64 + x86_64 通用二进制）、固定证书签名（未配置证书时回退 ad-hoc）、打包 `.zip` 与 `.dmg` |
 | `src-tauri/tauri.windows.conf.json`、`installer-hooks.nsh` | Windows 安装范围、语言和卸载时的登录项清理 |
 | `scripts/build-windows.mjs`、`scripts/verify-windows.ps1` | 生成 NSIS 安装程序，在临时托管机验证安装及卸载 |
 | `scripts/check.mjs` | 项目自检：JSON 可解析、版本与产物名一致、页面引用与关键资源存在 |
@@ -86,9 +86,9 @@ ClipNest 为 macOS 和 Windows 提供剪贴板历史、本机密码本、截图�
 
 ### macOS
 
-使用 Xcode 命令行工具，面向 macOS 13 及以上。命令生成通用二进制的 DMG 和 ZIP。应用为临时签名，未做开发者签名或公证。主程序为菜单栏应用，使用 `SMAppService` 管理登录项。
+使用 Xcode 命令行工具，面向 macOS 13 及以上。命令生成通用二进制的 DMG 和 ZIP。发布构建使用固定的 ClipNest 签名证书（自签名证书，未做 Apple 开发者签名与公证），使 macOS 的系统授权在版本更新后仍然有效；未提供 `CLIPNEST_SIGN_IDENTITY` 时回退为 ad-hoc 签名。主程序为菜单栏应用，使用 `SMAppService` 管理登录项。
 
-默认使用 ad-hoc 签名，可在「硬件温控」中点击「授权温控助手」，由 macOS 验证管理员身份后安装并注册本机 LaunchDaemon。授权完成后需另行应用风扇策略。XPC 双向校验两个架构的代码哈希，助手还校验授权用户与应用路径。更换版本或移动应用后可重新授权，温控页的「移除助手」会先交还系统控制再卸载。签名和授权通过后，调速仍取决于机型固件是否接受模式与目标转速写入。
+可在「硬件温控」中点击「授权温控助手」，由 macOS 验证管理员身份后安装并注册本机 LaunchDaemon。授权完成后需另行应用风扇策略。XPC 双向校验应用的指定要求（固定证书签名时为证书与标识要求，跨版本一致；ad-hoc 签名时为两个架构的代码哈希），助手还校验授权用户与应用路径。使用固定证书签名后更新版本无需重新授权温控助手；移动应用或改用 ad-hoc 构建后需要重新授权。温控页的「移除助手」会先交还系统控制再卸载。签名和授权通过后，调速仍取决于机型固件是否接受模式与目标转速写入。
 
 以下隔离测试使用虚构设备和内存寄存器，不链接 IOKit，不注册助手。
 
@@ -141,7 +141,18 @@ node scripts/build-windows.mjs
 
 - 首次启用时，用 Tauri CLI 2.13.1 的 `cargo tauri signer generate -w <私钥文件路径>` 生成并备份发布密钥。将 `.pub` 文件内容设为仓库 Actions 变量 `CLIPNEST_UPDATER_PUBLIC_KEY`，将私钥文件内容和密码分别设为 Actions 密钥 `TAURI_SIGNING_PRIVATE_KEY`、`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。请把私钥文件放在仓库之外。
 - 发布流程把公钥编入两个桌面安装包，签署 macOS 通用 `.app.tar.gz` 和 Windows x64 NSIS 安装包，并生成 `latest.json`。请在后续发行中持续使用同一密钥。应用内更新签名与 macOS、Windows 的系统代码签名分别配置。
-- 已安装的旧版需要先从发布页手动安装一次支持应用内更新的版本。后续可在应用内升级。macOS 的临时签名构建在版本变化后可能需要重新授权温控助手。
+- 已安装的旧版需要先从发布页手动安装一次支持应用内更新的版本。后续可在应用内升级。从 ad-hoc 签名版本升级到固定证书签名版本后，辅助功能、录屏权限与温控助手需要最后重新授权一次，之后版本更新会沿用。
+
+### macOS 签名证书与系统授权
+
+macOS 的辅助功能、录屏等授权（TCC）按应用的代码签名记录。ad-hoc 签名的指定要求是 `cdhash`，每次构建都会变化，系统会把更新后的应用当成另一个应用：系统设置里的开关仍显示开启，但实际授权不会生效，需要重新开启。发布流程因此使用固定的签名证书：
+
+- 生成一张代码签名用途的自签名证书（如 `CN=ClipNest Local Signing`，10 年有效），导出为 `.p12` 并备份到仓库之外。
+- 将 `.p12` 的 base64 内容设为 Actions 密钥 `MACOS_SIGN_CERT_P12`，导出密码设为 `MACOS_SIGN_CERT_PASSWORD`，可选地把证书名称设为 Actions 变量 `MACOS_SIGN_IDENTITY`。未配置时 `release.yml` 回退为 ad-hoc 签名。
+- `build-macos.sh` 用该身份签名主程序与温控助手，指定要求变为 `identifier "app.clipnest.mac" and certificate root = H"..."`，跨版本保持不变。
+- 本地构建可使用同一证书：把 `.p12` 导入专用钥匙串并设置 `CLIPNEST_SIGN_IDENTITY="ClipNest Local Signing"`，同时让 `codesign` 能访问该钥匙串。
+
+更换证书会使指定要求变化，已安装用户需要重新授权一次。
 
 `dist/`、`build/`、`release/` 和 Rust 编译目录均不纳入版本控制。
 
