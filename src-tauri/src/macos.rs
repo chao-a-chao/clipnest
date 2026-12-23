@@ -237,8 +237,8 @@ impl SystemClipboard for Clipboard {
     }
 
     /// 给系统通用剪贴板回写完整内容，在独立释放池内管理 AppKit 对象。
-    fn write(content: Content, private: bool) -> Result<(), String> {
-        autoreleasepool(|_| pasteboard::write(&NSPasteboard::generalPasteboard(), content, private))
+    fn write(content: Content, mode: crate::WriteMode) -> Result<(), String> {
+        autoreleasepool(|_| pasteboard::write(&NSPasteboard::generalPasteboard(), content, mode))
     }
 }
 

@@ -545,11 +545,11 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
     window.popup_menu(&menu).map_err(|_| "无法显示菜单".into())
 }
 
-/// 把编辑后的图片写入系统剪贴板，不进入剪贴板历史。
+/// 把截图写入系统剪贴板，并让常驻端采集为剪贴板历史条目，方便在列表中再次复制。
 #[tauri::command]
 pub fn shot_copy(data_url: String) -> Result<(), String> {
     let bytes = decode_png(&data_url)?;
-    platform::Clipboard::write(Content::Image(bytes), false)
+    platform::Clipboard::write(Content::Image(bytes), crate::WriteMode::Record)
 }
 
 /// 仅保留文件名本身，确保保存对话框的默认名安全且以 .png 结尾。

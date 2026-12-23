@@ -414,7 +414,7 @@ fn notes_fill(
         last.0.lock().unwrap().unwrap_or(0)
     };
     let copy_password = |note: &crate::notes::Note| {
-        platform::Clipboard::write(crate::history::Content::Text(note.password.clone()), true)
+        platform::Clipboard::write(crate::history::Content::Text(note.password.clone()), crate::WriteMode::Private)
     };
     if pid == 0 {
         copy_password(&note)?;
@@ -839,6 +839,7 @@ pub fn run() {
             crate::update::install_update,
             crate::shortcut::get_shortcut,
             crate::shortcut::set_shortcut,
+            crate::shortcut::set_shot_shortcut,
             crate::monitor::system_snapshot,
             #[cfg(target_os = "macos")]
             crate::thermal::thermal_control,

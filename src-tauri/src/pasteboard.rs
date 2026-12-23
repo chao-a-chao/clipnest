@@ -100,8 +100,8 @@ pub fn poll(board: &NSPasteboard, last: &mut isize) -> Result<Option<Content>, S
     })
 }
 
-/// 先构造可粘贴的完整内容再替换剪贴板；隐私内容附加隐藏标记，历史回写不重复入库。
-pub fn write(board: &NSPasteboard, content: Content, private: bool) -> Result<(), String> {
+/// 先构造可粘贴的完整内容再替换剪贴板；隐私内容附加隐藏标记，历史回写不重复入库，新内容不加标记。
+pub fn write(board: &NSPasteboard, content: Content, mode: crate::WriteMode) -> Result<(), String> {
     let mut items = Vec::new();
     match content {
         Content::Text(text) => {
@@ -110,7 +110,7 @@ pub fn write(board: &NSPasteboard, content: Content, private: bool) -> Result<()
             if !item.setString_forType(&string, ns_string!("public.utf8-plain-text")) {
                 return Err("无法写入剪贴板文本".into());
             }
-            if !private && Url::parse(&text).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+            if mode != crate::WriteMode::Private && Url::parse(&text).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
                 item.setString_forType(&string, ns_string!("public.url"));
             }
             items.push(item);
@@ -145,13 +145,15 @@ pub fn write(board: &NSPasteboard, content: Content, private: bool) -> Result<()
             }
         }
     }
-    let marker = if private {
-        ns_string!("org.nspasteboard.ConcealedType")
-    } else {
-        ns_string!("app.clipnest.replay")
+    let marker = match mode {
+        crate::WriteMode::Private => Some(ns_string!("org.nspasteboard.ConcealedType")),
+        crate::WriteMode::Replay => Some(ns_string!("app.clipnest.replay")),
+        crate::WriteMode::Record => None,
     };
-    if items.is_empty() || !items[0].setString_forType(ns_string!(""), marker) {
-        return Err("无法写入剪贴板标记".into());
+    if let Some(marker) = marker {
+        if items.is_empty() || !items[0].setString_forType(ns_string!(""), marker) {
+            return Err("无法写入剪贴板标记".into());
+        }
     }
     let objects: Vec<_> = items
         .into_iter()
@@ -283,8 +285,8 @@ mod tests {
                 board.setString_forType(ns_string!(""), &NSString::from_str(marker));
                 assert_eq!(poll(board, &mut last).unwrap(), None);
             }
-            for private in [false, true] {
-                write(board, Content::Text("回写".into()), private).unwrap();
+            for mode in [crate::WriteMode::Replay, crate::WriteMode::Private] {
+                write(board, Content::Text("回写".into()), mode).unwrap();
                 assert_eq!(
                     board
                         .stringForType(ns_string!("public.utf8-plain-text"))
@@ -309,7 +311,7 @@ mod tests {
                 poll(board, &mut last).unwrap(),
                 Some(Content::Image(png.clone()))
             );
-            write(board, Content::Image(png.clone()), false).unwrap();
+            write(board, Content::Image(png.clone()), crate::WriteMode::Replay).unwrap();
             assert_eq!(
                 board
                     .dataForType(ns_string!("public.png"))
@@ -325,7 +327,7 @@ mod tests {
                     path.to_str().unwrap().to_string()
                 })
                 .into();
-            write(board, Content::Files(paths.clone()), false).unwrap();
+            write(board, Content::Files(paths.clone()), crate::WriteMode::Replay).unwrap();
             let items = board.pasteboardItems().unwrap();
             assert_eq!(items.len(), 2);
             let urls = items
@@ -348,8 +350,22 @@ mod tests {
             );
             let old_count = board.changeCount();
             drop(dir);
-            assert!(write(board, Content::Files(paths), false).is_err());
+            assert!(write(board, Content::Files(paths), crate::WriteMode::Replay).is_err());
             assert_eq!(old_count, board.changeCount());
+        });
+    }
+
+    /// 截图等新内容不带排除标记，常驻端监听会把它作为图片历史采集，并可在列表中再次复制。
+    #[test]
+    fn records_new_image_content() {
+        isolated(|board| {
+            let png = include_bytes!("../../assets/icon-256.png").to_vec();
+            let mut last = board.changeCount();
+            write(board, Content::Image(png.clone()), crate::WriteMode::Record).unwrap();
+            assert_eq!(
+                poll(board, &mut last).unwrap(),
+                Some(Content::Image(png))
+            );
         });
     }
 }

@@ -52,7 +52,7 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
     'popupBar','popupMain','popupPin','popupExtra','hw-cpu','popupFan','popupFanModes',
     'popupTabs','view-notes','notesList','noteSearch','noteForm','noteTitle','noteUsername','notePassword',
     'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder',
-    'shotStart','shotShortcut','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'));
+    'shotStart','shotShortcut','shotShortcutRecord','shotShortcutHint','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'));
   assert.ok(page.includes('src="popup.js"') && page.includes('src="notes.js"'));
   assert.ok(page.includes('data-nav="notes"') && page.includes('data-tab="notes"'));
   assert.ok(page.includes('data-shot') && page.includes('data-shot-key'));

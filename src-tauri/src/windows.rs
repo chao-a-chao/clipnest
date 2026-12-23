@@ -272,7 +272,7 @@ impl SystemClipboard for Clipboard {
     }
 
     /// 回写完整内容，先添加排除标记再写正文，确保敏感文本不进入系统的历史记录。
-    fn write(content: Content, private: bool) -> Result<(), String> {
+    fn write(content: Content, mode: crate::WriteMode) -> Result<(), String> {
         if let Content::Files(paths) = &content {
             if paths.iter().any(|v| !Path::new(v).exists()) {
                 return Err("原文件已移动或删除，无法复制".into());
@@ -285,11 +285,11 @@ impl SystemClipboard for Clipboard {
                 .write_to(&mut bmp, image::ImageFormat::Bmp)
                 .map_err(|_| "图片转换失败")?;
         }
-        let marker = format_id(if private {
-            "ExcludeClipboardContentFromMonitorProcessing"
-        } else {
-            "app.clipnest.replay"
-        })?;
+        let marker = match mode {
+            crate::WriteMode::Private => Some(format_id("ExcludeClipboardContentFromMonitorProcessing")?),
+            crate::WriteMode::Replay => Some(format_id("app.clipnest.replay")?),
+            crate::WriteMode::Record => None,
+        };
         // EmptyClipboard 后需要真实的所有者窗口才能可靠写回，不能用空句柄打开。
         // 主界面未创建时（例如只打开了截图编辑窗口）退回到任一现有窗口。
         let owner = APP.get().and_then(|app| {
@@ -301,7 +301,9 @@ impl SystemClipboard for Clipboard {
         .ok_or("找不到面板窗口")?;
         let _guard =
             win::Clipboard::new_attempts_for(owner.0, 20).map_err(|_| "系统剪贴板忙，请重试")?;
-        raw::set(marker, &[1, 0, 0, 0]).map_err(|_| "无法写入剪贴板标记")?;
+        if let Some(marker) = marker {
+            raw::set(marker, &[1, 0, 0, 0]).map_err(|_| "无法写入剪贴板标记")?;
+        }
         match content {
             Content::Text(text) => raw::set_string_with(&text, NoClear),
             Content::Files(paths) => raw::set_file_list_with(&paths, NoClear),

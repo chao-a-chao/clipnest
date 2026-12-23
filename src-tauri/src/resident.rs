@@ -208,6 +208,13 @@ impl Host {
                     }
                     continue;
                 }
+                if let Some(json) = line.strip_prefix("shot-shortcut:") {
+                    if let Ok(binding) = serde_json::from_str::<String>(json) {
+                        let host = host.clone();
+                        platform::on_main(move || crate::shortcut::change_shot(&host, binding, true));
+                    }
+                    continue;
+                }
                 if host.0.lock().unwrap().apply_status(&line) {
                     continue;
                 }

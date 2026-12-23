@@ -99,13 +99,13 @@ pub async fn clipboard_remove(
 #[tauri::command]
 pub async fn clipboard_copy(state: State<'_, Clipboard>, id: i64) -> Result<(), String> {
     let content = state.use_db(|db| db.get(id))?;
-    platform::Clipboard::write(content, false)
+    platform::Clipboard::write(content, crate::WriteMode::Replay)
 }
 
 /// 给密码工具主动复制的内容写入隐藏标记，避免新监听器保存密码和动态码。
 #[tauri::command]
 pub fn copy_private(text: String) -> Result<(), String> {
-    platform::Clipboard::write(Content::Text(text), true)
+    platform::Clipboard::write(Content::Text(text), crate::WriteMode::Private)
 }
 
 /// 由用户选择导出文件，把完整文本历史和图片缩略图直接写入本机，取消选择不写入。

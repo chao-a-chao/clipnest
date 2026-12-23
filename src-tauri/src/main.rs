@@ -34,12 +34,20 @@ mod platform_files;
 #[path = "windows_tray.rs"]
 mod tray;
 
+/// 剪贴板写入方式：历史回写与隐私内容带排除标记，新产生的截图等内容不加标记，由常驻端记入历史。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WriteMode {
+    Replay,
+    Private,
+    Record,
+}
+
 /// 系统适配层只产生复制事件和回写原始内容。Windows 通过 WM_CLIPBOARDUPDATE 接收变更。
 trait SystemClipboard {
     /// 持续上报来源与复制内容，空事件用于解除错误提示，接收端退出后结束监听。
     fn observe(publish: impl FnMut(Result<Option<(String, history::Content)>, String>) -> bool);
-    /// 写入历史原文或敏感内容，并添加当前系统支持的排除标记。
-    fn write(content: history::Content, private: bool) -> Result<(), String>;
+    /// 按写入方式回写内容：历史回写与隐私内容带排除标记，新内容交给常驻端采集。
+    fn write(content: history::Content, mode: WriteMode) -> Result<(), String>;
 }
 
 /// 复用相同签名、应用标识和数据目录。仅面板子进程创建 WebView，Windows 托盘复用 Tauri 消息循环。

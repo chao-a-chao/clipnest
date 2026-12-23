@@ -323,7 +323,7 @@ fn pause(ms: u64) {
 
 /// 写入一个值：全选替换，避免已有内容被追加；剪贴板带隐私标记，不进入历史。
 fn write_value(pid: i64, value: &str, last: &mut String) -> Result<(), String> {
-    platform::Clipboard::write(Content::Text(value.to_string()), true)?;
+    platform::Clipboard::write(Content::Text(value.to_string()), crate::WriteMode::Private)?;
     *last = value.to_string();
     pause(70);
     platform::send_select_all(pid);

@@ -261,7 +261,7 @@
           <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
           <h1 class="settings-hero-title">ClipNest</h1>
           <div class="settings-hero-pills">
-            <span class="version-pill" id="version">v0.12.3</span>
+            <span class="version-pill" id="version">v0.13.0</span>
             <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
             <a class="pill-btn" id="changelogLink" href="https://github.com/chao-a-chao/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
           </div>
@@ -270,8 +270,9 @@
         </div>
         <h2>通用</h2>
         <div class="settings-card">
-          <div class="setting-row"><div><div class="setting-title">截图</div><div class="setting-desc">全局快捷键 <span id="shotShortcut">⇧⌘A</span>，也可右键菜单栏图标或点击侧栏「截图」</div></div>
+          <div class="setting-row"><div><div class="setting-title">截图</div><div class="setting-desc">全局快捷键 <span id="shotShortcut">⇧⌘A</span>，也可右键菜单栏图标或点击侧栏「截图」</div><div class="setting-desc" id="shotShortcutHint" role="status">点按「录入快捷键」可自定义截图快捷键</div></div>
             <button class="btn secondary" id="shotStart">开始截图</button>
+            <button class="btn secondary" id="shotShortcutRecord">录入快捷键</button>
           </div>
           <div class="setting-row"><div><div class="setting-title">全局唤起剪贴板</div><div class="setting-desc" id="shortcutHint" role="status">点按右侧按钮，按下新的组合键</div></div>
             <button class="btn secondary" id="shortcutRecord">录入快捷键</button>

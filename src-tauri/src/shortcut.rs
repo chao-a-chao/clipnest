@@ -9,22 +9,36 @@ use std::{cell::RefCell, path::PathBuf, sync::Mutex};
 const DEFAULT: &str = "Alt+KeyV";
 #[cfg(windows)]
 const DEFAULT: &str = "Control+Alt+Space";
-/// 截图快捷键固定注册，不与剪贴板快捷键共用可编辑配置。
+/// 截图快捷键默认组合；被占用时依次尝试备选，用户也可在设置中自行录入。
 #[cfg(target_os = "macos")]
 const SHOT: &str = "Meta+Shift+KeyA";
 #[cfg(windows)]
 const SHOT: &str = "Control+Alt+KeyA";
+#[cfg(target_os = "macos")]
+const SHOT_FALLBACKS: &[&str] = &["Control+Shift+KeyA", "Alt+Shift+KeyA", "Meta+Shift+KeyS"];
+#[cfg(windows)]
+const SHOT_FALLBACKS: &[&str] = &["Control+Shift+KeyA", "Alt+Shift+KeyA", "Control+Shift+KeyS"];
+const BUSY: &str = "快捷键已被其他应用占用，请换一组";
+const SHOT_BUSY: &str = "截图快捷键已被其他应用占用，请换一组";
+const SAME: &str = "与另一个快捷键重复，请换一组";
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Status {
     binding: String,
     error: Option<String>,
+    shot: String,
+    shot_error: Option<String>,
 }
 
 struct Registration {
     manager: GlobalHotKeyManager,
     current: Option<HotKey>,
     binding: String,
+    error: Option<String>,
     shot: Option<HotKey>,
+    shot_binding: String,
+    shot_error: Option<String>,
 }
 
 thread_local! {
@@ -57,15 +71,23 @@ fn parse(binding: &str) -> Result<HotKey, String> {
 }
 
 /// 获取应用专用的设置文件，不读取或改写旧的网页存储及历史库。
-fn path() -> std::io::Result<PathBuf> {
+fn path_for(name: &str) -> std::io::Result<PathBuf> {
     dirs::data_dir()
-        .map(|p| p.join(env!("CLIPNEST_IDENTIFIER")).join("shortcut.json"))
+        .map(|p| p.join(env!("CLIPNEST_IDENTIFIER")).join(name))
         .ok_or_else(|| std::io::Error::other("无法定位设置目录"))
 }
 
+fn path() -> std::io::Result<PathBuf> {
+    path_for("shortcut.json")
+}
+
+/// 截图快捷键单独存放，保持旧版剪贴板快捷键文件格式不变。
+fn shot_path() -> std::io::Result<PathBuf> {
+    path_for("shortcut-shot.json")
+}
+
 /// 在目标目录原子替换已验证的快捷键，避免中途退出破坏旧值。
-fn persist(binding: &str) -> std::io::Result<()> {
-    let file = path()?;
+fn persist_to(file: &PathBuf, binding: &str) -> std::io::Result<()> {
     let parent = file.parent().unwrap();
     std::fs::create_dir_all(parent)?;
     let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
@@ -74,17 +96,35 @@ fn persist(binding: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+fn stored(name: &str) -> Option<String> {
+    let file = path_for(name).ok()?;
+    std::fs::read(file)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<String>(&bytes).ok())
+        .filter(|value| parse(value).is_ok())
+}
+
 impl Registration {
+    fn status(&self) -> Status {
+        Status {
+            binding: self.binding.clone(),
+            error: self.error.clone(),
+            shot: self.shot_binding.clone(),
+            shot_error: self.shot_error.clone(),
+        }
+    }
+
     /// 先向系统申请新组合，失败时旧组合继续生效。只有主动设置才写盘。
     fn apply(&mut self, binding: String, save: bool) -> Result<(), String> {
         let key = parse(&binding)?;
         if self.current == Some(key) {
             return Ok(());
         }
-        self.manager
-            .register(key)
-            .map_err(|_| "快捷键已被占用或系统不支持，请换一组")?;
-        if save && persist(&binding).is_err() {
+        if self.shot == Some(key) {
+            return Err(SAME.into());
+        }
+        self.manager.register(key).map_err(|_| BUSY.to_string())?;
+        if save && path().and_then(|file| persist_to(&file, &binding)).is_err() {
             let _ = self.manager.unregister(key);
             return Err("快捷键保存失败，请检查设置目录权限".into());
         }
@@ -92,6 +132,29 @@ impl Registration {
             let _ = self.manager.unregister(old);
         }
         self.binding = binding;
+        Ok(())
+    }
+
+    /// 截图快捷键与剪贴板快捷键互不覆盖：注册失败或与另一组合重复时保留旧值。
+    fn apply_shot(&mut self, binding: String, save: bool) -> Result<(), String> {
+        let key = parse(&binding)?;
+        if self.shot == Some(key) {
+            return Ok(());
+        }
+        if self.current == Some(key) {
+            return Err(SAME.into());
+        }
+        self.manager
+            .register(key)
+            .map_err(|_| SHOT_BUSY.to_string())?;
+        if save && shot_path().and_then(|file| persist_to(&file, &binding)).is_err() {
+            let _ = self.manager.unregister(key);
+            return Err("快捷键保存失败，请检查设置目录权限".into());
+        }
+        if let Some(old) = self.shot.replace(key) {
+            let _ = self.manager.unregister(old);
+        }
+        self.shot_binding = binding;
         Ok(())
     }
 }
@@ -102,15 +165,34 @@ pub fn change(host: &Host, binding: String, save: bool) {
         let mut guard = slot.borrow_mut();
         let status = match guard.as_mut() {
             Some(reg) => {
-                let error = reg.apply(binding, save).err();
-                Status {
-                    binding: reg.binding.clone(),
-                    error,
-                }
+                reg.error = reg.apply(binding, save).err();
+                reg.status()
             }
             None => Status {
                 binding: String::new(),
                 error: Some("无法初始化全局快捷键".into()),
+                shot: String::new(),
+                shot_error: None,
+            },
+        };
+        host.shortcut(status);
+    });
+}
+
+/// 修改截图快捷键：注册成功后写入独立设置文件，失败时旧组合继续生效。
+pub fn change_shot(host: &Host, binding: String, save: bool) {
+    REGISTRATION.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let status = match guard.as_mut() {
+            Some(reg) => {
+                reg.shot_error = reg.apply_shot(binding, save).err();
+                reg.status()
+            }
+            None => Status {
+                binding: String::new(),
+                error: Some("无法初始化全局快捷键".into()),
+                shot: String::new(),
+                shot_error: None,
             },
         };
         host.shortcut(status);
@@ -119,46 +201,75 @@ pub fn change(host: &Host, binding: String, save: bool) {
 
 /// 启动时恢复上次组合，仅处理已注册热键的按下通知，不读取其他按键。
 pub fn init(host: Host) {
-    let binding = path()
-        .and_then(std::fs::read)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<String>(&bytes).ok())
-        .filter(|v| parse(v).is_ok())
-        .unwrap_or_else(|| DEFAULT.into());
+    let binding = stored("shortcut.json").unwrap_or_else(|| DEFAULT.into());
+    let saved_shot = stored("shortcut-shot.json");
     REGISTRATION.with(|slot| {
-        *slot.borrow_mut() = GlobalHotKeyManager::new().ok().map(|manager| {
-            let mut registration = Registration {
-                manager,
-                current: None,
-                binding: String::new(),
-                shot: None,
-            };
-            match SHOT.parse::<HotKey>() {
-                Ok(key) if registration.manager.register(key).is_ok() => {
-                    registration.shot = Some(key);
-                }
-                _ => eprintln!("截图快捷键不可用，可能已被其他应用占用"),
-            }
-            registration
-        })
+        *slot.borrow_mut() = GlobalHotKeyManager::new().ok().map(|manager| Registration {
+            manager,
+            current: None,
+            binding: String::new(),
+            error: None,
+            shot: None,
+            shot_binding: String::new(),
+            shot_error: None,
+        });
     });
     change(&host, binding, false);
+    REGISTRATION.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let Some(reg) = guard.as_mut() else {
+            return;
+        };
+        // 用户录入过的组合只尝试一次；首次启动默认组合被占用时依次尝试备选，保证开箱即可截图。
+        let candidates: Vec<String> = match &saved_shot {
+            Some(saved) => vec![saved.clone()],
+            None => std::iter::once(SHOT)
+                .chain(SHOT_FALLBACKS.iter().copied())
+                .map(str::to_string)
+                .collect(),
+        };
+        let mut last_error = None;
+        for candidate in candidates {
+            match reg.apply_shot(candidate, false) {
+                Ok(()) => {
+                    last_error = None;
+                    break;
+                }
+                Err(error) => last_error = Some(error),
+            }
+        }
+        reg.shot_error = last_error;
+        let status = reg.status();
+        host.shortcut(status);
+    });
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
         if event.state != HotKeyState::Pressed {
             return;
         }
-        let shot = REGISTRATION.with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .and_then(|registration| registration.shot.as_ref())
-                .is_some_and(|key| key.id() == event.id)
+        let matched = REGISTRATION.with(|slot| {
+            slot.borrow().as_ref().map(|registration| {
+                (
+                    registration
+                        .shot
+                        .as_ref()
+                        .is_some_and(|key| key.id() == event.id),
+                    registration
+                        .current
+                        .as_ref()
+                        .is_some_and(|key| key.id() == event.id),
+                )
+            })
         });
-        if shot {
-            let _ = host.control(crate::resident::Signal::Screenshot);
-        } else {
-            let _ = host.control(crate::resident::Signal::QuickPaste(
-                crate::platform::paste_target(),
-            ));
+        match matched {
+            Some((true, _)) => {
+                let _ = host.control(crate::resident::Signal::Screenshot);
+            }
+            Some((_, true)) => {
+                let _ = host.control(crate::resident::Signal::QuickPaste(
+                    crate::platform::paste_target(),
+                ));
+            }
+            _ => {}
         }
     }));
 }
@@ -184,13 +295,29 @@ pub fn set_shortcut(binding: String) -> Result<(), String> {
         .map_err(|_| "无法连接常驻进程".into())
 }
 
+/// 录入新的截图快捷键，注册与保存由常驻端完成。
+#[tauri::command]
+pub fn set_shot_shortcut(binding: String) -> Result<(), String> {
+    use std::io::Write;
+    parse(&binding)?;
+    writeln!(
+        std::io::stdout(),
+        "shot-shortcut:{}",
+        serde_json::json!(binding)
+    )
+    .map_err(|_| "无法连接常驻进程".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     /// 两个平台均支持相同的物理键序列，不把普通输入、换行或纯修饰键交给系统。
     #[test]
     fn validate_shortcut() {
-        for valid in [DEFAULT, "Shift+Meta+KeyK", "Control+Digit2", "Alt+F12"] {
+        for valid in [DEFAULT, SHOT, "Shift+Meta+KeyK", "Control+Digit2", "Alt+F12"] {
+            assert!(parse(valid).is_ok(), "{valid}");
+        }
+        for valid in SHOT_FALLBACKS {
             assert!(parse(valid).is_ok(), "{valid}");
         }
         for invalid in [
@@ -203,6 +330,16 @@ mod tests {
             "Alt+Enter",
         ] {
             assert!(parse(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    /// 默认截图快捷键与备选、剪贴板快捷键互不重复，避免启动时抢占同一组合。
+    #[test]
+    fn shot_shortcuts_are_distinct() {
+        let mut seen = vec![DEFAULT, SHOT];
+        for candidate in SHOT_FALLBACKS {
+            assert!(!seen.contains(candidate), "{candidate}");
+            seen.push(candidate);
         }
     }
 }

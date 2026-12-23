@@ -21,7 +21,8 @@ function bridge(mac) {
   Object.defineProperty(navigator,'platform',{value:mac?'MacIntel':'Win32'});
   const listeners = {};
   const binding = mac ? 'Alt+KeyV' : 'Control+Alt+Space';
-  window.fixture = {mac,listeners,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
+  const shot = mac ? 'Meta+Shift+KeyA' : 'Control+Alt+KeyA';
+  window.fixture = {mac,listeners,binding,shot,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
     notes:[
       {id:'n1',title:'商家后台（测试）',username:'merchant@test.local',password:'Test@123456',note:'测试环境',mode:'auto',submit:false,updatedAt:2000,lastUsedAt:0},
       {id:'n2',title:'微信开发者工具',username:'dev@test.local',password:'Dev#2026',note:'',mode:'both',submit:true,updatedAt:1000,lastUsedAt:0}
@@ -55,8 +56,9 @@ function bridge(mac) {
         case 'set_popup_pinned': fixture.pinned=args.pinned; return;
         case 'set_popup_hold': fixture.hold=args.hold; return;
         case 'get_login_item': return {enabled:false};
-        case 'get_shortcut': return {binding};
-        case 'set_shortcut': listeners['shortcut-changed']({payload:{binding:args.binding}});return;
+        case 'get_shortcut': return {binding:fixture.binding,shot:fixture.shot};
+        case 'set_shortcut': fixture.binding=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot}});return;
+        case 'set_shot_shortcut': fixture.shot=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot}});return;
         case 'check_update': return fixture.update ?? null;
         case 'install_update':
           fixture.installVersion = args.version;
@@ -373,6 +375,14 @@ async function exercise() {
     document.querySelector('#shortcutRecord').click();
     key('KeyG',true);
     check(document.querySelector('#binding').textContent===(fixture.mac?'⌘G':'Ctrl + G'),'快捷键未更新');
+    const shotMod = fixture.mac ? 'Meta' : 'Control';
+    const shotLabel = fixture.mac ? '⌘' : 'Ctrl + ';
+    document.querySelector('#shotShortcutRecord').click();
+    key('KeyJ',true);
+    check(fixture.shot===shotMod+'+KeyJ' && document.querySelector('#shotShortcut').textContent===shotLabel+'J','截图快捷键未更新');
+    document.querySelector('#shotShortcutRecord').click();
+    key('KeyK',true);
+    check(fixture.shot===shotMod+'+KeyK' && document.querySelector('#shotShortcutRecord').textContent===shotLabel+'K','截图快捷键按钮未显示新组合');
     check(!fixture.thermal,'未进入温控页就开始读取硬件');
     check(!$('#view-settings [data-nav="thermal"]'),'设置页仍有温控入口');
     if (fixture.mac) {

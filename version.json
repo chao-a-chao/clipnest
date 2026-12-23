@@ -1,17 +1,18 @@
 {
   "name": "ClipNest",
-  "version": "0.12.3",
+  "version": "0.13.0",
   "releasedAt": "2026-12-23",
   "notes": [
-    "贴图工具条可收起：点击工具条最右侧的向下箭头即可收起，收起后不再随鼠标悬停出现；右键点击图片会重新显示工具条，再次右键打开原生菜单",
-    "原生右键菜单新增「收起工具条」；收起状态仅作用于当前贴图窗口，滚轮缩放、拖动与快捷键不受影响",
-    "版本号与安装包同步升级到 0.12.3"
+    "截图快捷键可在「设置 → 通用 → 截图」中点击「录入快捷键」自行设置；与全局唤起剪贴板的快捷键互不覆盖，录入被占用或与另一组合重复时保留原组合并提示原因",
+    "修复截图快捷键不生效时没有任何反馈的问题：默认 ⇧⌘A（Windows 为 Ctrl+Alt+A）被其他应用占用时自动尝试备选组合，设置页显示当前实际生效的组合与失败原因",
+    "截图确认（对勾 / Enter / 双击选区 / ⌘C）后图片写入系统剪贴板，同时记入 ClipNest 剪贴板历史，可在剪贴板列表中再次复制",
+    "版本号与安装包同步升级到 0.13.0"
   ],
   "assets": {
-    "dmg": "ClipNest-0.12.3.dmg",
-    "windows": "ClipNest-0.12.3-windows-x64-setup.exe",
-    "macos": "ClipNest-0.12.3-macos.zip",
-    "web": "ClipNest-web-0.12.3.zip",
-    "icon": "ClipNest-0.12.3.icns"
+    "dmg": "ClipNest-0.13.0.dmg",
+    "windows": "ClipNest-0.13.0-windows-x64-setup.exe",
+    "macos": "ClipNest-0.13.0-macos.zip",
+    "web": "ClipNest-web-0.13.0.zip",
+    "icon": "ClipNest-0.13.0.icns"
   }
 }

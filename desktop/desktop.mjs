@@ -4,8 +4,8 @@ const mac = /Mac/i.test(navigator.platform);
 const primary = mac ? '⌘' : 'Ctrl+';
 const native = window.ClipNestNative;
 const loaded = new Map();
-let selected = 0, results = [], current = 'launcher', visible = true, recording = false;
-let shortcut = {binding:'',error:null};
+let selected = 0, results = [], current = 'launcher', visible = true, recording = null;
+let shortcut = {binding:'',error:null,shot:'',shotError:null};
 window.state = {clipSearch:'', clipFilter:'all', selectedClipId:null, confirmCallback:null};
 window.CLIP_ITEMS = [];
 window.toolbox = {mac, quickPaste: Boolean(window.clipnestPopup), createSampler, active: id => current === id && visible && !document.hidden};
@@ -97,15 +97,20 @@ function filterTools() {
   selectTool(0);
 }
 
-/** 按常驻端实际返回的组合展示，注册冲突时保留旧值。 */
+/** 按常驻端实际返回的组合展示剪贴板与截图快捷键，注册冲突时保留旧值并显示原因。 */
 function showShortcut(status) {
-  shortcut = status;
-  recording = false;
-  const value = keyLabel(status.binding,mac);
+  shortcut = {binding:'',error:null,shot:'',shotError:null,...status};
+  recording = null;
+  const value = keyLabel(shortcut.binding,mac);
   $('#shortcutRecord').textContent = value || '录入快捷键';
-  $('#shortcutHint').textContent = status.error || '点按右侧按钮，按下新的组合键';
-  $('#shortcutHint').classList.toggle('error',Boolean(status.error));
+  $('#shortcutHint').textContent = shortcut.error || '点按右侧按钮，按下新的组合键';
+  $('#shortcutHint').classList.toggle('error',Boolean(shortcut.error));
   $('#binding').textContent = value || '设置';
+  const shot = keyLabel(shortcut.shot || '',mac);
+  $('#shotShortcut').textContent = shot || (mac ? '⇧⌘A' : 'Ctrl+Alt+A');
+  $('#shotShortcutRecord').textContent = shot || '录入快捷键';
+  $('#shotShortcutHint').textContent = shortcut.shotError || '点按「录入快捷键」可自定义截图快捷键';
+  $('#shotShortcutHint').classList.toggle('error',Boolean(shortcut.shotError));
 }
 
 /** 录入优先于工具导航。输入法组合期间不触发工具，也不拦截普通编辑键。 */
@@ -117,8 +122,11 @@ function handleKey(event) {
     if (code === 'Escape') return showShortcut(shortcut);
     const binding = keyBinding(event);
     if (binding) {
-      recording = false;
-      native.call('setShortcut',{binding}).catch(error => showShortcut({...shortcut,error:error.message}));
+      const kind = recording;
+      recording = null;
+      const action = kind === 'shot' ? 'setShotShortcut' : 'setShortcut';
+      const field = kind === 'shot' ? 'shotError' : 'error';
+      native.call(action,{binding}).catch(error => showShortcut({...shortcut,[field]:error.message}));
     }
     return;
   }
@@ -235,11 +243,18 @@ function settings() {
   apply();
   $('#shortcutRecord').onclick = () => {
     if (recording) return showShortcut(shortcut);
-    recording = true;
+    recording = 'paste';
     $('#shortcutRecord').textContent = '请按组合键…';
     $('#shortcutHint').textContent = '修饰键 + 字母、数字、空格或 F1–F12，按 Esc 取消';
   };
-  $('#shortcutRecord').onblur = () => { if (recording) showShortcut(shortcut); };
+  $('#shortcutRecord').onblur = () => { if (recording === 'paste') showShortcut(shortcut); };
+  $('#shotShortcutRecord').onclick = () => {
+    if (recording) return showShortcut(shortcut);
+    recording = 'shot';
+    $('#shotShortcutRecord').textContent = '请按组合键…';
+    $('#shotShortcutHint').textContent = '修饰键 + 字母、数字、空格或 F1–F12，按 Esc 取消';
+  };
+  $('#shotShortcutRecord').onblur = () => { if (recording === 'shot') showShortcut(shortcut); };
   $('#loginItemToggle').onclick = async event => {
     const btn = event.currentTarget;
     btn.disabled = true;
