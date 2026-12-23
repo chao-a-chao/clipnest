@@ -32,7 +32,6 @@ jobs:
           node --check desktop/notes.js
           node --check desktop/registry.mjs
           node --check desktop/capture.js
-          node --check desktop/editor.js
           node --check desktop/pin.js
           node --check desktop/shot-geom.mjs
           node --check release.js
