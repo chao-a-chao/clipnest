@@ -22,8 +22,9 @@ assert.ok(browser, '找不到用于界面测试的浏览器，请指定 CHROMIUM
 /** 在临时页面注入虚构的原生命令，返回固定尺寸的测试 PNG。 */
 function bridge() {
   const fixture = window.fixture = {
-    calls: [], ready: false, editor: null, pin: null, copy: null, save: null,
-    closePin: null, movePin: null, resizePin: null, resizeCount: 0, close: null, cancelled: 0
+    calls: [], listeners: {}, ready: false, editor: null, pin: null, copy: null, save: null,
+    closePin: null, movePin: null, resizePin: null, resizeCount: 0, swapPin: null, topPin: null,
+    throughPin: null, menuPin: null, close: null, cancelled: 0
   };
   function makePng(width, height) {
     const canvas = document.createElement('canvas');
@@ -44,7 +45,7 @@ function bridge() {
     return canvas.toDataURL('image/png');
   }
   window.__TAURI__ = {
-    event: { listen: async () => {} },
+    event: { listen: async (name, callback) => { fixture.listeners[name] = callback; } },
     core: {
       invoke: async (cmd, args) => {
         fixture.calls.push(cmd);
@@ -64,6 +65,10 @@ function bridge() {
           case 'shot_pin_bounds': return { x: 100, y: 120, width: 300, height: 200 };
           case 'shot_move_pin': fixture.movePin = args; return;
           case 'shot_resize_pin': fixture.resizePin = args; fixture.resizeCount += 1; return;
+          case 'shot_swap_pin': fixture.swapPin = args; return;
+          case 'shot_pin_top': fixture.topPin = args; return;
+          case 'shot_pin_through': fixture.throughPin = args; return;
+          case 'shot_pin_menu': fixture.menuPin = args; return;
           default: throw Error('意外调用 ' + cmd);
         }
       }
@@ -201,6 +206,20 @@ async function exercise() {
       mouse(window, 'mousemove', p2.x, p2.y);
       mouse(window, 'mouseup', p2.x, p2.y);
 
+      $('#editorTools [data-tool="line"]').click();
+      await drag(340, 60, 460, 120);
+      const beforeMarker = canvas.toDataURL('image/png');
+      $('#editorTools [data-tool="marker"]').click();
+      const m0 = at(350, 150), m1 = at(420, 160), m2 = at(470, 150);
+      mouse(canvas, 'mousedown', m0.x, m0.y);
+      mouse(window, 'mousemove', m1.x, m1.y);
+      mouse(window, 'mousemove', m2.x, m2.y);
+      mouse(window, 'mouseup', m2.x, m2.y);
+      await sleep(15);
+      check(canvas.toDataURL('image/png') !== beforeMarker, '马克笔未绘制');
+      $('#editorTools [data-tool="blur"]').click();
+      await drag(360, 250, 500, 320);
+
       $('#editorTools [data-tool="mosaic"]').click();
       await drag(400, 220, 540, 330);
 
@@ -230,6 +249,23 @@ async function exercise() {
       await drag(500, 60, 501, 61);
       check(canvas.toDataURL('image/png') === emptyBefore, '过小的拖动产生了图形');
 
+      // 橡皮擦擦除标注，并可撤销与重做
+      $('#editorTools [data-tool="eraser"]').click();
+      const withShapes = canvas.toDataURL('image/png');
+      const e0 = at(100, 10), e1 = at(100, 160);
+      mouse(canvas, 'mousedown', e0.x, e0.y);
+      mouse(window, 'mousemove', e1.x, e1.y);
+      mouse(window, 'mouseup', e1.x, e1.y);
+      await sleep(15);
+      const erased = canvas.toDataURL('image/png');
+      check(erased !== withShapes && !$('#editorUndo').disabled, '橡皮擦未擦除标注');
+      $('#editorUndo').click();
+      check(canvas.toDataURL('image/png') === withShapes, '撤销未恢复被擦除的标注');
+      $('#editorRedo').click();
+      check(canvas.toDataURL('image/png') === erased, '重做未再次擦除');
+      $('#editorUndo').click();
+      check(canvas.toDataURL('image/png') === withShapes, '再次撤销未恢复');
+
       $('#editorCopy').click();
       await sleep(40);
       check(f.copy?.dataUrl.startsWith('data:image/png;base64,') && !$('#editorCopy').disabled, '复制未发送图片');
@@ -253,6 +289,44 @@ async function exercise() {
         key(window, 'Escape');
         await sleep(20);
         check(f.closePin?.id === '7' && !f.movePin, 'Esc 未关闭固定窗口');
+      } else if (scenario.action === 'menu') {
+        await waitFor(() => f.listeners['pin-menu'] && f.listeners['pin-restore'], '未监听固定窗口事件');
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(20);
+        check(f.menuPin?.id === '7' && f.menuPin.opacity === 100 && f.menuPin.top === true,
+          '右键菜单未打开 ' + JSON.stringify(f.menuPin));
+        const menu = (action) => f.listeners['pin-menu']({ payload: action });
+        menu('rotate');
+        await sleep(20);
+        check(f.swapPin?.id === '7' && img.style.transform.includes('rotate(90deg)'), '旋转未生效 ' + img.style.transform);
+        menu('opacity:50');
+        await sleep(10);
+        check(img.style.opacity === '0.5', '不透明度未生效 ' + img.style.opacity);
+        menu('fliph');
+        await sleep(10);
+        check(img.style.transform.includes('scale(-1, 1)'), '水平翻转未生效 ' + img.style.transform);
+        menu('flipv');
+        await sleep(10);
+        check(img.style.transform.includes('scale(-1, -1)'), '垂直翻转未生效 ' + img.style.transform);
+        menu('top');
+        await sleep(20);
+        check(f.topPin?.id === '7' && f.topPin.top === false, '置顶切换未生效 ' + JSON.stringify(f.topPin));
+        menu('through');
+        await sleep(20);
+        check(f.throughPin?.id === '7' && f.throughPin.through === true, '鼠标穿透未生效 ' + JSON.stringify(f.throughPin));
+        f.listeners['pin-restore']({ payload: null });
+        await sleep(10);
+        check($('#pinHint').textContent.includes('恢复鼠标操作'), '恢复鼠标操作后未提示');
+        f.copy = null;
+        menu('copy');
+        await sleep(20);
+        check(f.copy?.dataUrl.startsWith('data:image/png;base64,'), '菜单复制未发送图片');
+        menu('save');
+        await sleep(20);
+        check(/^截图-\d{8}-\d{6}\.png$/.test(f.save?.name || '') && f.save.dataUrl.startsWith('data:image/png;base64,'), '菜单另存为未发送图片');
+        menu('close');
+        await sleep(20);
+        check(f.closePin?.id === '7', '菜单关闭未关闭固定窗口');
       } else {
         // 图片必须真正接收鼠标事件：pointer-events:none 会让拖动与双击全部失效。
         const rect = img.getBoundingClientRect();
@@ -310,6 +384,7 @@ const scenarios = [
   { page: 'capture', action: 'copy', size: '1200,800', budget: 6000 },
   { page: 'capture', action: 'cancel', size: '1200,800', budget: 6000 },
   { page: 'pin', action: 'double', size: '320,240', budget: 4000 },
+  { page: 'pin', action: 'menu', size: '320,240', budget: 4000 },
   { page: 'pin', action: 'escape', size: '320,240', budget: 4000 },
   { page: 'editor', action: 'draw', size: '900,700', budget: 12000 }
 ];

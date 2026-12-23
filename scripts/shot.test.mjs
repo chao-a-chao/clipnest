@@ -40,7 +40,7 @@ test('裁剪框按显示比例映射回原图像素并限制边界', () => {
 test('编辑窗口按图片尺寸创建，过宽或过高时等比缩放并避开屏幕边缘', () => {
   // 小截图：宽度至少容纳工具栏，高度为图片加工具栏（并保留最小画布高度）。
   const small = editorPlacement({ x: 100, y: 100, width: 120, height: 80 }, 300, 160, 2, 1440, 900);
-  assert.equal(small.width, 620);
+  assert.equal(small.width, 780);
   assert.equal(small.height, Math.max(220, 160 / 2 + TOOLBAR_HEIGHT));
   assert.deepEqual({ x: small.x, y: small.y }, { x: 100, y: 190 });
   // 稍高的图片：高度正好是图片逻辑高度加工具栏。

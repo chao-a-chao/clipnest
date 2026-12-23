@@ -97,6 +97,8 @@ define_class!(
                 toggle.setTarget(Some(self));
                 let shot = menu.addItemWithTitle_action_keyEquivalent(ns_string!("截图"), Some(sel!(shot:)), ns_string!(""));
                 shot.setTarget(Some(self));
+                let restore = menu.addItemWithTitle_action_keyEquivalent(ns_string!("恢复鼠标穿透的截图"), Some(sel!(restorePins:)), ns_string!(""));
+                restore.setTarget(Some(self));
                 let login = menu.addItemWithTitle_action_keyEquivalent(ns_string!("登录时自动启动"), Some(sel!(login:)), ns_string!(""));
                 login.setTarget(Some(self));
                 login.setState(platform::get_login_item().enabled as isize);
@@ -117,6 +119,12 @@ define_class!(
         #[unsafe(method(shot:))]
         fn shot(&self, _sender: &NSMenuItem) {
             self.send(Signal::Screenshot);
+        }
+
+        /// 托盘菜单关闭所有固定截图的鼠标穿透，避免穿透后无法点击窗口。
+        #[unsafe(method(restorePins:))]
+        fn restore_pins(&self, _sender: &NSMenuItem) {
+            self.send(Signal::RestorePins);
         }
 
         /// 修改系统登录项并通知已打开的设置页读取真实状态。

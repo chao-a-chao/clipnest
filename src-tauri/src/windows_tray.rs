@@ -41,6 +41,7 @@ pub fn run() {
             let menu = MenuBuilder::new(app)
                 .text("open", "打开主界面")
                 .text("screenshot", "截图")
+                .text("restore-pins", "恢复鼠标穿透的截图")
                 .item(&login)
                 .separator()
                 .text("quit", "退出 ClipNest")
@@ -82,6 +83,9 @@ pub fn run() {
             }
             "screenshot" => {
                 let _ = host.control(Signal::Screenshot);
+            }
+            "restore-pins" => {
+                let _ = host.control(Signal::RestorePins);
             }
             "login" => {
                 if let Err(message) =

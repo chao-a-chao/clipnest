@@ -30,6 +30,8 @@ pub enum Signal {
     Popup(i64),
     /// 全局快捷键或菜单栏触发的截图流程。
     Screenshot,
+    /// 托盘菜单恢复所有固定窗口的鼠标操作（关闭鼠标穿透）。
+    RestorePins,
     Shortcut(crate::shortcut::Status),
     Changed(Option<String>),
 }
@@ -130,6 +132,7 @@ impl Host {
                     Signal::QuickPaste(id) => state.reopen_pending = Some(Signal::QuickPaste(id)),
                     Signal::Popup(id) => state.reopen_pending = Some(Signal::Popup(id)),
                     Signal::Screenshot => state.reopen_pending = Some(Signal::Screenshot),
+                    Signal::RestorePins => state.reopen_pending = Some(Signal::RestorePins),
                     Signal::Show | Signal::Toggle | Signal::Launcher => {
                         state.reopen_pending = Some(Signal::Show)
                     }

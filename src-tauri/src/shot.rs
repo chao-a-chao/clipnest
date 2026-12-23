@@ -13,6 +13,7 @@ use std::{
     },
 };
 use tauri::{
+    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     webview::NewWindowResponse, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager,
     WebviewUrl, WebviewWindowBuilder,
 };
@@ -296,7 +297,7 @@ pub fn shot_editor_image(shots: tauri::State<'_, Shots>) -> Result<String, Strin
     load_url(shots.editor.lock().unwrap().clone())
 }
 
-/// 把图片固定到桌面：创建无边框置顶窗口，双击或 Esc 关闭，拖动移动。
+/// 把图片固定到桌面：创建无边框透明置顶窗口，支持拖动、滚轮缩放、旋转、翻转、半透明与鼠标穿透。
 #[tauri::command]
 pub fn shot_pin(
     app: AppHandle,
@@ -324,6 +325,7 @@ pub fn shot_pin(
     .inner_size(width.max(40.), height.max(40.))
     .position(x, y)
     .decorations(false)
+    .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)
     .resizable(false)
@@ -493,6 +495,121 @@ pub fn shot_resize_pin(
         .set_position(LogicalPosition::new(x, y))
         .map_err(|_| "无法移动固定窗口")?;
     Ok(())
+}
+
+/// 旋转 90°：交换窗口宽高并保持中心点不变，页面负责旋转图片本身。
+#[tauri::command]
+pub fn shot_swap_pin(app: AppHandle, id: String) -> Result<(), String> {
+    let window = pin_window(&app, &id)?;
+    let scale = window.scale_factor().map_err(|_| "无法读取窗口缩放")?;
+    let size = window
+        .inner_size()
+        .map_err(|_| "无法读取窗口尺寸")?
+        .to_logical::<f64>(scale);
+    let pos = window
+        .outer_position()
+        .map_err(|_| "无法读取窗口位置")?
+        .to_logical::<f64>(scale);
+    let width = size.width.max(1.0);
+    let height = size.height.max(1.0);
+    let x = pos.x + (width - height) / 2.0;
+    let y = pos.y + (height - width) / 2.0;
+    window
+        .set_size(LogicalSize::new(height, width))
+        .map_err(|_| "无法旋转固定窗口")?;
+    window
+        .set_position(LogicalPosition::new(x, y))
+        .map_err(|_| "无法移动固定窗口")?;
+    Ok(())
+}
+
+/// 切换固定窗口是否始终置顶；重新置顶时恢复高于普通窗口的层级。
+#[tauri::command]
+pub fn shot_pin_top(app: AppHandle, id: String, top: bool) -> Result<(), String> {
+    let window = pin_window(&app, &id)?;
+    window
+        .set_always_on_top(top)
+        .map_err(|_| "无法切换置顶状态")?;
+    if top {
+        let _ = platform::elevate_overlay(&window);
+    }
+    Ok(())
+}
+
+/// 切换鼠标穿透：开启后鼠标事件直接落到下层窗口，可在托盘菜单恢复。
+#[tauri::command]
+pub fn shot_pin_through(app: AppHandle, id: String, through: bool) -> Result<(), String> {
+    let window = pin_window(&app, &id)?;
+    window
+        .set_ignore_cursor_events(through)
+        .map_err(|_| "无法切换鼠标穿透")?;
+    Ok(())
+}
+
+/// 恢复所有固定窗口的鼠标操作（关闭鼠标穿透），由托盘菜单调用。
+pub fn restore_pins(app: &AppHandle) {
+    for (label, window) in app.webview_windows() {
+        if label.starts_with("pin-") {
+            let _ = window.set_ignore_cursor_events(false);
+            let _ = app.emit_to(label.as_str(), "pin-restore", ());
+        }
+    }
+}
+
+/// 弹出固定窗口的原生右键菜单；菜单勾选状态反映当前不透明度与置顶设置。
+#[tauri::command]
+pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Result<(), String> {
+    let window = pin_window(&app, &id)?;
+    let prefix = format!("pinmenu:{id}:");
+    let fail = |_| "无法创建菜单".to_string();
+    let copy = MenuItem::with_id(&app, format!("{prefix}copy"), "复制图片", true, None::<&str>).map_err(fail)?;
+    let save = MenuItem::with_id(&app, format!("{prefix}save"), "另存为 PNG…", true, None::<&str>).map_err(fail)?;
+    let rotate = MenuItem::with_id(&app, format!("{prefix}rotate"), "旋转 90°", true, None::<&str>).map_err(fail)?;
+    let flip_h = MenuItem::with_id(&app, format!("{prefix}fliph"), "水平翻转", true, None::<&str>).map_err(fail)?;
+    let flip_v = MenuItem::with_id(&app, format!("{prefix}flipv"), "垂直翻转", true, None::<&str>).map_err(fail)?;
+    let through = MenuItem::with_id(&app, format!("{prefix}through"), "鼠标穿透", true, None::<&str>).map_err(fail)?;
+    let reset = MenuItem::with_id(&app, format!("{prefix}reset"), "重置缩放", true, None::<&str>).map_err(fail)?;
+    let close = MenuItem::with_id(&app, format!("{prefix}close"), "关闭", true, None::<&str>).map_err(fail)?;
+    let mut levels = Vec::new();
+    for value in [100u32, 75, 50, 25, 10] {
+        levels.push(
+            CheckMenuItem::with_id(
+                &app,
+                format!("{prefix}opacity:{value}"),
+                format!("{value}%"),
+                true,
+                opacity == value,
+                None::<&str>,
+            )
+            .map_err(fail)?,
+        );
+    }
+    let level_refs: Vec<&dyn IsMenuItem<tauri::Wry>> = levels
+        .iter()
+        .map(|item| item as &dyn IsMenuItem<tauri::Wry>)
+        .collect();
+    let opacity_menu = Submenu::with_items(&app, "不透明度", true, &level_refs).map_err(fail)?;
+    let top_item = CheckMenuItem::with_id(&app, format!("{prefix}top"), "始终置顶", true, top, None::<&str>).map_err(fail)?;
+    let sep1 = PredefinedMenuItem::separator(&app).map_err(fail)?;
+    let sep2 = PredefinedMenuItem::separator(&app).map_err(fail)?;
+    let sep3 = PredefinedMenuItem::separator(&app).map_err(fail)?;
+    let items: [&dyn IsMenuItem<tauri::Wry>; 13] = [
+        &copy,
+        &save,
+        &sep1,
+        &rotate,
+        &flip_h,
+        &flip_v,
+        &opacity_menu,
+        &sep2,
+        &top_item,
+        &through,
+        &reset,
+        &sep3,
+        &close,
+    ];
+    let menu = Menu::with_items(&app, &items).map_err(fail)?;
+    window.popup_menu(&menu).map_err(|_| "无法显示菜单".into())
 }
 
 /// 把编辑后的图片写入系统剪贴板，不进入剪贴板历史。

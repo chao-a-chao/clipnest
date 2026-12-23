@@ -221,6 +221,7 @@ button { font: inherit; color: inherit; }
   touch-action: none;
 }
 #canvas[data-tool="text"] { cursor: text; }
+#canvas[data-tool="eraser"] { cursor: cell; }
 .ed-text-input {
   position: absolute;
   margin: 0;
@@ -237,19 +238,28 @@ button { font: inherit; color: inherit; }
 }
 
 /* ---------- 桌面固定窗口 ---------- */
+html.pin-root,
+html.pin-root body {
+  background: transparent;
+}
 .pin-body {
   position: relative;
-  background: #000;
+  background: transparent;
   cursor: move;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }
 #pinImg {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   display: block;
   width: 100vw;
   height: 100vh;
-  object-fit: fill;
+  max-width: none;
+  transform: translate(-50%, -50%);
+  transform-origin: center center;
   -webkit-user-drag: none;
   user-select: none;
   -webkit-user-select: none;

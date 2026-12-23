@@ -67,14 +67,14 @@ test('截图页面与资源齐全，工具栏、画布和固定窗口控件存�
   for(const id of ['editorBar','editorTools','editorColors','editorWidths','editorUndo','editorRedo',
     'editorCopy','editorSave','editorPin','editorClose','stage','canvas','textInput'])
     assert.ok(editor.includes('id="'+id+'"'),'editor.html missing '+id);
-  for(const tool of ['rect','ellipse','arrow','pen','text','mosaic'])
+  for(const tool of ['rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
     assert.ok(editor.includes('data-tool="'+tool+'"'),'editor.html missing tool '+tool);
   assert.ok(editor.includes('src="editor.js"'));
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
   assert.ok(pin.includes('id="pinImg"') && pin.includes('id="pinHint"') && pin.includes('src="pin.js"'));
-  assert.ok(pin.includes('滚轮缩放'),'pin.html hint should mention wheel zoom');
+  assert.ok(pin.includes('滚轮缩放') && pin.includes('右键'),'pin.html hint should mention wheel zoom and context menu');
   const pinScript=await readFile(new URL('../build/desktop/pin.js',import.meta.url),'utf8');
-  for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotClosePin'])
+  for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotSwapPin','shotPinTop','shotPinThrough','shotPinMenu','shotClosePin'])
     assert.ok(pinScript.includes(call),'pin.js missing '+call);
   const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
   const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';

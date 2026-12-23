@@ -557,6 +557,7 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
                 start_capture(app.clone());
             }
         }
+        Signal::RestorePins => crate::shot::restore_pins(app),
         Signal::Shortcut(status) => {
             *app.state::<Mutex<crate::shortcut::Status>>()
                 .lock()
@@ -806,6 +807,13 @@ pub fn run() {
         })
         .on_menu_event(|app, event| {
             let window = app.get_webview_window("main");
+            // 固定窗口的右键菜单：把动作发回对应页面执行。
+            if let Some(rest) = event.id().as_ref().strip_prefix("pinmenu:") {
+                if let Some((pin, action)) = rest.split_once(':') {
+                    let _ = app.emit_to(format!("pin-{pin}"), "pin-menu", action);
+                }
+                return;
+            }
             match event.id().as_ref() {
                 "panel" | "home" => handle_signal(app, Signal::Launcher),
                 "hide-panel"
@@ -869,6 +877,10 @@ pub fn run() {
             crate::shot::shot_pin_bounds,
             crate::shot::shot_move_pin,
             crate::shot::shot_resize_pin,
+            crate::shot::shot_swap_pin,
+            crate::shot::shot_pin_top,
+            crate::shot::shot_pin_through,
+            crate::shot::shot_pin_menu,
             crate::shot::shot_copy,
             crate::shot::shot_save,
             crate::shot::shot_permission,

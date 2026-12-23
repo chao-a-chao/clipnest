@@ -37,7 +37,7 @@ export const TOOLBAR_HEIGHT = 46;
 
 /**
  * 计算标注编辑窗口的尺寸与位置：优先按图片原始逻辑尺寸显示，超出屏幕可用区域时等比缩小；
- * 宽度不足时保留最小工具栏宽度，高度至少容纳工具栏与一段画布。
+ * 宽度不足时保留最小工具栏宽度（容纳十种标注工具、颜色、线宽与操作按钮），高度至少容纳工具栏与一段画布。
  */
 export function editorPlacement(rect, imageW, imageH, dpr, availW, availH, toolbar = TOOLBAR_HEIGHT, gap = 10) {
   const maxW = Math.max(320, availW * 0.92);
@@ -45,7 +45,7 @@ export function editorPlacement(rect, imageW, imageH, dpr, availW, availH, toolb
   const naturalW = imageW / dpr;
   const naturalH = imageH / dpr + toolbar;
   const fit = Math.min(1, maxW / naturalW, maxH / naturalH);
-  const minW = Math.min(620, maxW);
+  const minW = Math.min(780, maxW);
   const width = Math.max(minW, Math.min(Math.round(maxW), Math.round(naturalW * fit)));
   const height = Math.max(220, Math.min(Math.round(maxH), Math.round(naturalH * fit)));
   let x = rect.x;

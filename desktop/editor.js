@@ -1,5 +1,5 @@
-// 标注编辑窗口：在裁剪后的截图上绘制矩形、椭圆、箭头、画笔、文字和马赛克，
-// 支持撤销/重做，完成后复制、保存为 PNG 或固定到桌面。
+// 标注编辑窗口：在裁剪后的截图上绘制矩形、椭圆、线条、箭头、铅笔、马克笔、文字、
+// 马赛克、高斯模糊，并可用橡皮擦擦除标注；支持撤销/重做，完成后复制、保存为 PNG 或固定到桌面。
 const native = window.ClipNestNative;
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
@@ -13,10 +13,14 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Mic
 const baseCanvas = document.createElement('canvas');
 const mosaicCanvas = document.createElement('canvas');
 const mosaicCtx = mosaicCanvas.getContext('2d');
+const blurCanvas = document.createElement('canvas');
+const blurCtx = blurCanvas.getContext('2d');
 
 let ready = false;
 let shapes = [];
-let redoStack = [];
+// 历史记录保存每次提交后的图形快照，橡皮擦擦除同样进入撤销/重做。
+let history = [[]];
+let historyIndex = 0;
 let drawing = null;
 let pendingText = null;
 let tool = 'rect';
@@ -47,6 +51,14 @@ function normalizeBox(x0, y0, x1, y1) {
   };
 }
 
+function strokePath(points) {
+  if (points.length < 2) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(points[i].x, points[i].y);
+  ctx.stroke();
+}
+
 function drawShape(shape) {
   ctx.save();
   ctx.lineJoin = 'round';
@@ -60,6 +72,11 @@ function drawShape(shape) {
     ctx.beginPath();
     ctx.ellipse(shape.x + shape.w / 2, shape.y + shape.h / 2, shape.w / 2, shape.h / 2, 0, 0, Math.PI * 2);
     ctx.stroke();
+  } else if (shape.type === 'line') {
+    ctx.beginPath();
+    ctx.moveTo(shape.x1, shape.y1);
+    ctx.lineTo(shape.x2, shape.y2);
+    ctx.stroke();
   } else if (shape.type === 'arrow') {
     const angle = Math.atan2(shape.y2 - shape.y1, shape.x2 - shape.x1);
     const head = 10 * shape.k + shape.width * 2.2;
@@ -72,26 +89,25 @@ function drawShape(shape) {
     ctx.lineTo(shape.x2 - head * Math.cos(angle + 0.42), shape.y2 - head * Math.sin(angle + 0.42));
     ctx.stroke();
   } else if (shape.type === 'pen') {
-    if (shape.points.length < 2) {
-      ctx.restore();
-      return;
-    }
-    ctx.beginPath();
-    ctx.moveTo(shape.points[0].x, shape.points[0].y);
-    for (let i = 1; i < shape.points.length; i++) ctx.lineTo(shape.points[i].x, shape.points[i].y);
-    ctx.stroke();
+    strokePath(shape.points);
+  } else if (shape.type === 'marker') {
+    // 马克笔：半透明粗笔画，叠加在文字或图形上仍能看清底层内容。
+    ctx.globalAlpha = 0.36;
+    ctx.lineWidth = (shape.width || 4) * 2.6;
+    strokePath(shape.points);
+    ctx.globalAlpha = 1;
   } else if (shape.type === 'text') {
     ctx.font = `600 ${shape.size}px ${FONT}`;
     ctx.textBaseline = 'top';
     ctx.fillText(shape.text, shape.x, shape.y);
   } else if (shape.type === 'mosaic') {
     const block = Math.max(4, shape.block || 12);
-    const sw = Math.max(1, Math.round(shape.w / block));
-    const sh = Math.max(1, Math.round(shape.h / block));
     if (shape.w < 1 || shape.h < 1) {
       ctx.restore();
       return;
     }
+    const sw = Math.max(1, Math.round(shape.w / block));
+    const sh = Math.max(1, Math.round(shape.h / block));
     mosaicCanvas.width = sw;
     mosaicCanvas.height = sh;
     mosaicCtx.imageSmoothingEnabled = false;
@@ -100,6 +116,29 @@ function drawShape(shape) {
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(mosaicCanvas, 0, 0, sw, sh, shape.x, shape.y, shape.w, shape.h);
     ctx.imageSmoothingEnabled = true;
+  } else if (shape.type === 'blur') {
+    // 高斯模糊：先缩小采样再平滑放大，得到柔和的模糊过渡，不依赖 ctx.filter。
+    const block = Math.max(6, shape.block || 10);
+    if (shape.w < 1 || shape.h < 1) {
+      ctx.restore();
+      return;
+    }
+    const sw = Math.max(1, Math.round(shape.w / block));
+    const sh = Math.max(1, Math.round(shape.h / block));
+    blurCanvas.width = sw;
+    blurCanvas.height = sh;
+    blurCtx.imageSmoothingEnabled = true;
+    blurCtx.imageSmoothingQuality = 'high';
+    blurCtx.clearRect(0, 0, sw, sh);
+    blurCtx.drawImage(baseCanvas, shape.x, shape.y, shape.w, shape.h, 0, 0, sw, sh);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(shape.x, shape.y, shape.w, shape.h);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(blurCanvas, 0, 0, sw, sh, shape.x, shape.y, shape.w, shape.h);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -110,35 +149,58 @@ function render() {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(baseCanvas, 0, 0);
   for (const shape of shapes) drawShape(shape);
-  if (drawing) drawShape(drawing);
+  if (drawing && drawing.type === 'eraser') {
+    const last = drawing.points[drawing.points.length - 1];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, drawing.radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, .7)';
+    ctx.lineWidth = 2.5 * drawing.k;
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, .95)';
+    ctx.lineWidth = 1.2 * drawing.k;
+    ctx.stroke();
+    ctx.restore();
+  } else if (drawing) {
+    drawShape(drawing);
+  }
 }
 
 function updateButtons() {
   const empty = !ready || busy;
-  $('#editorUndo').disabled = empty || !shapes.length;
-  $('#editorRedo').disabled = empty || !redoStack.length;
+  $('#editorUndo').disabled = empty || historyIndex <= 0;
+  $('#editorRedo').disabled = empty || historyIndex >= history.length - 1;
   $('#editorCopy').disabled = empty;
   $('#editorSave').disabled = empty;
   $('#editorPin').disabled = empty;
 }
 
-function push(shape) {
-  shapes.push(shape);
-  redoStack = [];
+/** 把当前图形列表记为一次可撤销的提交。 */
+function commit() {
+  history = history.slice(0, historyIndex + 1);
+  history.push(shapes.slice());
+  historyIndex = history.length - 1;
   render();
   updateButtons();
 }
 
+function push(shape) {
+  shapes.push(shape);
+  commit();
+}
+
 function undo() {
-  if (!shapes.length || busy) return;
-  redoStack.push(shapes.pop());
+  if (historyIndex <= 0 || busy) return;
+  historyIndex -= 1;
+  shapes = history[historyIndex].slice();
   render();
   updateButtons();
 }
 
 function redo() {
-  if (!redoStack.length || busy) return;
-  shapes.push(redoStack.pop());
+  if (historyIndex >= history.length - 1 || busy) return;
+  historyIndex += 1;
+  shapes = history[historyIndex].slice();
   render();
   updateButtons();
 }
@@ -181,13 +243,60 @@ function commitText() {
   const value = textInput.value.trim();
   textInput.value = '';
   textInput.classList.add('hidden');
-  if (value) push({ type: 'text', x: p.x, y: p.y, text: value, color, size: 17 * k });
+  if (value) {
+    const size = 17 * k;
+    ctx.save();
+    ctx.font = `600 ${size}px ${FONT}`;
+    const width = ctx.measureText(value).width;
+    ctx.restore();
+    push({ type: 'text', x: p.x, y: p.y, text: value, color, size, w: width });
+  }
 }
 
 function meaningful(shape) {
-  if (shape.type === 'pen') return shape.points.length >= 2;
-  if (shape.type === 'arrow') return Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) >= 4 * shape.k;
+  if (shape.type === 'pen' || shape.type === 'marker') return shape.points.length >= 2;
+  if (shape.type === 'arrow' || shape.type === 'line') {
+    return Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) >= 4 * shape.k;
+  }
   return shape.w >= 4 * shape.k && shape.h >= 4 * shape.k;
+}
+
+function distanceToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const length = dx * dx + dy * dy;
+  const t = length ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / length)) : 0;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/** 橡皮擦命中判断：碰到图形轮廓或范围即擦除整个标注。 */
+function shapeHit(shape, p, radius) {
+  if (shape.type === 'pen' || shape.type === 'marker') {
+    const limit = radius + (shape.width || 4) * (shape.type === 'marker' ? 1.3 : 0.6);
+    for (let i = 1; i < shape.points.length; i++) {
+      const a = shape.points[i - 1];
+      const b = shape.points[i];
+      if (distanceToSegment(p.x, p.y, a.x, a.y, b.x, b.y) <= limit) return true;
+    }
+    const first = shape.points[0];
+    return Math.hypot(p.x - first.x, p.y - first.y) <= limit;
+  }
+  if (shape.type === 'line' || shape.type === 'arrow') {
+    return distanceToSegment(p.x, p.y, shape.x1, shape.y1, shape.x2, shape.y2) <= radius + (shape.width || 4);
+  }
+  if (shape.type === 'text') {
+    const width = shape.w || shape.text.length * shape.size;
+    return p.x >= shape.x - radius && p.x <= shape.x + width + radius
+      && p.y >= shape.y - radius && p.y <= shape.y + shape.size * 1.25 + radius;
+  }
+  return p.x >= shape.x - radius && p.x <= shape.x + shape.w + radius
+    && p.y >= shape.y - radius && p.y <= shape.y + shape.h + radius;
+}
+
+function eraseAt(p, radius) {
+  const before = shapes.length;
+  shapes = shapes.filter((shape) => !shapeHit(shape, p, radius));
+  return shapes.length !== before;
 }
 
 canvas.addEventListener('mousedown', (event) => {
@@ -200,12 +309,15 @@ canvas.addEventListener('mousedown', (event) => {
     return;
   }
   const width = stroke * k;
-  if (tool === 'pen') {
-    drawing = { type: 'pen', points: [p], color, width, k };
-  } else if (tool === 'arrow') {
-    drawing = { type: 'arrow', x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width, k };
-  } else if (tool === 'mosaic') {
-    drawing = { type: 'mosaic', ox: p.x, oy: p.y, x: p.x, y: p.y, w: 0, h: 0, block: 12 * k };
+  if (tool === 'eraser') {
+    drawing = { type: 'eraser', points: [p], radius: 10 * k, k, erased: false };
+    drawing.erased = eraseAt(p, drawing.radius);
+  } else if (tool === 'pen' || tool === 'marker') {
+    drawing = { type: tool, points: [p], color, width, k };
+  } else if (tool === 'arrow' || tool === 'line') {
+    drawing = { type: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width, k };
+  } else if (tool === 'mosaic' || tool === 'blur') {
+    drawing = { type: tool, ox: p.x, oy: p.y, x: p.x, y: p.y, w: 0, h: 0, block: (tool === 'mosaic' ? 12 : 10) * k };
   } else {
     drawing = { type: tool, ox: p.x, oy: p.y, x: p.x, y: p.y, w: 0, h: 0, color, width, k };
   }
@@ -215,13 +327,31 @@ canvas.addEventListener('mousedown', (event) => {
 window.addEventListener('mousemove', (event) => {
   if (!drawing) return;
   const p = point(event);
-  if (drawing.type === 'pen') {
+  if (drawing.type === 'pen' || drawing.type === 'marker') {
     const last = drawing.points[drawing.points.length - 1];
     if (Math.hypot(p.x - last.x, p.y - last.y) >= 1.2 * drawing.k) {
       drawing.points.push(p);
       render();
     }
-  } else if (drawing.type === 'arrow') {
+  } else if (drawing.type === 'eraser') {
+    const last = drawing.points[drawing.points.length - 1];
+    const distance = Math.hypot(p.x - last.x, p.y - last.y);
+    if (distance >= 1.5 * drawing.k) {
+      // 沿拖动路径采样，快速划过时也能擦到途经的标注。
+      const steps = Math.max(1, Math.ceil(distance / Math.max(1, drawing.radius * 0.5)));
+      let hit = false;
+      for (let i = 1; i <= steps; i++) {
+        const sample = {
+          x: last.x + (p.x - last.x) * i / steps,
+          y: last.y + (p.y - last.y) * i / steps
+        };
+        if (eraseAt(sample, drawing.radius)) hit = true;
+      }
+      drawing.points.push(p);
+      if (hit) drawing.erased = true;
+      render();
+    }
+  } else if (drawing.type === 'arrow' || drawing.type === 'line') {
     drawing.x2 = p.x;
     drawing.y2 = p.y;
     render();
@@ -239,8 +369,14 @@ window.addEventListener('mouseup', (event) => {
   if (!drawing || event.button !== 0) return;
   const shape = drawing;
   drawing = null;
-  if (meaningful(shape)) push(shape);
-  else render();
+  if (shape.type === 'eraser') {
+    if (shape.erased) commit();
+    else render();
+  } else if (meaningful(shape)) {
+    push(shape);
+  } else {
+    render();
+  }
 });
 
 textInput.addEventListener('keydown', (event) => {
@@ -369,7 +505,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     closeEditor();
   } else if (!mod && !event.altKey) {
-    const tools = { r: 'rect', o: 'ellipse', a: 'arrow', p: 'pen', t: 'text', m: 'mosaic' };
+    const tools = { r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', p: 'pen', h: 'marker', t: 'text', m: 'mosaic', b: 'blur', e: 'eraser' };
     if (tools[key]) selectTool(tools[key]);
   }
 });
