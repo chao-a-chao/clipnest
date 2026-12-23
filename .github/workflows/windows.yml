@@ -44,6 +44,13 @@ jobs:
           }
       - name: Test synthetic Windows acceptance fixtures
         run: ./scripts/test-windows-acceptance.ps1
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          shared-key: clipnest-${{ runner.os }}-${{ runner.arch }}-release-v1
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Run native Rust tests on Windows
         run: cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
       - name: Prepare Tauri packaging tool

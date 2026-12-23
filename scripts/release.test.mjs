@@ -116,3 +116,18 @@ test('单独手动运行 CI 只准备候选，既不调用发行任务，也不�
   // 默认分支推送可能匹配 Pages 路径，不能用一次 main 推送冒充独立验证。
   assert.match(pages,/^  push:\s+branches: \[main\]\s+paths:/m);
 });
+
+test('三端 Rust 构建在首次 cargo 命令前恢复依赖缓存，仅 main 保存缓存',()=>{
+  const ci=readFileSync(new URL('ci.yml',workflows),'utf8');
+  for (const wf of [ci,release,windows]) {
+    const cache=wf.indexOf('- name: Restore Rust build cache');
+    assert.ok(cache>=0,'缺少 Restore Rust build cache 步骤');
+    assert.ok(cache<wf.indexOf('cargo test'),'缓存恢复必须在首次 cargo test 之前');
+    assert.match(wf,/uses: Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2\.9\.3/);
+    assert.match(wf,/workspaces: src-tauri -> target/);
+    assert.match(wf,/shared-key: clipnest-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-release-v1/);
+    assert.match(wf,/cache-bin: false/);
+    assert.match(wf,/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
+    assert.doesNotMatch(wf,/cache-(?:key|version)|save-if: true/);
+  }
+});
