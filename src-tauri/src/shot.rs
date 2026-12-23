@@ -1,6 +1,7 @@
 // 截图工具：选区、标注编辑与桌面固定。图片只在本机临时目录流转，不上传网络。
 use crate::{history::Content, panel, platform, SystemClipboard};
 use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Serialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -12,7 +13,8 @@ use std::{
     },
 };
 use tauri::{
-    webview::NewWindowResponse, AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder,
+    webview::NewWindowResponse, AppHandle, Emitter, LogicalPosition, LogicalSize, Manager,
+    WebviewUrl, WebviewWindowBuilder,
 };
 
 /// 面板进程持有的截图状态：源图、编辑图、固定窗口图片和仍在显示的重叠窗口。
@@ -371,14 +373,126 @@ pub fn shot_close_pin(app: AppHandle, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// 固定窗口按下时交给系统拖动，保持无边框窗口的原生移动手感。
-#[tauri::command]
-pub fn shot_drag_pin(app: AppHandle, id: String) -> Result<(), String> {
+/// 固定窗口的逻辑坐标与尺寸，供前端拖动时计算新位置。
+#[derive(Serialize)]
+pub struct PinBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn pin_window(app: &AppHandle, id: &str) -> Result<tauri::WebviewWindow, String> {
     let label = format!("pin-{id}");
-    let window = app
-        .get_webview_window(&label)
-        .ok_or("固定窗口已关闭")?;
-    window.start_dragging().map_err(|_| "无法移动窗口".into())
+    app.get_webview_window(&label).ok_or_else(|| "固定窗口已关闭".into())
+}
+
+/// 读取固定窗口当前的位置与尺寸（逻辑像素）。
+#[tauri::command]
+pub fn shot_pin_bounds(app: AppHandle, id: String) -> Result<PinBounds, String> {
+    let window = pin_window(&app, &id)?;
+    let scale = window.scale_factor().map_err(|_| "无法读取窗口缩放")?;
+    let size = window
+        .inner_size()
+        .map_err(|_| "无法读取窗口尺寸")?
+        .to_logical::<f64>(scale);
+    let pos = window
+        .outer_position()
+        .map_err(|_| "无法读取窗口位置")?
+        .to_logical::<f64>(scale);
+    Ok(PinBounds {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+    })
+}
+
+/// 按前端计算好的屏幕坐标移动固定窗口，保证鼠标拖动跟手且不丢失事件。
+#[tauri::command]
+pub fn shot_move_pin(app: AppHandle, id: String, x: f64, y: f64) -> Result<(), String> {
+    if !x.is_finite() || !y.is_finite() {
+        return Err("窗口位置无效".into());
+    }
+    let window = pin_window(&app, &id)?;
+    window
+        .set_position(LogicalPosition::new(x, y))
+        .map_err(|_| "无法移动固定窗口".into())
+}
+
+/// 固定窗口缩放下限与上限（逻辑像素），保持图片宽高比。
+const PIN_MIN_SIDE: f64 = 40.0;
+const PIN_MAX_SIDE: f64 = 4096.0;
+
+/// 计算缩放后的固定窗口位置与尺寸：保持宽高比、限制在最小/最大边长内，并让锚点下的画面保持不动。
+pub fn resize_pin_box(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    factor: f64,
+    anchor_x: f64,
+    anchor_y: f64,
+) -> (f64, f64, f64, f64) {
+    let width = width.max(1.0);
+    let height = height.max(1.0);
+    if !factor.is_finite() || factor <= 0.0 {
+        return (x, y, width, height);
+    }
+    // 同时约束宽高：先求允许的缩放范围，再把本次比例夹在其中。
+    let min_factor = (PIN_MIN_SIDE / width).max(PIN_MIN_SIDE / height);
+    let max_factor = (PIN_MAX_SIDE / width).min(PIN_MAX_SIDE / height);
+    if min_factor > max_factor {
+        return (x, y, width, height);
+    }
+    let factor = factor.clamp(min_factor, max_factor);
+    if (factor - 1.0).abs() < 1e-4 {
+        return (x, y, width, height);
+    }
+    let new_width = width * factor;
+    let new_height = height * factor;
+    let ax = if anchor_x.is_finite() { anchor_x.clamp(0.0, 1.0) } else { 0.5 };
+    let ay = if anchor_y.is_finite() { anchor_y.clamp(0.0, 1.0) } else { 0.5 };
+    let new_x = x + (width - new_width) * ax;
+    let new_y = y + (height - new_height) * ay;
+    (new_x, new_y, new_width, new_height)
+}
+
+/// 按比例缩放固定窗口，并以指针在窗口内的相对位置为锚点，让指针下的画面保持不动。
+#[tauri::command]
+pub fn shot_resize_pin(
+    app: AppHandle,
+    id: String,
+    factor: f64,
+    anchor_x: f64,
+    anchor_y: f64,
+) -> Result<(), String> {
+    if !factor.is_finite() || factor <= 0.0 {
+        return Err("缩放比例无效".into());
+    }
+    let window = pin_window(&app, &id)?;
+    let scale = window.scale_factor().map_err(|_| "无法读取窗口缩放")?;
+    let size = window
+        .inner_size()
+        .map_err(|_| "无法读取窗口尺寸")?
+        .to_logical::<f64>(scale);
+    let pos = window
+        .outer_position()
+        .map_err(|_| "无法读取窗口位置")?
+        .to_logical::<f64>(scale);
+    let (x, y, new_width, new_height) = resize_pin_box(
+        pos.x, pos.y, size.width, size.height, factor, anchor_x, anchor_y,
+    );
+    if (new_width - size.width.max(1.0)).abs() < 0.01 && (new_height - size.height.max(1.0)).abs() < 0.01 {
+        return Ok(());
+    }
+    window
+        .set_size(LogicalSize::new(new_width, new_height))
+        .map_err(|_| "无法调整固定窗口大小")?;
+    window
+        .set_position(LogicalPosition::new(x, y))
+        .map_err(|_| "无法移动固定窗口")?;
+    Ok(())
 }
 
 /// 把编辑后的图片写入系统剪贴板，不进入剪贴板历史。
@@ -462,5 +576,26 @@ mod tests {
         assert_eq!(safe_name(Some("a/b\\c")), "abc.png");
         assert_eq!(safe_name(Some("  ...  ")), "ClipNest-截图.png");
         assert_eq!(safe_name(Some("shot.PNG")), "shot.PNG");
+    }
+
+    #[test]
+    fn pin_resize_keeps_ratio_and_anchor() {
+        // 中心锚点放大 1.25 倍：位置向左上各偏移四分之一增量，宽高比不变。
+        let (x, y, w, h) = resize_pin_box(100.0, 120.0, 300.0, 200.0, 1.25, 0.5, 0.5);
+        assert!((w - 375.0).abs() < 1e-6 && (h - 250.0).abs() < 1e-6);
+        assert!((x - 62.5).abs() < 1e-6 && (y - 95.0).abs() < 1e-6);
+        // 以指针为锚点（左上角）：窗口位置不动。
+        let (x, y, w, h) = resize_pin_box(100.0, 120.0, 300.0, 200.0, 0.5, 0.0, 0.0);
+        assert!((x - 100.0).abs() < 1e-6 && (y - 120.0).abs() < 1e-6);
+        assert!((w - 150.0).abs() < 1e-6 && (h - 100.0).abs() < 1e-6);
+        // 缩放下限：边长不会小于 40。
+        let (_, _, w, h) = resize_pin_box(0.0, 0.0, 300.0, 200.0, 0.01, 0.5, 0.5);
+        assert!((w - 60.0).abs() < 1e-6 && (h - 40.0).abs() < 1e-6);
+        // 放大上限：最长边不超过 4096。
+        let (_, _, w, h) = resize_pin_box(0.0, 0.0, 300.0, 200.0, 100.0, 0.5, 0.5);
+        assert!((w - 4096.0).abs() < 1e-6 && (h - 4096.0 * 200.0 / 300.0).abs() < 1e-6);
+        // 非法比例保持原样。
+        assert_eq!(resize_pin_box(1.0, 2.0, 30.0, 20.0, 0.0, 0.5, 0.5), (1.0, 2.0, 30.0, 20.0));
+        assert_eq!(resize_pin_box(1.0, 2.0, 30.0, 20.0, f64::NAN, 0.5, 0.5), (1.0, 2.0, 30.0, 20.0));
     }
 }

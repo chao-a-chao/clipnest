@@ -23,7 +23,7 @@ assert.ok(browser, '找不到用于界面测试的浏览器，请指定 CHROMIUM
 function bridge() {
   const fixture = window.fixture = {
     calls: [], ready: false, editor: null, pin: null, copy: null, save: null,
-    closePin: null, dragPin: null, close: null, cancelled: 0
+    closePin: null, movePin: null, resizePin: null, resizeCount: 0, close: null, cancelled: 0
   };
   function makePng(width, height) {
     const canvas = document.createElement('canvas');
@@ -61,7 +61,9 @@ function bridge() {
           case 'shot_save': fixture.save = args; return '/tmp/ClipNest-截图.png';
           case 'shot_pin_image': return makePng(300, 200);
           case 'shot_close_pin': fixture.closePin = args; return;
-          case 'shot_drag_pin': fixture.dragPin = args; return;
+          case 'shot_pin_bounds': return { x: 100, y: 120, width: 300, height: 200 };
+          case 'shot_move_pin': fixture.movePin = args; return;
+          case 'shot_resize_pin': fixture.resizePin = args; fixture.resizeCount += 1; return;
           default: throw Error('意外调用 ' + cmd);
         }
       }
@@ -250,13 +252,48 @@ async function exercise() {
       if (scenario.action === 'escape') {
         key(window, 'Escape');
         await sleep(20);
-        check(f.closePin?.id === '7' && !f.dragPin, 'Esc 未关闭固定窗口');
+        check(f.closePin?.id === '7' && !f.movePin, 'Esc 未关闭固定窗口');
       } else {
-        mouse(img, 'mousedown', 50, 50);
+        // 图片必须真正接收鼠标事件：pointer-events:none 会让拖动与双击全部失效。
+        const rect = img.getBoundingClientRect();
+        check(document.elementFromPoint(rect.width / 2, rect.height / 2) === img, '固定图片无法接收鼠标事件');
+        const startX = 500;
+        const startY = 400;
+        mouse(img, 'mousedown', 50, 50, { screenX: startX, screenY: startY, buttons: 1 });
         await sleep(20);
-        check(f.dragPin?.id === '7' && !f.closePin, '首次按下未开始拖动');
+        check(!f.closePin, '首次按下误关闭');
+        mouse(window, 'mousemove', 90, 80, { screenX: startX + 40, screenY: startY + 30, buttons: 1 });
+        await sleep(20);
+        check(f.movePin?.id === '7' && f.movePin.x === 140 && f.movePin.y === 150,
+          '拖动未移动窗口 ' + JSON.stringify(f.movePin));
+        mouse(window, 'mouseup', 90, 80, { screenX: startX + 40, screenY: startY + 30, buttons: 0 });
+        await sleep(20);
+        // 松开后悬停移动不应继续带动窗口。
+        f.movePin = null;
+        mouse(window, 'mousemove', 120, 100, { screenX: startX + 70, screenY: startY + 50, buttons: 0 });
+        await sleep(20);
+        check(!f.movePin, '松开鼠标后仍移动窗口');
+        // 滚轮：向上放大、向下缩小，并以指针位置为锚点。
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        window.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: -100, clientX: width / 2, clientY: height / 2, bubbles: true, cancelable: true
+        }));
+        await sleep(40);
+        check(f.resizePin?.id === '7' && f.resizePin.factor > 1
+          && Math.abs(f.resizePin.anchorX - 0.5) < 0.01 && Math.abs(f.resizePin.anchorY - 0.5) < 0.01,
+          '向上滚动未放大 ' + JSON.stringify(f.resizePin));
+        f.resizePin = null;
+        window.dispatchEvent(new WheelEvent('wheel', {
+          deltaY: 100, clientX: width / 4, clientY: height / 4, bubbles: true, cancelable: true
+        }));
+        await sleep(40);
+        check(f.resizePin?.id === '7' && f.resizePin.factor < 1
+          && Math.abs(f.resizePin.anchorX - 0.25) < 0.02 && Math.abs(f.resizePin.anchorY - 0.25) < 0.02,
+          '向下滚动未缩小或锚点错误 ' + JSON.stringify(f.resizePin));
+        // 双击关闭（第二次按下在 380ms 内）。
         await sleep(60);
-        mouse(img, 'mousedown', 50, 50);
+        mouse(img, 'mousedown', 50, 50, { screenX: startX, screenY: startY, buttons: 1 });
         await sleep(20);
         check(f.closePin?.id === '7', '双击未关闭固定窗口');
       }

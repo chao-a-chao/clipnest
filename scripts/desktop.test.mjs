@@ -72,4 +72,11 @@ test('截图页面与资源齐全，工具栏、画布和固定窗口控件存�
   assert.ok(editor.includes('src="editor.js"'));
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
   assert.ok(pin.includes('id="pinImg"') && pin.includes('id="pinHint"') && pin.includes('src="pin.js"'));
+  assert.ok(pin.includes('滚轮缩放'),'pin.html hint should mention wheel zoom');
+  const pinScript=await readFile(new URL('../build/desktop/pin.js',import.meta.url),'utf8');
+  for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotClosePin'])
+    assert.ok(pinScript.includes(call),'pin.js missing '+call);
+  const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
+  const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';
+  assert.ok(pinImgRule && !/pointer-events\s*:\s*none/.test(pinImgRule),'#pinImg must receive mouse events');
 });

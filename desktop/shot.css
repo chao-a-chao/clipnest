@@ -241,14 +241,18 @@ button { font: inherit; color: inherit; }
   position: relative;
   background: #000;
   cursor: move;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
 }
 #pinImg {
   display: block;
   width: 100vw;
   height: 100vh;
   object-fit: fill;
-  pointer-events: none;
   -webkit-user-drag: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .pin-hint {
   position: absolute;
