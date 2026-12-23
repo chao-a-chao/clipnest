@@ -281,7 +281,7 @@ pub fn shot_pin(
         format!("无法固定截图：{error}")
     })?;
     mark_open(&app, &label);
-    let _ = platform::elevate_overlay(&window);
+    let _ = platform::elevate_pin(&window);
     let _ = window.show();
     let _ = window.set_focus();
     if let Some(capture) = app.get_webview_window("capture") {
@@ -462,7 +462,7 @@ pub fn shot_pin_top(app: AppHandle, id: String, top: bool) -> Result<(), String>
         .set_always_on_top(top)
         .map_err(|_| "无法切换置顶状态")?;
     if top {
-        let _ = platform::elevate_overlay(&window);
+        let _ = platform::elevate_pin(&window);
     }
     Ok(())
 }

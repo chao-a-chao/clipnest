@@ -124,16 +124,30 @@ extern "C" {
     fn CGRequestScreenCaptureAccess() -> bool;
 }
 
-/// 抬高选区与固定窗口的层级，使其覆盖菜单栏与 Dock；关闭失焦隐藏以免切换应用时消失。
-pub fn elevate_overlay(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+/// 截图选区需要盖住菜单栏与 Dock，层级高于系统右键菜单（NSPopUpMenuWindowLevel = 101）。
+const OVERLAY_LEVEL: isize = 1000;
+/// 贴图窗口保持「始终置顶」，但必须低于系统右键菜单，否则原生菜单会被贴图遮住。
+const PIN_LEVEL: isize = 25;
+
+fn set_window_level(window: &tauri::WebviewWindow, level: isize) -> tauri::Result<()> {
     use objc2::msg_send;
     let raw = window.ns_window()?;
     unsafe {
         let panel = &*raw.cast::<NSWindow>();
-        let _: () = msg_send![panel, setLevel: 1000isize];
+        let _: () = msg_send![panel, setLevel: level];
         let _: () = msg_send![panel, setHidesOnDeactivate: false];
     }
     Ok(())
+}
+
+/// 抬高选区窗口层级，使其覆盖菜单栏与 Dock；关闭失焦隐藏以免切换应用时消失。
+pub fn elevate_overlay(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    set_window_level(window, OVERLAY_LEVEL)
+}
+
+/// 贴图窗口置顶但不遮挡系统菜单（右键菜单层级为 101，高于此层级）。
+pub fn elevate_pin(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    set_window_level(window, PIN_LEVEL)
 }
 
 /// 查询或请求录屏权限；未授权时由系统弹窗把 ClipNest 加入授权列表。

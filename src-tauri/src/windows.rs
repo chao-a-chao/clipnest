@@ -74,6 +74,11 @@ pub fn elevate_overlay(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Windows 贴图窗口沿用普通置顶层级，原生菜单不会被遮挡。
+pub fn elevate_pin(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    Ok(())
+}
+
 /// Windows 截图不需要单独授权。
 pub fn screen_permission(_request: bool) -> bool {
     true
