@@ -58,25 +58,31 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
   assert.ok(page.includes('data-shot') && page.includes('data-shot-key'));
 });
 
-test('截图页面与资源齐全，工具栏、画布和固定窗口控件存在', async ()=>{
+test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图工具条存在', async ()=>{
   const capture=await readFile(new URL('../build/desktop/capture.html',import.meta.url),'utf8');
-  for(const id of ['shot','shade','sel','selSize','hint','bar','shotEdit','shotPin','shotCopy','shotReset','shotCancel'])
+  for(const id of ['shot','annot','shade','sel','selSize','shapeSel','magnifier','magCanvas','magPos','magColor','magSize',
+    'hint','bar','shotTools','toolColor','toolWidth','colorPop','widthPop','shotColors','shotWidths',
+    'shotUndo','shotRedo','shotPin','shotSave','shotCopy','shotCancel','textInput','toast'])
     assert.ok(capture.includes('id="'+id+'"'),'capture.html missing '+id);
+  for(const tool of ['select','rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
+    assert.ok(capture.includes('data-tool="'+tool+'"'),'capture.html missing tool '+tool);
   assert.ok(capture.includes('src="capture.js"') && capture.includes('href="shot.css"'));
-  const editor=await readFile(new URL('../build/desktop/editor.html',import.meta.url),'utf8');
-  for(const id of ['editorBar','editorTools','editorColors','editorWidths','editorUndo','editorRedo',
-    'editorCopy','editorSave','editorPin','editorClose','stage','canvas','textInput'])
-    assert.ok(editor.includes('id="'+id+'"'),'editor.html missing '+id);
-  for(const tool of ['rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
-    assert.ok(editor.includes('data-tool="'+tool+'"'),'editor.html missing tool '+tool);
-  assert.ok(editor.includes('src="editor.js"'));
+  assert.ok(!capture.includes('editor.js'),'capture.html should not reference a separate editor page');
+  const captureScript=await readFile(new URL('../build/desktop/capture.js',import.meta.url),'utf8');
+  for(const call of ['shotSource','shotOverlayReady','shotCopy','shotSave','shotPin','shotCancel'])
+    assert.ok(captureScript.includes(call),'capture.js missing '+call);
+  assert.ok(!captureScript.includes('shotOpenEditor'),'capture.js should annotate in place');
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
-  assert.ok(pin.includes('id="pinImg"') && pin.includes('id="pinHint"') && pin.includes('src="pin.js"'));
-  assert.ok(pin.includes('滚轮缩放') && pin.includes('右键'),'pin.html hint should mention wheel zoom and context menu');
+  for(const id of ['pinImg','pinBar','pinHint','opacityPop','opacityRange','opacityValue','pinTopBtn'])
+    assert.ok(pin.includes('id="'+id+'"'),'pin.html missing '+id);
+  for(const action of ['rotate','fliph','flipv','opacity','through','top','reset','copy','save','close'])
+    assert.ok(pin.includes('data-action="'+action+'"'),'pin.html missing action '+action);
+  assert.ok(pin.includes('src="pin.js"'));
   const pinScript=await readFile(new URL('../build/desktop/pin.js',import.meta.url),'utf8');
   for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotSwapPin','shotPinTop','shotPinThrough','shotPinMenu','shotClosePin'])
     assert.ok(pinScript.includes(call),'pin.js missing '+call);
   const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
   const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';
   assert.ok(pinImgRule && !/pointer-events\s*:\s*none/.test(pinImgRule),'#pinImg must receive mouse events');
+  assert.ok(/\.pin-bar\s*\{/.test(shotCss) && /\.magnifier\s*\{/.test(shotCss),'shot.css missing pin toolbar or magnifier');
 });

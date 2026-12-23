@@ -18,11 +18,10 @@ use tauri::{
     WebviewUrl, WebviewWindowBuilder,
 };
 
-/// 面板进程持有的截图状态：源图、编辑图、固定窗口图片和仍在显示的重叠窗口。
+/// 面板进程持有的截图状态：源图、固定窗口图片和仍在显示的重叠窗口。
 #[derive(Default)]
 pub struct Shots {
     source: Mutex<Option<PathBuf>>,
-    editor: Mutex<Option<PathBuf>>,
     pins: Mutex<HashMap<String, PathBuf>>,
     overlays: Mutex<HashSet<String>>,
     seq: AtomicU64,
@@ -137,19 +136,13 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             let _ = fs::remove_file(path);
         }
     }
-    // 新截图会先销毁旧编辑窗口再写入新文件；只有窗口确实不存在时才清理当前编辑图。
-    if label == "editor" && app.get_webview_window("editor").is_none() {
-        if let Some(path) = shots.editor.lock().unwrap().take() {
-            let _ = fs::remove_file(path);
-        }
-    }
-    // 选区与编辑窗口都关闭后即可恢复主界面；桌面固定窗口可以继续留在屏幕上。
+    // 选区窗口关闭后即可恢复主界面；桌面贴图窗口可以继续留在屏幕上。
     let editing = shots
         .overlays
         .lock()
         .unwrap()
         .iter()
-        .any(|label| label == "capture" || label == "editor");
+        .any(|label| label == "capture");
     if !editing {
         restore_origin(app);
     }
@@ -236,68 +229,10 @@ pub fn shot_cancel(app: AppHandle) {
     }
 }
 
-/// 关闭指定的截图重叠窗口，只允许选区与编辑窗口。
-#[tauri::command]
-pub fn shot_close(app: AppHandle, label: String) -> Result<(), String> {
-    if label != "capture" && label != "editor" {
-        return Err("窗口不可关闭".into());
-    }
-    if let Some(window) = app.get_webview_window(&label) {
-        window.destroy().map_err(|_| "无法关闭窗口")?;
-    }
-    Ok(())
-}
+/// 贴图窗口为投影预留的透明边距（逻辑像素），与 desktop/pin.js 的 PAD 保持一致。
+const PIN_PAD: f64 = 14.0;
 
-/// 打开标注编辑窗口，并把选区裁剪图写入临时文件。
-#[tauri::command]
-pub fn shot_open_editor(
-    app: AppHandle,
-    data_url: String,
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-) -> Result<(), String> {
-    let bytes = decode_png(&data_url)?;
-    let shots = app.state::<Shots>();
-    if let Some(old) = app.get_webview_window("editor") {
-        let _ = old.destroy();
-    }
-    let dir = prepare_dir()?;
-    let seq = shots.seq.fetch_add(1, Ordering::Relaxed) + 1;
-    let path = dir.join(format!("editor-{seq}.png"));
-    write_private(&path, &bytes)?;
-    *shots.editor.lock().unwrap() = Some(path);
-    let window = WebviewWindowBuilder::new(&app, "editor", WebviewUrl::App("editor.html".into()))
-        .title("ClipNest 截图编辑")
-        .inner_size(width.max(320.), height.max(220.))
-        .position(x, y)
-        .decorations(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .shadow(true)
-        .focused(true)
-        .on_navigation(panel::internal)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .build()
-        .map_err(|error| format!("无法打开编辑窗口：{error}"))?;
-    mark_open(&app, "editor");
-    let _ = platform::elevate_overlay(&window);
-    let _ = window.show();
-    let _ = window.set_focus();
-    if let Some(capture) = app.get_webview_window("capture") {
-        let _ = capture.destroy();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn shot_editor_image(shots: tauri::State<'_, Shots>) -> Result<String, String> {
-    load_url(shots.editor.lock().unwrap().clone())
-}
-
-/// 把图片固定到桌面：创建无边框透明置顶窗口，支持拖动、滚轮缩放、旋转、翻转、半透明与鼠标穿透。
+/// 把图片贴到桌面（Snipaste 式贴图）：创建带透明边距的无边框置顶窗口，页面负责阴影、悬停工具条与各种变换。
 #[tauri::command]
 pub fn shot_pin(
     app: AppHandle,
@@ -306,7 +241,6 @@ pub fn shot_pin(
     y: f64,
     width: f64,
     height: f64,
-    from_editor: Option<bool>,
 ) -> Result<String, String> {
     let bytes = decode_png(&data_url)?;
     let dir = prepare_dir()?;
@@ -316,14 +250,16 @@ pub fn shot_pin(
     let path = dir.join(format!("{label}.png"));
     write_private(&path, &bytes)?;
     shots.pins.lock().unwrap().insert(id.clone(), path);
+    let image_w = width.max(40.0);
+    let image_h = height.max(40.0);
     let window = WebviewWindowBuilder::new(
         &app,
         &label,
         WebviewUrl::App("pin.html".into()),
     )
     .title("ClipNest 截图")
-    .inner_size(width.max(40.), height.max(40.))
-    .position(x, y)
+    .inner_size(image_w + PIN_PAD * 2.0, image_h + PIN_PAD * 2.0)
+    .position(x - PIN_PAD, y - PIN_PAD)
     .decorations(false)
     .transparent(true)
     .always_on_top(true)
@@ -348,13 +284,8 @@ pub fn shot_pin(
     let _ = platform::elevate_overlay(&window);
     let _ = window.show();
     let _ = window.set_focus();
-    let source = if from_editor.unwrap_or(false) {
-        app.get_webview_window("editor")
-    } else {
-        app.get_webview_window("capture")
-    };
-    if let Some(old) = source {
-        let _ = old.destroy();
+    if let Some(capture) = app.get_webview_window("capture") {
+        let _ = capture.destroy();
     }
     Ok(id)
 }

@@ -798,7 +798,7 @@ pub fn run() {
                     schedule_blur_hide(app.clone());
                 }
                 WindowEvent::Destroyed
-                    if label == "capture" || label == "editor" || label.starts_with("pin-") =>
+                    if label == "capture" || label.starts_with("pin-") =>
                 {
                     crate::shot::on_destroyed(app, label);
                 }
@@ -868,9 +868,6 @@ pub fn run() {
             crate::shot::shot_source,
             crate::shot::shot_overlay_ready,
             crate::shot::shot_cancel,
-            crate::shot::shot_close,
-            crate::shot::shot_open_editor,
-            crate::shot::shot_editor_image,
             crate::shot::shot_pin,
             crate::shot::shot_pin_image,
             crate::shot::shot_close_pin,

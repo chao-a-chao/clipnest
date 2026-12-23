@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.11.0</span> · <span data-released>2026-12-23</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.12.0</span> · <span data-released>2026-12-23</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.11.0</span></span>
+        <span>当前版本 <span data-version>v0.12.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -290,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.11.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.12.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.11.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.12.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -372,14 +372,14 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.11.0</strong>
+        <strong data-version>v0.12.0</strong>
         <span data-released>2026-12-23</span>
       </div>
       <ul>
-        <li>固定到桌面的截图升级为透明置顶窗口：支持旋转 90°、水平 / 垂直翻转、半透明（100% / 75% / 50% / 25% / 10%）、始终置顶开关与鼠标穿透；穿透后可从托盘菜单「恢复鼠标穿透的截图」关闭。</li>
-        <li>固定截图右键打开原生菜单：复制图片、另存为 PNG、旋转 90°、水平翻转、垂直翻转、不透明度、始终置顶、鼠标穿透、重置缩放、关闭；键盘 <code>R</code> / <code>H</code> / <code>V</code> / <code>[</code> / <code>]</code> 同样可用。</li>
-        <li>标注编辑扩充到 10 种工具：矩形、椭圆、线条、箭头、铅笔、马克笔、文字、马赛克、高斯模糊、橡皮擦（快捷键 <code>R</code> / <code>O</code> / <code>L</code> / <code>A</code> / <code>P</code> / <code>H</code> / <code>T</code> / <code>M</code> / <code>B</code> / <code>E</code>），撤销 / 重做可回退擦除与每一步绘制。</li>
-        <li>高斯模糊采用局部采样平滑，不依赖 WebView 滤镜；橡皮擦只擦除已绘制的标注，不影响底图。</li>
+        <li>截图与标注改为 Snipaste 式就地操作：框选后直接在冻结画面上标注，不再另开编辑窗口；选区带 8 个手柄可调整，按住空格拖动或方向键移动，放大镜实时显示像素坐标、颜色与选区尺寸。</li>
+        <li>工具栏吸附在选区下方：选择、矩形、椭圆、线条、箭头、铅笔、马克笔、文字、马赛克、高斯模糊、橡皮擦共 10 种标注，颜色面板与三档粗细，多步撤销 / 重做；马赛克与高斯模糊改为笔刷描边，选择工具可点选、拖动、缩放标注并按 <code>Delete</code> 删除。</li>
+        <li>贴图窗口带投影和悬停工具条：旋转、水平 / 垂直翻转、不透明度滑块、鼠标穿透、始终置顶、实际大小、复制、保存、关闭；滚轮缩放实时显示百分比，<code>Ctrl</code> + 滚轮调整不透明度，双击或 <code>Esc</code> 关闭。</li>
+        <li>移除独立编辑窗口，截图、标注、复制、保存与贴图全部在同一冻结画面完成。</li>
       </ul>
     </div>
   </div>

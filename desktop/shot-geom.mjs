@@ -1,4 +1,4 @@
-// 截图窗口的纯几何计算：选区归一化、工具栏定位、裁剪像素映射、编辑与固定窗口布局。
+// 截图窗口的纯几何计算：选区归一化、工具栏定位、裁剪像素映射、选区调整、放大镜与标注图形变换。
 // 不依赖 DOM，可在 Node 测试中直接验证。
 
 /** 把拖动起止点归一化为窗口内矩形，并限制在窗口边界内。 */
@@ -32,30 +32,6 @@ export function cropBox(rect, naturalW, naturalH, displayW, displayH) {
   return { sx, sy, sw, sh };
 }
 
-/** 编辑窗口顶部工具栏高度（逻辑像素），与 src-tauri/src/shot.rs 的窗口尺寸约定一致。 */
-export const TOOLBAR_HEIGHT = 46;
-
-/**
- * 计算标注编辑窗口的尺寸与位置：优先按图片原始逻辑尺寸显示，超出屏幕可用区域时等比缩小；
- * 宽度不足时保留最小工具栏宽度（容纳十种标注工具、颜色、线宽与操作按钮），高度至少容纳工具栏与一段画布。
- */
-export function editorPlacement(rect, imageW, imageH, dpr, availW, availH, toolbar = TOOLBAR_HEIGHT, gap = 10) {
-  const maxW = Math.max(320, availW * 0.92);
-  const maxH = Math.max(240, availH * 0.92);
-  const naturalW = imageW / dpr;
-  const naturalH = imageH / dpr + toolbar;
-  const fit = Math.min(1, maxW / naturalW, maxH / naturalH);
-  const minW = Math.min(780, maxW);
-  const width = Math.max(minW, Math.min(Math.round(maxW), Math.round(naturalW * fit)));
-  const height = Math.max(220, Math.min(Math.round(maxH), Math.round(naturalH * fit)));
-  let x = rect.x;
-  let y = rect.y + rect.height + gap;
-  if (y + height > availH) y = rect.y - height - gap;
-  x = Math.max(0, Math.min(x, availW - width));
-  y = Math.max(0, Math.min(y, availH - height));
-  return { x: Math.round(x), y: Math.round(y), width, height };
-}
-
 /** 固定窗口按截图的显示尺寸创建，并限制在屏幕可用区域内。 */
 export function pinPlacement(x, y, width, height, availW, availH) {
   const w = Math.max(40, Math.min(Math.round(width), availW));
@@ -66,4 +42,127 @@ export function pinPlacement(x, y, width, height, availW, availH) {
     width: w,
     height: h
   };
+}
+
+/** 拖动选区手柄调整矩形：按手柄方向移动对应边，保持最小尺寸并限制在窗口内。 */
+export function resizeRectByHandle(rect, handle, x, y, winW, winH, min = 4) {
+  let left = rect.x;
+  let top = rect.y;
+  let right = rect.x + rect.width;
+  let bottom = rect.y + rect.height;
+  const px = Math.max(0, Math.min(winW, x));
+  const py = Math.max(0, Math.min(winH, y));
+  if (handle.includes('w')) left = Math.min(px, right - min);
+  if (handle.includes('e')) right = Math.max(px, left + min);
+  if (handle.includes('n')) top = Math.min(py, bottom - min);
+  if (handle.includes('s')) bottom = Math.max(py, top + min);
+  left = Math.max(0, left);
+  top = Math.max(0, top);
+  right = Math.min(winW, right);
+  bottom = Math.min(winH, bottom);
+  if (right - left < min) {
+    if (handle.includes('w')) left = right - min;
+    else right = left + min;
+  }
+  if (bottom - top < min) {
+    if (handle.includes('n')) top = bottom - min;
+    else bottom = top + min;
+  }
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** 平移选区但不超过窗口边界。 */
+export function moveRect(rect, dx, dy, winW, winH) {
+  const x = Math.max(0, Math.min(Math.max(0, winW - rect.width), rect.x + dx));
+  const y = Math.max(0, Math.min(Math.max(0, winH - rect.height), rect.y + dy));
+  return { x, y, width: rect.width, height: rect.height };
+}
+
+/** 放大镜相对鼠标的位置：默认在右下，靠近窗口边缘时翻到另一侧并留在窗口内。 */
+export function magnifierPlacement(cx, cy, winW, winH, width = 132, height = 158, offset = 18, margin = 8) {
+  let x = cx + offset;
+  let y = cy + offset;
+  if (x + width > winW - margin) x = cx - width - offset;
+  if (y + height > winH - margin) y = cy - height - offset;
+  x = Math.max(margin, Math.min(x, winW - width - margin));
+  y = Math.max(margin, Math.min(y, winH - height - margin));
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
+/** 图形在窗口逻辑坐标下的外接矩形，用于选择框、拖拽与缩放。 */
+export function shapeBox(shape) {
+  if (shape.type === 'line' || shape.type === 'arrow') {
+    return {
+      x: Math.min(shape.x1, shape.x2),
+      y: Math.min(shape.y1, shape.y2),
+      width: Math.abs(shape.x2 - shape.x1),
+      height: Math.abs(shape.y2 - shape.y1)
+    };
+  }
+  if (shape.points) {
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const point of shape.points) {
+      minX = Math.min(minX, point.x);
+      minY = Math.min(minY, point.y);
+      maxX = Math.max(maxX, point.x);
+      maxY = Math.max(maxY, point.y);
+    }
+    if (!Number.isFinite(minX)) return { x: 0, y: 0, width: 0, height: 0 };
+    const width = shape.width || 4;
+    const pad = shape.type === 'mosaic' || shape.type === 'blur'
+      ? width / 2
+      : shape.type === 'marker' ? width * 1.3 : width / 2;
+    return { x: minX - pad, y: minY - pad, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2 };
+  }
+  return { x: shape.x, y: shape.y, width: shape.w || 0, height: shape.h || 0 };
+}
+
+/** 平移图形，返回新对象（选择工具拖动标注）。 */
+export function translateShape(shape, dx, dy) {
+  const next = JSON.parse(JSON.stringify(shape));
+  if (next.type === 'line' || next.type === 'arrow') {
+    next.x1 += dx;
+    next.y1 += dy;
+    next.x2 += dx;
+    next.y2 += dy;
+  } else if (next.points) {
+    for (const point of next.points) {
+      point.x += dx;
+      point.y += dy;
+    }
+  } else {
+    next.x += dx;
+    next.y += dy;
+  }
+  return next;
+}
+
+/** 把图形从原外接框缩放到新外接框，返回新对象（选择工具拖动手柄）。 */
+export function resizeShape(shape, from, to) {
+  const next = JSON.parse(JSON.stringify(shape));
+  const mapX = (x) => (from.width ? to.x + ((x - from.x) / from.width) * to.width : to.x);
+  const mapY = (y) => (from.height ? to.y + ((y - from.y) / from.height) * to.height : to.y);
+  if (next.type === 'line' || next.type === 'arrow') {
+    next.x1 = mapX(next.x1);
+    next.y1 = mapY(next.y1);
+    next.x2 = mapX(next.x2);
+    next.y2 = mapY(next.y2);
+  } else if (next.points) {
+    for (const point of next.points) {
+      point.x = mapX(point.x);
+      point.y = mapY(point.y);
+    }
+  } else {
+    next.x = mapX(next.x);
+    next.y = mapY(next.y);
+    next.w = Math.max(1, to.width);
+    next.h = Math.max(1, to.height);
+    if (next.type === 'text') {
+      next.size = Math.max(8, next.size * (from.height ? to.height / from.height : 1));
+    }
+  }
+  return next;
 }

@@ -3,13 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ClipNest 截图</title>
+  <title>ClipNest 贴图</title>
   <link rel="stylesheet" href="shot.css">
   <script src="release.js"></script>
 </head>
 <body class="pin-body">
   <img id="pinImg" alt="桌面固定截图" draggable="false">
-  <div id="pinHint" class="pin-hint">拖动移动 · 滚轮缩放 · 右键更多 · 双击关闭</div>
+  <div id="pinBar" class="pin-bar hidden" role="toolbar" aria-label="贴图工具">
+    <button type="button" data-action="rotate" title="旋转 90° (R)" aria-label="旋转 90°"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 11-2.3-5.6"/><path d="M20 4v5h-5"/></svg></button>
+    <button type="button" data-action="fliph" title="水平翻转 (H)" aria-label="水平翻转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18"/><path d="M8 7L4 12l4 5V7zM16 7l4 5-4 5V7z"/></svg></button>
+    <button type="button" data-action="flipv" title="垂直翻转 (V)" aria-label="垂直翻转"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18"/><path d="M7 8l5-4 5 4H7zM7 16l5 4 5-4H7z"/></svg></button>
+    <button type="button" data-action="opacity" id="pinOpacityBtn" title="不透明度 (Ctrl+滚轮)" aria-label="不透明度"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 010 16z" fill="currentColor" stroke="none"/></svg></button>
+    <button type="button" data-action="through" title="鼠标穿透" aria-label="鼠标穿透"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l11 7-5 1.2L14 17l-2 1-2.2-5.6L6 15V3z"/></svg></button>
+    <button type="button" data-action="top" id="pinTopBtn" title="始终置顶" aria-label="始终置顶" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/><path d="M12 14v7"/></svg></button>
+    <button type="button" data-action="reset" title="实际大小 (Ctrl+0)" aria-label="实际大小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <span class="pin-sep"></span>
+    <button type="button" data-action="copy" title="复制 (Ctrl+C)" aria-label="复制"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v9a2 2 0 002 2h2"/></svg></button>
+    <button type="button" data-action="save" title="保存 PNG (Ctrl+S)" aria-label="保存"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button>
+    <button type="button" data-action="close" title="关闭 (Esc)" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="opacityPop" class="pin-pop hidden">
+    <input type="range" id="opacityRange" min="10" max="100" step="5" value="100" aria-label="不透明度">
+    <span id="opacityValue">100%</span>
+  </div>
+  <div id="pinHint" class="pin-toast" role="status" aria-live="polite"></div>
   <script src="pin.js"></script>
 </body>
 </html>

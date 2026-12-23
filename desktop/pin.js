@@ -1,10 +1,16 @@
 (() => {
-  // 桌面固定窗口：按住拖动移动，滚轮缩放，右键菜单支持旋转、翻转、半透明、置顶与鼠标穿透，双击或 Esc 关闭。
+  // 桌面贴图（Snipaste 式）：带阴影的透明置顶窗口，悬停显示工具条，滚轮缩放（显示百分比），
+  // Ctrl+滚轮调不透明度，右键原生菜单，支持旋转、翻转、置顶与鼠标穿透，双击或 Esc 关闭。
   const native = window.ClipNestNative;
   const id = String(window.__SHOT_ID || '');
   const img = document.getElementById('pinImg');
+  const bar = document.getElementById('pinBar');
   const hint = document.getElementById('pinHint');
-  const DEFAULT_HINT = '拖动移动 · 滚轮缩放 · 右键更多 · 双击关闭';
+  const opacityPop = document.getElementById('opacityPop');
+  const opacityRange = document.getElementById('opacityRange');
+  const opacityValue = document.getElementById('opacityValue');
+  const topBtn = document.getElementById('pinTopBtn');
+  const PAD = 14;
   const state = { rotation: 0, flipH: false, flipV: false, opacity: 1, top: true, through: false };
   let baseSize = { width: 0, height: 0 };
   let sourceUrl = '';
@@ -12,27 +18,63 @@
   let closing = false;
   let drag = null;
   let zoom = 1;
+  let zoomScale = 1;
   let zooming = false;
   let anchor = { x: 0.5, y: 0.5 };
   let hintTimer = null;
+  let barTimer = null;
 
-  /** 短暂显示提示文字（菜单动作反馈、穿透状态等），随后淡出。 */
-  function flashHint(text, duration = 2600) {
+  function area() {
+    return {
+      width: Math.max(1, window.innerWidth - PAD * 2),
+      height: Math.max(1, window.innerHeight - PAD * 2)
+    };
+  }
+
+  function baseArea() {
+    const swapped = state.rotation % 180 !== 0;
+    const width = Math.max(1, (swapped ? baseSize.height : baseSize.width) - PAD * 2);
+    const height = Math.max(1, (swapped ? baseSize.width : baseSize.height) - PAD * 2);
+    return { width, height };
+  }
+
+  /** 短暂显示顶部提示（缩放百分比、不透明度、操作反馈），随后淡出。 */
+  function flashHint(text, duration = 2200) {
     hint.textContent = text;
-    hint.classList.remove('fade');
+    hint.classList.add('show');
     clearTimeout(hintTimer);
-    hintTimer = setTimeout(() => hint.classList.add('fade'), duration);
+    hintTimer = setTimeout(() => hint.classList.remove('show'), duration);
   }
 
   function applyView() {
     if (!img.naturalWidth) return;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    const box = area();
     const swapped = state.rotation % 180 !== 0;
-    img.style.width = (swapped ? height : width) + 'px';
-    img.style.height = (swapped ? width : height) + 'px';
+    img.style.width = (swapped ? box.height : box.width) + 'px';
+    img.style.height = (swapped ? box.width : box.height) + 'px';
     img.style.opacity = String(state.opacity);
     img.style.transform = `translate(-50%, -50%) rotate(${state.rotation}deg) scale(${state.flipH ? -1 : 1}, ${state.flipV ? -1 : 1})`;
+    topBtn.setAttribute('aria-pressed', String(state.top));
+  }
+
+  function showBar() {
+    if (state.through || closing) return;
+    bar.classList.remove('hidden');
+    clearTimeout(barTimer);
+  }
+
+  function hideBarSoon() {
+    clearTimeout(barTimer);
+    barTimer = setTimeout(() => {
+      bar.classList.add('hidden');
+      opacityPop.classList.add('hidden');
+    }, 650);
+  }
+
+  function syncOpacity() {
+    const percent = Math.round(state.opacity * 100);
+    opacityRange.value = String(percent);
+    opacityValue.textContent = percent + '%';
   }
 
   function close() {
@@ -65,7 +107,10 @@
 
   window.addEventListener('mousedown', (event) => {
     if (event.button !== 0 || closing) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('#pinBar') || target?.closest('#opacityPop')) return;
     event.preventDefault();
+    opacityPop.classList.add('hidden');
     const now = performance.now();
     // 380ms 内的第二次按下视为双击，直接关闭；第一次按下开始拖动。
     if (now - lastDown < 380) {
@@ -73,11 +118,12 @@
       return;
     }
     lastDown = now;
-    hint.classList.add('fade');
     beginDrag(event);
   });
 
   window.addEventListener('mousemove', (event) => {
+    if (closing) return;
+    showBar();
     if (!drag) return;
     // 松开鼠标后若漏掉 mouseup，不再继续吸附移动。
     if (event.buttons !== undefined && (event.buttons & 1) === 0) {
@@ -94,25 +140,33 @@
   }
   window.addEventListener('mouseup', endDrag);
   window.addEventListener('blur', endDrag);
+  window.addEventListener('mouseleave', hideBarSoon);
+  window.addEventListener('mouseenter', showBar);
   window.addEventListener('dblclick', (event) => {
     event.preventDefault();
     close();
   });
 
-  // 滚轮向上放大、向下缩小，以指针位置为锚点；连续事件合并为串行调用，避免并发改尺寸。
+  // 滚轮缩放（以指针位置为锚点并显示百分比）；Ctrl / ⌘ + 滚轮调整不透明度。
   window.addEventListener('wheel', (event) => {
     event.preventDefault();
     if (closing) return;
     const unit = event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 300 : 1;
     const delta = event.deltaY * unit;
     if (!delta) return;
+    if (event.ctrlKey || event.metaKey) {
+      setOpacity(state.opacity + (delta < 0 ? 0.05 : -0.05));
+      return;
+    }
     const step = Math.max(0.8, Math.min(1.25, Math.exp(-delta * 0.005)));
     zoom *= step;
+    zoomScale = Math.max(0.1, Math.min(10, zoomScale * step));
+    const box = area();
     anchor = {
-      x: event.clientX / Math.max(1, window.innerWidth),
-      y: event.clientY / Math.max(1, window.innerHeight)
+      x: Math.max(0, Math.min(1, (event.clientX - PAD) / box.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - PAD) / box.height))
     };
-    hint.classList.add('fade');
+    flashHint(Math.round(zoomScale * 100) + '%', 1200);
     if (!zooming) flushZoom();
   }, { passive: false });
 
@@ -176,8 +230,9 @@
 
   function setOpacity(value) {
     if (!Number.isFinite(value)) return;
-    state.opacity = Math.max(0.1, Math.min(1, Math.round(value * 10) / 10));
+    state.opacity = Math.max(0.1, Math.min(1, Math.round(value * 20) / 20));
     img.style.opacity = String(state.opacity);
+    syncOpacity();
     flashHint(`不透明度 ${Math.round(state.opacity * 100)}%`);
   }
 
@@ -186,6 +241,7 @@
     try {
       await native.call('shotPinTop', { id, top: next });
       state.top = next;
+      applyView();
       flashHint(next ? '已恢复始终置顶' : '已取消置顶');
     } catch (error) {
       flashHint(error.message);
@@ -196,6 +252,8 @@
     try {
       await native.call('shotPinThrough', { id, through: true });
       state.through = true;
+      bar.classList.add('hidden');
+      opacityPop.classList.add('hidden');
       flashHint('鼠标穿透已开启，可在托盘菜单「恢复鼠标穿透的截图」关闭', 3600);
     } catch (error) {
       flashHint(error.message);
@@ -203,12 +261,18 @@
   }
 
   async function resetZoom() {
+    const box = area();
     const swapped = state.rotation % 180 !== 0;
-    const baseWidth = swapped ? baseSize.height : baseSize.width;
-    const current = window.innerWidth || baseWidth;
+    const current = swapped ? box.height : box.width;
+    const base = baseArea();
+    const baseWidth = swapped ? base.height : base.width;
     if (!baseWidth || !current) return;
     const factor = baseWidth / current;
-    if (Math.abs(factor - 1) < 1e-3) return;
+    zoomScale = 1;
+    if (Math.abs(factor - 1) < 1e-3) {
+      flashHint('已是实际大小');
+      return;
+    }
     try {
       await native.call('shotResizePin', { id, factor, anchorX: 0.5, anchorY: 0.5 });
       applyView();
@@ -216,6 +280,12 @@
     } catch (error) {
       flashHint(error.message);
     }
+  }
+
+  function toggleOpacityPop() {
+    const show = opacityPop.classList.contains('hidden');
+    opacityPop.classList.toggle('hidden', !show);
+    if (show) syncOpacity();
   }
 
   function handleMenu(action) {
@@ -228,13 +298,28 @@
     if (action === 'top') return toggleTop();
     if (action === 'reset') return resetZoom();
     if (action === 'close') return close();
+    if (action === 'opacity') {
+      showBar();
+      toggleOpacityPop();
+      return undefined;
+    }
     if (action.startsWith('opacity:')) return setOpacity(Number(action.split(':')[1]) / 100);
     return undefined;
   }
 
+  bar.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest('[data-action]') : null;
+    if (!button) return;
+    event.stopPropagation();
+    handleMenu(button.dataset.action);
+  });
+  opacityRange.addEventListener('input', () => setOpacity(Number(opacityRange.value) / 100));
+  opacityPop.addEventListener('click', (event) => event.stopPropagation());
+
   window.addEventListener('contextmenu', (event) => {
     event.preventDefault();
     if (closing) return;
+    opacityPop.classList.add('hidden');
     native.call('shotPinMenu', {
       id,
       opacity: Math.round(state.opacity * 100),
@@ -243,8 +328,24 @@
   });
 
   window.addEventListener('keydown', (event) => {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const mod = event.metaKey || event.ctrlKey;
     const key = event.key.toLowerCase();
+    if (mod && key === 'c') {
+      event.preventDefault();
+      copySource();
+      return;
+    }
+    if (mod && key === 's') {
+      event.preventDefault();
+      saveSource();
+      return;
+    }
+    if (mod && key === '0') {
+      event.preventDefault();
+      resetZoom();
+      return;
+    }
+    if (mod || event.altKey) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       close();
@@ -259,18 +360,17 @@
       flip('flipV');
     } else if (key === '[') {
       event.preventDefault();
-      setOpacity(state.opacity - 0.1);
+      setOpacity(state.opacity - 0.05);
     } else if (key === ']') {
       event.preventDefault();
-      setOpacity(state.opacity + 0.1);
+      setOpacity(state.opacity + 0.05);
     }
   });
   window.addEventListener('resize', applyView);
-  setTimeout(() => hint.classList.add('fade'), 2600);
 
   async function start() {
     if (!native?.isNative()) {
-      hint.textContent = '需要在 ClipNest 桌面版中查看';
+      flashHint('需要在 ClipNest 桌面版中查看');
       return;
     }
     try {
@@ -287,8 +387,9 @@
       img.src = sourceUrl;
       await img.decode();
       applyView();
+      syncOpacity();
     } catch (error) {
-      hint.textContent = error.message || '截图已失效';
+      flashHint(error.message || '截图已失效');
       setTimeout(close, 1200);
     }
   }
