@@ -45,7 +45,7 @@ https://chao-a-chao.github.io/clipnest/home.html
 
 ## 4. 社交预览与截图清单
 
-GitHub 社交预览图（Settings → Social preview）建议 1280×640 PNG，内容：一句话定位 + 悬浮窗/主界面截图拼图 + 平台标识（macOS / Windows）。制作前先按 README「截图」占位表补齐真实截图（虚构数据、勿含真实剪贴板/密码），存放到 `docs/screenshots/`：
+GitHub 社交预览图（Settings → Social preview）建议 1280×640 PNG，内容：一句话定位 + 悬浮窗/主界面截图拼图 + 平台标识（macOS / Windows）。制作前先补齐真实截图（虚构数据、勿含真实剪贴板/密码），存放到 `docs/screenshots/`：
 
 - [ ] `docs/screenshots/popup-clipboard.png` — 悬浮窗剪贴板列表（约 1200×900）
 - [ ] `docs/screenshots/main-window.png` — 主界面工具箱（约 1600×1100）
@@ -55,7 +55,7 @@ GitHub 社交预览图（Settings → Social preview）建议 1280×640 PNG，�
 - [ ] `docs/screenshots/monitor.png` — 系统监控/温控（约 1600×1100）
 - [ ] `docs/screenshots/archive.png` — 压缩与解压/预检提示（约 1600×1100）
 - [ ] 社交预览图 1280×640（由上图拼图导出，单独上传，不必入库）
-- [ ] 截图完成后把 README 占位表替换为图片引用，并检查浅色/深色下均可读
+- [ ] 截图完成后在 README 中加入图片引用，并检查浅色/深色下均可读
 
 ## 5. 所有者操作步骤（GitHub 网页端，约 5 分钟）
 
