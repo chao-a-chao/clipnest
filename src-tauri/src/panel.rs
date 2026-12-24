@@ -147,9 +147,10 @@ struct PasteTarget(Mutex<Option<i64>>);
 /// 最近一次唤起悬浮窗时的目标进程，供主界面「回填到当前窗口」使用。
 struct LastTarget(Mutex<Option<i64>>);
 
-/// 悬浮窗尺寸（逻辑像素）：剪贴板、本机硬件与风扇调节共用一个浮窗。
-const POPUP_WIDTH: f64 = 500.;
-const POPUP_HEIGHT: f64 = 700.;
+/// 快捷键唤起的剪贴板浮窗（逻辑像素）：只展示剪贴板内容，接近系统原生面板。
+const CLIPBOARD_SIZE: (f64, f64) = (440., 600.);
+/// 菜单栏图标展开的完整面板（逻辑像素）：剪贴板、密码本、本机硬件与风扇分区展示。
+const FULL_PANEL_SIZE: (f64, f64) = (380., 660.);
 /// 失焦后稍等再收起，让菜单栏图标的再次点击切换为关闭，而不是先收起再重新弹出。
 const BLUR_HIDE_DELAY: std::time::Duration = std::time::Duration::from_millis(140);
 
@@ -226,21 +227,49 @@ fn schedule_blur_hide(app: AppHandle) {
 fn open_popup(app: &AppHandle, id: i64, anchor_input: bool) -> tauri::Result<()> {
     cancel_pending_blur(app);
     app.state::<Mutex<PopupState>>().lock().unwrap().hold = false;
-    let window = match app.get_webview_window("quick") {
+    // 快捷键贴近输入框时只展示剪贴板；菜单栏图标贴近指针时展示完整分区面板。
+    let full = !anchor_input;
+    let (width, height) = if full { FULL_PANEL_SIZE } else { CLIPBOARD_SIZE };
+    // 有截图或贴图时面板进程会短暂保留隐藏窗口；模式或尺寸不符时重建，避免沿用另一种悬浮窗。
+    let mut existing = app.get_webview_window("quick");
+    if let Some(window) = &existing {
+        let size = window.inner_size().ok();
+        let scale = window.scale_factor().unwrap_or(1.);
+        let same = size.is_some_and(|s| {
+            (f64::from(s.width) / scale - width).abs() < 1.
+                && (f64::from(s.height) / scale - height).abs() < 1.
+        });
+        if !same {
+            let _ = window.destroy();
+            existing = None;
+        }
+    }
+    let window = match existing {
         Some(window) => window,
-        None => WebviewWindowBuilder::new(app, "quick", WebviewUrl::App("index.html".into()))
-            .title("ClipNest")
-            .inner_size(POPUP_WIDTH, POPUP_HEIGHT)
-            .resizable(false)
-            .decorations(false)
-            .always_on_top(true)
-            .skip_taskbar(true)
-            .visible(false)
-            .focused(false)
-            .initialization_script("window.clipnestPopup = true;")
-            .on_navigation(internal)
-            .on_new_window(|_, _| NewWindowResponse::Deny)
-            .build()?,
+        None => {
+            let script = if full {
+                "window.clipnestPopup = true; window.clipnestPopupMode = 'full';"
+            } else {
+                "window.clipnestPopup = true; window.clipnestPopupMode = 'clipboard';"
+            };
+            let builder = WebviewWindowBuilder::new(app, "quick", WebviewUrl::App("index.html".into()))
+                .title("ClipNest")
+                .inner_size(width, height)
+                .resizable(false)
+                .decorations(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(false)
+                .focused(false)
+                .initialization_script(script)
+                .on_navigation(internal)
+                .on_new_window(|_, _| NewWindowResponse::Deny);
+            #[cfg(target_os = "macos")]
+            let builder = builder.transparent(true);
+            let window = builder.build()?;
+            platform::apply_vibrancy(&window);
+            window
+        }
     };
     if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
         return Ok(());
@@ -311,12 +340,29 @@ fn set_popup_hold(app: AppHandle, hold: bool) {
     }
 }
 
-/// 悬浮窗的「主界面」按钮：收起悬浮窗，并在主窗口打开工具箱入口。
+/// 面板「主界面」「偏好设置」请求打开的具体页面，冷启动主窗口时由页面读取。
+struct LaunchView(Mutex<Option<String>>);
+
+/// 悬浮窗的「主界面」按钮：收起悬浮窗，并在主窗口打开工具箱入口或指定页面。
 #[tauri::command]
-fn open_main(app: AppHandle) {
+fn open_main(app: AppHandle, view: Option<String>) {
     *app.state::<PasteTarget>().0.lock().unwrap() = None;
     reset_popup_state(&app);
+    *app.state::<LaunchView>().0.lock().unwrap() =
+        view.filter(|name| matches!(name.as_str(), "launcher" | "settings" | "notes" | "clipboard"));
     handle_signal(&app, Signal::Launcher);
+}
+
+/// 主窗口加载完成后读取尚未消费的目标页面，避免事件早于页面订阅而丢失。
+#[tauri::command]
+fn take_launch_view(app: AppHandle) -> Option<String> {
+    app.state::<LaunchView>().0.lock().unwrap().take()
+}
+
+/// 悬浮窗底栏「退出 ClipNest」：结束面板并通知常驻端一起退出。
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    dismiss(&app, QUIT_ALL);
 }
 
 /// 复制成功后回到唤起时的目标。仅允许前台面板触发一次，权限不足时保留手动粘贴。
@@ -618,7 +664,8 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
                 let _ = window.set_focus();
                 let _ = app.emit_to("main", "panel-active", true);
                 if matches!(signal, Signal::Launcher) {
-                    let _ = app.emit_to("main", "launcher-open", ());
+                    let view = app.state::<LaunchView>().0.lock().unwrap().clone();
+                    let _ = app.emit_to("main", "launcher-open", view);
                 }
                 let _ = app.emit_to("main", "clipboard-changed", ());
             }
@@ -698,6 +745,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     app.manage(crate::update::PendingUpdate::default());
     app.manage(PasteTarget(Mutex::new(None)));
     app.manage(LastTarget(Mutex::new(None)));
+    app.manage(LaunchView(Mutex::new(None)));
     app.manage(crate::notes::Notes::new());
     app.manage(crate::shot::Shots::default());
     crate::shot::init();
@@ -857,6 +905,8 @@ pub fn run() {
             set_popup_pinned,
             set_popup_hold,
             open_main,
+            take_launch_view,
+            quit_app,
             #[cfg(target_os = "macos")]
             platform::paste_permission,
             paste_selection,

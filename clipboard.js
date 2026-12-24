@@ -373,7 +373,7 @@ async function copyClipItem(item, paste = false) {
 }
 
 /**
- * 根据当前布局移动高亮。小窗按两列导航，普通列表四个方向均可逐条移动。
+ * 根据列表移动高亮。桌面浮窗与主界面都是单列列表，四个方向均可逐条移动。
  * @param {KeyboardEvent} event 当前键盘事件，组合键及搜索框内的文本编辑优先。
  * @returns {boolean} 是否已处理，防止回车同时触发控件默认动作。
  */
@@ -391,15 +391,14 @@ function handleClipKey(event) {
   if (enter) {
     if (!event.repeat) {
       const card = $('#clipList .clip-card.selected');
-      if (window.toolbox.quickPaste) card?.click();
+      if (window.clipnestPopupMode === 'clipboard') card?.click();
       else card?.querySelector('[data-action="copy"]')?.click();
     }
     return true;
   }
-  const columns = window.toolbox.quickPaste ? 2 : 1;
-  const step = {ArrowUp:-columns, ArrowDown:columns, ArrowLeft:-1, ArrowRight:1}[code];
+  // 桌面浮窗与主界面都是单列列表，四个方向均逐条移动。
+  const step = {ArrowUp:-1, ArrowDown:1, ArrowLeft:-1, ArrowRight:1}[code];
   let next = index + step;
-  if (step === 2 && next === items.length) next--;
   if (next < 0 || next >= items.length) return true;
   if (next >= clipLimit) clipLimit += 16;
   state.selectedClipId = items[next].id;
@@ -407,6 +406,12 @@ function handleClipKey(event) {
   $('#clipList .clip-card.selected')?.scrollIntoView({block:'nearest'});
   return true;
 }
+
+/** 供浮窗快捷键 ⌘P 使用：切换当前高亮记录的固定状态。 */
+window.toggleSelectedClipPin = function toggleSelectedClipPin() {
+  if (state.selectedClipId == null) return;
+  togglePin(state.selectedClipId);
+};
 
 /**
  * 请求原生层设置固定状态，避免整表回写覆盖同时到达的新记录。
@@ -500,7 +505,7 @@ function bindClipboard() {
       else if (action === 'delete') deleteClipItems([id]);
       return;
     }
-    if (window.toolbox?.quickPaste) {
+    if (window.clipnestPopupMode === 'clipboard') {
       const item = CLIP_ITEMS.find(entry => entry.id === id);
       if (!item) return;
       pasting = true;

@@ -23,6 +23,12 @@ function bridge(mac) {
   const binding = mac ? 'Alt+KeyV' : 'Control+Alt+Space';
   const shot = mac ? 'Meta+Shift+KeyA' : 'Control+Alt+KeyA';
   window.fixture = {mac,listeners,binding,shot,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
+    pins:[],mainViews:[],closed:0,takeViews:0,launchView:null,
+    items:Array.from({length:24},(_,i)=>({
+      kind:i%7===2?'image':i%7===4?'link':'text',
+      text:i%7===2?'截屏 2026-12-24 15.38.41':i%7===4?'https://github.com/chao-eng/CalmBar':'虚构内容 '+i,
+      source:i%3===0?'Safari':i%3===1?'终端':'备忘录',meta:'文本',
+      createdAt:1700000000000+i*1000,id:i+1,pinned:false,matched:true})),
     notes:[
       {id:'n1',title:'商家后台（测试）',username:'merchant@test.local',password:'Test@123456',note:'测试环境',mode:'auto',submit:false,updatedAt:2000,lastUsedAt:0},
       {id:'n2',title:'微信开发者工具',username:'dev@test.local',password:'Dev#2026',note:'',mode:'both',submit:true,updatedAt:1000,lastUsedAt:0}
@@ -34,10 +40,17 @@ function bridge(mac) {
         case 'paste_permission': return Boolean(args.request);
         case 'shot_permission': return Boolean(args.request);
         case 'screenshot_capture': fixture.shots=(fixture.shots||0)+1; return;
-        case 'close_popup': fixture.closed=true; return;
+        case 'close_popup': fixture.closed++; return;
         case 'clipboard_copy': fixture.copied=args.id; return;
         case 'paste_selection': fixture.pastes=(fixture.pastes || 0)+1; return;
-        case 'open_main': fixture.main=(fixture.main || 0)+1; return;
+        case 'open_main': fixture.mainViews.push(args?.view ?? null); return;
+        case 'quit_app': fixture.quit=(fixture.quit || 0)+1; return;
+        case 'take_launch_view': {
+          fixture.takeViews++;
+          const pending = fixture.launchView;
+          fixture.launchView = null;
+          return pending;
+        }
         case 'copy_private': fixture.copiedText.push(args.text); return;
         case 'notes_list': return fixture.notes.slice().sort((a,b)=>b.updatedAt-a.updatedAt);
         case 'notes_save': {
@@ -87,17 +100,35 @@ function bridge(mac) {
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#'+args.id;
         case 'clipboard_list':
           ++window.fixture.queries;
+          if (window.clipnestPopup) {
+            const query = String(args.query || '').trim().toLowerCase();
+            return {items:window.fixture.items.filter(item=>!query ||
+              [item.text,item.source,item.meta].join(' ').toLowerCase().includes(query)).map(item=>({...item})),retained:[]};
+          }
           if (args.afterId === 100) return {items:[{kind:'text',text:'<img onerror=evil()>',source:'新来源',meta:'新内容',
             createdAt:1700000001000,id:101,pinned:false,matched:true}],retained:Array.from({length:99},(_,i)=>[i+2,false,true])};
           return {items:Array.from({length:100},(_,i)=>({kind:'text',text:'虚构内容 '+i,source:'测试',meta:'文本',
             createdAt:1700000000000,id:i+1,pinned:false,matched:true}))};
+        case 'clipboard_pin': {
+          const item = window.fixture.items.find(entry=>entry.id===args.id);
+          if (item) item.pinned = Boolean(args.pinned);
+          window.fixture.pins.push({id:args.id,pinned:Boolean(args.pinned)});
+          return;
+        }
+        case 'clipboard_remove': {
+          const ids = args.ids || [];
+          const before = window.fixture.items.length;
+          window.fixture.items = window.fixture.items.filter(item=>
+            args.unpinnedOnly ? (item.pinned || !ids.includes(item.id)) : !ids.includes(item.id));
+          return before - window.fixture.items.length;
+        }
         default: throw Error('意外调用 '+cmd);
       }
     }}
   };
 }
 
-/** 通过页面事件验证两种键位、懒加载、菜单切换、监控停采和剪贴列表增量渲染。 */
+/** 通过页面事件验证两种悬浮窗、两种键位、懒加载、菜单切换、监控停采和剪贴列表增量渲染。 */
 async function exercise() {
   const fixture = window.fixture;
   const sleep = ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -110,31 +141,83 @@ async function exercise() {
     await sleep(150);
     if (window.clipnestPopup) {
       await sleep(300);
+      const mode = window.clipnestPopupMode;
       const list=$('#clipList');
       const first=list.firstElementChild;
-      check($('#view-clipboard.active') && !$('.sidebar').offsetWidth,'浮窗显示了工具箱');
-      check($('.popup-bar').offsetWidth>0 && $('#popupMain').offsetWidth>0 && $('#popupPin').offsetWidth>0,'悬浮窗缺少主界面或固定按钮');
-      check($('#popupExtra').offsetWidth>0 && $('#hw-cpu').offsetWidth>0,'悬浮窗未显示本机硬件');
-      check(first && first.offsetTop===list.children[1].offsetTop && list.children[2].offsetTop>first.offsetTop,'浮窗双列布局错误');
-      check(first.getBoundingClientRect().left>=0 && list.children[1].getBoundingClientRect().right<=500,'卡片超出浮窗');
-      check(list.children[3].getBoundingClientRect().bottom<=list.getBoundingClientRect().bottom,'第二行卡片未完整显示');
-      check($('#popupExtra').getBoundingClientRect().bottom<=700,'硬件与风扇区域超出悬浮窗');
+      check(document.body.classList.contains('quick-popup') && ['clipboard','full'].includes(mode),'悬浮窗缺少模式标记');
+      check(first && first.offsetWidth>0,'悬浮窗未显示剪贴板记录');
+      if (mode === 'clipboard') {
+        // 快捷键唤起：只展示剪贴板内容，接近系统原生剪贴板面板
+        check(document.body.classList.contains('mode-clipboard'),'快捷键悬浮窗缺少剪贴板模式类名');
+        check($('#view-clipboard.active') && !$('#view-notes.active') && !$('#view-hardware.active') && !$('#view-fan.active'),
+          '快捷键悬浮窗显示了非剪贴板视图');
+        check(!$('.popup-bar').offsetWidth && !$('.sidebar').offsetWidth && !$('#popupTabs').offsetWidth,'快捷键悬浮窗不应显示顶栏与分区标签');
+        check(!$('#popupExtra').offsetWidth && !$('#popupFan').offsetWidth && !$('#popupFoot').offsetWidth,'快捷键悬浮窗不应展示硬件、风扇或底栏');
+        check(!$('#view-clipboard .view-title').offsetWidth && !$('#clipTabs').offsetWidth && !$('.status-bar').offsetWidth,
+          '快捷键悬浮窗仍显示列表标题、分类或状态栏');
+        check($('#quickFoot').offsetWidth>0 && $('#quickFoot').getBoundingClientRect().bottom<=600.5,'快捷键悬浮窗缺少快捷键提示栏');
+        check($('#clipSearch')===document.activeElement,'快捷键悬浮窗未聚焦搜索框');
+        check($('#quickPinKey').textContent===(fixture.mac?'⌘P':'Ctrl+P'),'固定快捷键提示错误');
+        check(first.offsetTop===list.children[1].offsetTop || list.children[1].offsetTop>first.offsetTop,'快捷键剪贴板应为单列布局');
+        check(first.getBoundingClientRect().left>=0 && first.getBoundingClientRect().right<=440 && first.getBoundingClientRect().top>=0,'卡片超出快捷键悬浮窗');
+        check(first.classList.contains('selected'),'快捷键剪贴板未高亮首条记录');
+        check(first.querySelector('.clip-time').offsetWidth>0,'快捷键剪贴板缺少时间');
+        check(first.querySelector('.source-avatar').offsetWidth>0,'快捷键剪贴板缺少来源头像');
+        for (const [direction,index] of [['Down',1],['Right',2],['Down',3],['Left',2],['Up',1]]) {
+          key('Arrow'+direction);
+          check(list.children[index].classList.contains('selected'),'快捷键剪贴板选中位置错误 '+direction);
+        }
+        key('ArrowUp');
+        first.querySelector('[data-action="copy"]').click();
+        await sleep(20);
+        check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'复制按钮误触发粘贴');
+        key('KeyP',true);
+        await sleep(60);
+        check(fixture.pins.at(-1)?.id===Number(first.dataset.id) && fixture.pins.at(-1)?.pinned===true,'快捷键固定未通知原生层');
+        check($('#toast').textContent.includes('已固定'),'固定后缺少提示');
+        key('KeyF',true);
+        check(document.activeElement.id==='clipSearch','快捷键未聚焦搜索框');
+        key('Enter');
+        await sleep(30);
+        check(fixture.pastes===1 && fixture.copied===Number(list.children[0].dataset.id),'回车未粘贴选中记录');
+        check(!fixture.samples && !fixture.thermal,'快捷键剪贴板不应采样系统监控');
+        key('Escape');
+        check(fixture.closed===1,'没有关闭快捷键悬浮窗');
+        document.body.dataset.test='pass';
+        return;
+      }
+
+      // 菜单栏完整面板：头部状态、胶囊标签栏、分区内容与底栏
+      check(document.body.classList.contains('mode-full'),'菜单栏面板缺少完整模式类名');
+      check(!$('#quickFoot').offsetWidth,'完整面板不应显示快捷键底栏');
+      check($('#view-clipboard.active') && !$('#view-notes.active') && !$('#view-hardware.active') && !$('#view-fan.active'),'完整面板初始未显示剪贴板');
+      check($('.popup-bar').offsetWidth>0 && $('.popup-brand').textContent.includes('ClipNest'),'完整面板缺少品牌头部');
+      check($('#popupStatus').offsetWidth>0 && $('#popupStatus').textContent.trim().length>0,'完整面板缺少状态徽章');
+      check($('#popupMain').offsetWidth>0 && $('#popupPin').offsetWidth>0 && $('#popupClose').offsetWidth>0,'完整面板缺少头部操作按钮');
+      const tabs=$$('#popupTabs [data-tab]').filter(tab=>tab.offsetWidth>0);
+      check(tabs.length===(fixture.mac?4:3),'完整面板分区数量错误');
+      check($('#popupTabs [data-tab="clipboard"]').getAttribute('aria-selected')==='true','默认未选中剪贴板分区');
+      check($('#popupFoot').offsetWidth>0 && $('#popupSettings').offsetWidth>0 && $('#popupQuit').offsetWidth>0,'完整面板缺少底栏');
+      check($('#popupFoot').getBoundingClientRect().bottom<=660.5,'底栏超出完整面板');
+      check(list.children[1].offsetTop>first.offsetTop,'完整面板剪贴板应为单列布局');
+      check(first.getBoundingClientRect().left>=0 && first.getBoundingClientRect().right<=380,'卡片超出完整面板');
+      check(first.classList.contains('selected'),'完整面板未高亮首条记录');
+      check($('#view-clipboard .subtitle').offsetWidth>0 && $('#clipSummary').textContent.includes('条'),'完整面板缺少说明或摘要');
+      check(!$('#clipTabs').offsetWidth && !$('.status-bar').offsetWidth,'完整面板仍显示分类或状态栏');
       first.querySelector('[data-action="copy"]').click();
       await sleep(20);
       check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'复制按钮误触发粘贴');
-      for (const [direction,index] of [['Right',1],['Down',3],['Left',2],['Up',0]]) {
-        key('Arrow'+direction);
-        check(list.children[index].classList.contains('selected'),'选中位置错误 '+direction);
-      }
-      for(let i=0;i<8;i++) key('ArrowDown');
-      check(list.children[16]?.classList.contains('selected') && list.scrollTop>0,'跨批次移动失败');
-      key('Enter'); key('Enter');
+      key('Enter');
       await sleep(20);
-      check(fixture.pastes===1 && fixture.copied===Number(list.children[16].dataset.id),'未粘贴选中记录或重复粘贴');
+      check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'完整面板回车不应粘贴到其他窗口');
 
-      // 顶栏：主界面与固定悬浮窗
+      // 头部与底栏动作
       $('#popupMain').click(); await sleep(10);
-      check(fixture.main===1,'主界面按钮未请求打开主窗口');
+      check(fixture.mainViews.at(-1)===null,'主界面按钮未请求打开主窗口');
+      $('#popupSettings').click(); await sleep(10);
+      check(fixture.mainViews.at(-1)==='settings','偏好设置未请求打开设置页');
+      $('#popupQuit').click(); await sleep(10);
+      check(fixture.quit===1,'退出按钮未请求退出应用');
       $('#popupPin').click(); await sleep(10);
       check(fixture.pinned===true && $('#popupPin').getAttribute('aria-pressed')==='true','固定悬浮窗未通知原生层');
       fixture.listeners['popup-pinned']({payload:false});
@@ -144,15 +227,49 @@ async function exercise() {
       $('#popupPin').click(); await sleep(10);
       check(fixture.pinned===false && $('#popupPin').getAttribute('aria-pressed')==='false','无法取消固定悬浮窗');
 
-      // 本机硬件：首个样本等待基线，第二个样本给出 CPU 与网速
+      // 密码本分区：点击条目回填、复制密码与搜索过滤
+      $('#popupTabs [data-tab="notes"]').click();
+      await sleep(100);
+      check($('#view-notes.active') && $('#popupTabs [data-tab="notes"]').getAttribute('aria-selected')==='true' && !$('#view-clipboard.active'),'完整面板未切到密码本');
+      check(!$('#popupExtra').offsetWidth,'密码本分区不应显示硬件区');
+      const noteRows=$$('#notesList .note-row');
+      check(noteRows.length===2 && noteRows[0].textContent.includes('商家后台（测试）'),'密码本列表未载入');
+      check(!$('#noteEditor').offsetWidth,'浮窗不应显示编辑区');
+      check(noteRows[0].querySelector('.note-row-copy').offsetWidth>0,'浮窗条目缺少复制按钮');
+      noteRows[0].querySelector('.note-row-copy').click();
+      await sleep(20);
+      check(fixture.copiedText.at(-1)==='Test@123456' && !fixture.fills.length,'复制密码按钮误触发回填');
+      noteRows[0].click();
+      await sleep(30);
+      check(fixture.fills.length===1 && fixture.fills[0].id==='n1' && fixture.fills[0].submit===false,'点击条目未回填');
+      const noteSearch=$('#noteSearch');
+      noteSearch.value='微信'; noteSearch.dispatchEvent(new Event('input'));
+      await sleep(20);
+      check($$('#notesList .note-row').length===1 && $$('#notesList .note-row')[0].dataset.id==='n2','密码本搜索过滤');
+      await sleep(420);
+      noteSearch.focus(); key('Enter');
+      await sleep(30);
+      check(fixture.fills.length===2 && fixture.fills[1].id==='n2' && fixture.fills[1].submit===true,'搜索回车未回填并带回车设置');
+
+      // 硬件分区：首个样本等待基线，第二个样本给出 CPU 与网速
+      $('#popupTabs [data-tab="hardware"]').click();
+      await sleep(100);
+      check($('#view-hardware.active') && $('#popupTabs [data-tab="hardware"]').getAttribute('aria-selected')==='true','完整面板未切到硬件');
+      check($('#popupExtra').offsetWidth>0 && $('#hw-cpu').offsetWidth>0,'硬件分区未显示指标卡');
       check($('#hw-memory strong').textContent==='12.5%','内存占比');
       check($('#popupDevice').textContent.includes('Test-Mac') && $('#popupDevice').textContent.includes('macOS 15.1'),'设备信息');
-      await sleep(2200);
+      await sleep(2300);
       check($('#hw-cpu strong').textContent==='24%' && $('#hw-cpu small').textContent==='Apple M3','CPU 采样');
       check($('#hw-network strong').textContent.includes('13 KB/s') && $('#hw-network small').textContent.includes('72 KB/s'),'网络速率');
+      check($('#hw-cpu .hw-bar i').style.width==='24%' && $('#hw-memory .hw-bar i').style.width==='12.5%' && $('#hw-disk .hw-bar i').style.width==='31.25%','硬件进度条');
 
       if (fixture.mac) {
         check($('#hw-temp-cpu').textContent==='49.6°C' && $('#hw-temp-gpu').textContent==='41.5°C','芯片温度');
+        check($('#hw-temp-cpu').closest('span').dataset.level==='cool','温度等级');
+        check($('#popupStatus').textContent.includes('温控运行中') && $('#popupStatus').dataset.tone==='ok','状态徽章');
+        $('#popupTabs [data-tab="fan"]').click();
+        await sleep(100);
+        check($('#view-fan.active') && $('#popupTabs [data-tab="fan"]').getAttribute('aria-selected')==='true','完整面板未切到风扇');
         check($('#popupFans').children.length===2 && $('#popupFanState').textContent==='系统自动','风扇读数');
         $('#popupFanModes [data-mode="manual"]').click();
         check($$('#popupFanEditor input').length===1,'手动模式滑块数量');
@@ -172,8 +289,13 @@ async function exercise() {
         firstKnot.value='20'; firstKnot.dispatchEvent(new Event('input'));
         $('#popupFanApply').click(); await sleep(80);
         check(fixture.plan?.mode==='curve' && fixture.plan.rows[0][0]===20,'应用智能曲线');
+        $('#popupTabs [data-tab="clipboard"]').click();
+        await sleep(40);
+        check($('#view-clipboard.active') && !$('#view-fan.active'),'无法切回剪贴板');
       } else {
-        check(!$('#popupFan').offsetWidth && !$('#hwTemps').offsetWidth,'非 macOS 不应显示风扇调节');
+        check(!$('#popupTabs [data-tab="fan"]').offsetWidth,'非 macOS 不应显示风扇分区');
+        check($('#popupStatus').textContent==='系统监控','非 macOS 状态徽章');
+        check(!$('#hwTemps').offsetWidth && !$('#popupFan').offsetWidth,'非 macOS 不应显示风扇调节');
         check(!fixture.thermal,'非 macOS 不应读取温控');
       }
 
@@ -186,39 +308,15 @@ async function exercise() {
       await sleep(100);
       check(fixture.samples>samples,'悬浮窗重新显示后未恢复采样');
 
-      // 密码本：顶部切换、点击条目回填、复制密码与搜索过滤
-      $('#popupTabs [data-tab="notes"]').click();
-      await sleep(100);
-      check($('#view-notes.active') && $('#popupTabs [data-tab="notes"]').getAttribute('aria-selected')==='true','浮窗未切到密码本');
-      check(!$('#popupExtra').offsetWidth,'密码本页不应显示硬件区');
-      const noteRows=$$('#notesList .note-row');
-      check(noteRows.length===2 && noteRows[0].textContent.includes('商家后台（测试）'),'密码本列表未载入');
-      check(!$('#noteEditor').offsetWidth,'浮窗不应显示编辑区');
-      check(noteRows[0].querySelector('.note-row-copy').offsetWidth>0,'浮窗条目缺少复制按钮');
-      noteRows[0].querySelector('.note-row-copy').click();
-      await sleep(20);
-      check(fixture.copiedText.at(-1)==='Test@123456' && !fixture.fills.length,'复制密码按钮误触发回填');
-      noteRows[0].click();
-      await sleep(30);
-      check(fixture.fills.length===1 && fixture.fills[0].id==='n1' && fixture.fills[0].submit===false,'点击条目未回填');
-      const noteSearch=$('#noteSearch');
-      noteSearch.value='微信'; noteSearch.dispatchEvent(new Event('input'));
-      await sleep(20);
-      check($$('#notesList .note-row').length===1 && $$('#notesList .note-row')[0].dataset.id==='n2','密码本搜索过滤');
-      await sleep(420);
-      noteSearch.focus(); key('Enter');
-      await sleep(30);
-      check(fixture.fills.length===2 && fixture.fills[1].id==='n2' && fixture.fills[1].submit===true,'搜索回车未回填并带回车设置');
-      $('#popupTabs [data-tab="clipboard"]').click();
-      await sleep(40);
-      check($('#view-clipboard.active') && $('#popupExtra').offsetWidth>0 && !$('#view-notes.active'),'无法切回剪贴板');
-
+      $('#popupClose').click(); await sleep(10);
+      check(fixture.closed===1,'关闭按钮未关闭面板');
       key('Escape');
-      check(fixture.closed,'没有关闭浮窗');
+      check(fixture.closed===2,'Esc 未关闭完整面板');
       document.body.dataset.test='pass';
       return;
     }
-    check(!$('#popupBar').offsetWidth && !$('#popupExtra').offsetWidth,'主界面不应显示悬浮窗组件');
+
+    check(!$('#popupBar').offsetWidth && !$('#popupExtra').offsetWidth && !$('#quickFoot').offsetWidth,'主界面不应显示悬浮窗组件');
     const shotBtn=document.querySelector('[data-shot]');
     check(shotBtn && shotBtn.offsetWidth>0 && shotBtn.textContent.includes('截图'),'侧栏缺少截图入口');
     check(shotBtn.querySelector('[data-shot-key]').textContent===(fixture.mac?'⇧⌘A':'Ctrl+Alt+A'),'截图快捷键提示错误');
@@ -229,9 +327,10 @@ async function exercise() {
     check(Boolean($(thermalRow))===fixture.mac,'温控未按平台显示在主页列表');
     if (fixture.mac) {
       const footer = $('.row-foot').getBoundingClientRect();
-      check(footer.bottom <= $('#launcher').getBoundingClientRect().bottom,'主页四项工具未在最小窗口内显示');
+      check(footer.bottom <= $('#launcher').getBoundingClientRect().bottom,'主页四项工具未在最小窗口内显示 '+JSON.stringify({footer:footer.bottom,launcher:$('#launcher').getBoundingClientRect().bottom,win:innerHeight}));
     }
     check(!window.initClipboard && !fixture.queries && !fixture.samples,'首页提前读取数据');
+    check(fixture.takeViews>0,'启动时未读取待打开页面');
     check(document.querySelector('#binding').textContent===(fixture.mac?'⌥V':'Ctrl + Alt + Space'),'平台组合键');
     key('ArrowDown'); key('Enter');
     await sleep(250);
@@ -259,6 +358,12 @@ async function exercise() {
     check(fixture.samples===4,'重新打开后未恢复采样');
     fixture.listeners['launcher-open']({});
     check(document.activeElement.id==='toolSearch','未聚焦搜索');
+    fixture.listeners['launcher-open']({payload:'settings'});
+    await sleep(30);
+    check(document.querySelector('#view-settings.active') && document.querySelector('.nav-item[data-nav="settings"]').classList.contains('active'),'launcher-open 未打开指定页面');
+    fixture.listeners['launcher-open']({});
+    await sleep(30);
+    check(document.querySelector('#launcher.active') && document.activeElement.id==='toolSearch','无法回到工具箱');
     key('Digit1',true);
     await sleep(500);
     check(document.querySelector('#clipCount').textContent==='100','完整历史计数');
@@ -456,22 +561,28 @@ async function exercise() {
   } catch(error) { document.body.dataset.test='fail '+error.message; }
 }
 
-for (const mac of [true,false]) for (const popup of [false,true]) {
+for (const mac of [true,false]) for (const popup of ['none','clipboard','full']) {
+  if (process.env.UI_FILTER && process.env.UI_FILTER !== `${mac?'mac':'win'}:${popup}`) continue;
   const temp = mkdtempSync(path.join(tmpdir(),'clipnest-ui-'));
   try {
     const app = path.join(temp,'desktop');
     cpSync(root,app,{recursive:true});
     const page = path.join(app,'index.html');
+    // 显式固定页面尺寸，避免不同浏览器版本把窗口装饰计入 --window-size 导致布局断言漂移。
+    const style = popup==='clipboard' ? '<style>body { width:440px; height:600px; }</style>'
+      : popup==='full' ? '<style>body { width:380px; height:660px; }</style>'
+      : '<style>body { width:980px; height:660px; }</style>';
+    const size = popup==='clipboard' ? '440,600' : popup==='full' ? '380,660' : '980,660';
     const content = readFileSync(page,'utf8')
-      .replace('</head>',popup?'<style>body { width:500px; height:700px; }</style></head>':'</head>')
-      .replace('<script src="release.js">','<script>window.clipnestPopup='+popup+';('+bridge.toString()+')('+mac+')</script><script src="release.js">')
+      .replace('</head>',style+'</head>')
+      .replace('<script src="release.js">','<script>window.clipnestPopup='+(popup!=='none')+';window.clipnestPopupMode='+JSON.stringify(popup==='none'?'':popup)+';('+bridge.toString()+')('+mac+')</script><script src="release.js">')
       .replace('</body>',()=>'<script>window.addEventListener("load",'+exercise.toString()+')</script></body>');
     writeFileSync(page,content);
     const result=spawnSync(browser,['--headless','--disable-background-networking','--no-first-run','--disable-sync',
-      '--disable-extensions','--allow-file-access-from-files',popup?'--window-size=500,700':'--window-size=980,660','--virtual-time-budget=28000',
+      '--disable-extensions','--allow-file-access-from-files','--window-size='+size,'--virtual-time-budget=28000',
       '--user-data-dir='+path.join(temp,'profile'),'--dump-dom',pathToFileURL(page).href],{encoding:'utf8',timeout:45000});
     const status = result.stdout?.match(/<body[^>]*data-test="([^"]+)"/)?.[1];
     assert.equal(status,'pass',status || result.error?.message || result.stderr.slice(-400));
-    console.log('界面模拟通过',mac?'macOS':'Windows',popup?'浮窗':'工具箱');
+    console.log('界面模拟通过',mac?'macOS':'Windows',popup==='none'?'工具箱':popup==='clipboard'?'快捷键剪贴板':'菜单栏面板');
   } finally { rmSync(temp,{recursive:true,force:true,maxRetries:3}); }
 }

@@ -34,9 +34,19 @@
         showToast(error.message);
       });
     };
-    $id('popupMain').onclick = () => native.call('openMain').catch((error) => showToast(error.message));
+    $id('popupMain').onclick = () => native.call('openMain', { view: null }).catch((error) => showToast(error.message));
+    $id('popupSettings').onclick = () => native.call('openMain', { view: 'settings' }).catch((error) => showToast(error.message));
+    $id('popupQuit').onclick = () => native.call('quitApp').catch((error) => showToast(error.message));
     $id('popupClose').onclick = () => native.call('closePopup').catch((error) => showToast(error.message));
     showPin();
+
+    /** 顶栏状态胶囊：正常绿色、需要处理橙色，空状态回到中性色。 */
+    function showStatus(label, tone) {
+      const badge = $id('popupStatus');
+      if (!badge) return;
+      text($('b', badge), label);
+      badge.dataset.tone = tone || '';
+    }
 
     // ---- 本机硬件（CPU / 内存 / 磁盘 / 网络） ----
     /** 根据每秒字节数选用十进制速率单位。 */
@@ -70,6 +80,15 @@
       const down = data?.network?.downloadBytesPerSecond, up = data?.network?.uploadBytesPerSecond;
       text($('#hw-network strong'), Number.isFinite(down) ? '↓ ' + rate(down) : '—');
       text($('#hw-network small'), Number.isFinite(up) ? '↑ ' + rate(up) : data ? '暂无网络数据' : pending);
+
+      /** 卡片底部进度条：没有有效样本时归零，避免保留上一次宽度。 */
+      const fill = (id, percent) => {
+        const bar = $('#' + id + ' .hw-bar i');
+        if (bar) bar.style.width = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) + '%' : '0%';
+      };
+      fill('hw-cpu', cpu);
+      fill('hw-memory', memValid ? memUsed / memTotal * 100 : NaN);
+      fill('hw-disk', diskValid ? diskUsed / diskTotal * 100 : NaN);
     }
 
     const hardware = window.toolbox.createSampler(() => native.call('systemSnapshot'), renderHardware);
@@ -187,6 +206,11 @@
       for (const key of ['cpu', 'gpu', 'soc', 'battery']) {
         const node = $id('hw-temp-' + key), value = sample[key], valid = Number.isFinite(value);
         text(node, valid ? value.toFixed(1) + '°C' : '—');
+        const card = node.closest('span');
+        if (card) {
+          if (valid) card.dataset.level = value < 60 ? 'cool' : value < 80 ? 'warm' : 'hot';
+          else delete card.dataset.level;
+        }
       }
       const { fans, plan, error, notice } = sample;
       const next = JSON.stringify([fans?.length, plan]);
@@ -198,6 +222,14 @@
       text($id('popupFanState'), !fans ? '未读到风扇信息' : !fans.length ? '此机型没有内置风扇' :
         error ? '控制状态待确认' : plan ? labels[plan.mode] + ' · 已启用' : fans.some((fan) => fan.manual) ? '外部手动控制' :
           fans.every((fan) => fan.manual === false) ? labels.auto : '控制状态未知');
+      if (!fans) showStatus('未读到风扇', 'warn');
+      else if (!fans.length) showStatus('温度监控中', 'ok');
+      else if (error) showStatus('控制状态待确认', 'warn');
+      else if (plan) showStatus(labels[plan.mode] + ' · 已启用', 'ok');
+      else if (fans.some((fan) => fan.manual)) showStatus('外部手动控制', '');
+      else if (fans.every((fan) => fan.manual === false)) showStatus('温控运行中', 'ok');
+      else showStatus('控制状态未知', '');
+      if (['available', 'update', 'repair'].includes(sample.service)) showStatus('温控助手未授权', 'warn');
       $id('popupFanControls').classList.toggle('hidden',
         !(fans?.length && fans.length <= 2 || sample.service === 'enabled' && (plan || error)));
       const meters = $id('popupFans');
@@ -280,8 +312,10 @@
         });
       };
     } else {
+      $id('view-fan')?.classList.add('hidden');
       $id('popupFan').classList.add('hidden');
       $id('hwTemps').classList.add('hidden');
+      showStatus('系统监控', 'ok');
     }
 
     /** 只在浮窗可见时采样；隐藏后停止定时器，重新显示时恢复。 */

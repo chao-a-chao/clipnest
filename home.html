@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.14.1</span> · <span data-released>2026-12-24</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.15.0</span> · <span data-released>2026-12-24</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.14.1</span></span>
+        <span>当前版本 <span data-version>v0.15.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -290,10 +290,10 @@ button { font: inherit; cursor: pointer; }
           <img src="assets/icon.svg" alt="">
           <div>
             <h3>下载 macOS 安装包</h3>
-            <div class="meta">ClipNest-<span data-version-plain>0.14.1</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
+            <div class="meta">ClipNest-<span data-version-plain>0.15.0</span>.dmg · 通用二进制（Apple 芯片 / Intel）</div>
           </div>
         </div>
-        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.14.1</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
+        <p>从 GitHub Releases 下载 <code>.dmg</code>，打开后把 ClipNest 拖入「应用程序」即可安装；安装包为临时签名，首次打开请右键 → 打开。同一 Release 还附带离线网页包 <code>ClipNest-web-<span data-version-plain>0.15.0</span>.zip</code>（解压双击 <code>index.html</code>）。</p>
         <div class="actions">
           <a class="btn primary small" href="#" data-download><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/></svg>下载安装包 .dmg</a>
           <a class="btn secondary small" href="#" data-link="web">离线网页包</a>
@@ -372,15 +372,15 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.14.1</strong>
+        <strong data-version>v0.15.0</strong>
         <span data-released>2026-12-24</span>
       </div>
       <ul>
-        <li>固定到桌面的贴图默认隐藏工具条：悬停不再自动弹出，右键图片唤醒工具条后才随悬停显示；首次固定会短暂提示「右键显示工具条」。</li>
-        <li>贴图快捷键新增 <code>E</code> 编辑贴图、<code>Delete</code> / <code>Backspace</code> 关闭；拖动过贴图后紧接着再点一下不再被误判为双击关闭。</li>
-        <li>编辑贴图写回后保留当前缩放与「实际大小」基准，旋转、翻转与不透明度在刷新后保持不变。</li>
-        <li>贴图固定后不再立刻弹回主界面，等全部选区与贴图窗口关闭后再恢复原来的主界面或悬浮窗，避免刚贴的图被盖住。</li>
-        <li>截图文字工具直接点击已有文字即可再次编辑（不必双击）；继续保留 v0.14.0 的贴图二次编辑、可靠关闭与 Snipaste 式标注二次编辑。</li>
+        <li>快捷键唤起的悬浮窗只展示剪贴板内容：单列记录、原生风格高亮与底部快捷键提示，不再混入本机硬件与风扇。</li>
+        <li>菜单栏 / 托盘图标展开的面板改为参考 CalmBar 的分区面板：macOS 磨砂玻璃、头部品牌与运行状态、胶囊标签栏（剪贴板 / 密码本 / 硬件 / 风扇）与玻璃卡片。</li>
+        <li>剪贴板改为单列紧凑布局，方向键逐条选择，<code>⌘F</code> 搜索、<code>Enter</code> 粘贴，<code>⌘P</code> / <code>Ctrl+P</code> 固定当前高亮记录。</li>
+        <li>硬件分区改为 2×2 指标卡并带进度条与温度分级配色；风扇分区支持系统自动 / 手动 / 智能曲线；密码本分区支持搜索、复制与回填。</li>
+        <li>面板底栏新增「偏好设置」直达设置页与「退出 ClipNest」；版本号与安装包同步升级到 0.15.0。</li>
       </ul>
     </div>
   </div>

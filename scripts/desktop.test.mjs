@@ -49,13 +49,41 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
   const page=await readFile(new URL('../build/desktop/index.html',import.meta.url),'utf8');
   assert.doesNotMatch(page,/view-vault|fillOverlay|app\.js|wecom-admin|账号保险箱|captchaOverlay/);
   for(const id of ['launcher','view-clipboard','view-tools','view-monitor','shortcutRecord',
-    'popupBar','popupMain','popupPin','popupExtra','hw-cpu','popupFan','popupFanModes',
+    'popupBar','popupMain','popupPin','popupStatus','popupExtra','hw-cpu','popupFan','popupFanModes',
     'popupTabs','view-notes','notesList','noteSearch','noteForm','noteTitle','noteUsername','notePassword',
     'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder',
-    'shotStart','shotShortcut','shotShortcutRecord','shotShortcutHint','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'));
+    'view-hardware','view-fan','popupFoot','popupSettings','popupQuit','quickFoot','quickPinKey',
+    'hardwareTitle','fanTitle','popupDevice','hwTemps','popupFanEditor','popupFanApply','popupFanAuto',
+    'shotStart','shotShortcut','shotShortcutRecord','shotShortcutHint','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'),'desktop page missing '+id);
   assert.ok(page.includes('src="popup.js"') && page.includes('src="notes.js"'));
   assert.ok(page.includes('data-nav="notes"') && page.includes('data-tab="notes"'));
+  assert.ok(page.includes('data-tab="hardware"') && page.includes('data-tab="fan"'));
   assert.ok(page.includes('data-shot') && page.includes('data-shot-key'));
+});
+
+test('悬浮窗分为快捷键剪贴板与菜单栏完整面板，原生层提供磨砂、深链与退出', async ()=>{
+  const desktop=await readFile(new URL('../build/desktop/desktop.mjs',import.meta.url),'utf8');
+  for(const token of ["clipnestPopupMode === 'full'", "mode-", 'mac-glass', "code === 'KeyP'", 'toggleSelectedClipPin','takeLaunchView','launcher-open'])
+    assert.ok(desktop.includes(token),'desktop.mjs missing '+token);
+  const popup=await readFile(new URL('../build/desktop/popup.js',import.meta.url),'utf8');
+  for(const token of ['popupSettings', 'quitApp', "openMain', { view: null }", "openMain', { view: 'settings' }", 'showStatus', 'hw-bar'])
+    assert.ok(popup.includes(token),'popup.js missing '+token);
+  const clipboard=await readFile(new URL('../build/desktop/clipboard.js',import.meta.url),'utf8');
+  assert.ok(clipboard.includes("clipnestPopupMode === 'clipboard'") && clipboard.includes('toggleSelectedClipPin'),'clipboard.js missing popup shortcuts');
+  assert.ok(clipboard.includes('const step = {ArrowUp:-1, ArrowDown:1, ArrowLeft:-1, ArrowRight:1}'),'clipboard.js should navigate single column');
+  const css=await readFile(new URL('../build/desktop/desktop.css',import.meta.url),'utf8');
+  for(const rule of ['.mode-clipboard .clip-card.selected', '.mode-full .popup-tabs', '.quick-foot', '.popup-foot', 'html.mac-glass body.quick-popup'])
+    assert.ok(css.includes(rule),'desktop.css missing '+rule);
+  const panel=await readFile(new URL('../src-tauri/src/panel.rs',import.meta.url),'utf8');
+  for(const token of ['CLIPBOARD_SIZE','FULL_PANEL_SIZE','window.clipnestPopupMode = \'full\'','window.clipnestPopupMode = \'clipboard\'',
+    'struct LaunchView','fn open_main','fn take_launch_view','fn quit_app','apply_vibrancy','transparent(true)','launcher-open'])
+    assert.ok(panel.includes(token),'panel.rs missing '+token);
+  const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
+  assert.ok(macos.includes('pub fn apply_vibrancy') && macos.includes('NSVisualEffectMaterial::Popover'),'macos.rs missing vibrancy');
+  const windows=await readFile(new URL('../src-tauri/src/windows.rs',import.meta.url),'utf8');
+  assert.ok(windows.includes('pub fn apply_vibrancy'),'windows.rs missing apply_vibrancy stub');
+  const cargo=await readFile(new URL('../src-tauri/Cargo.toml',import.meta.url),'utf8');
+  assert.ok(cargo.includes('window-vibrancy'),'Cargo.toml missing window-vibrancy');
 });
 
 test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图工具条存在', async ()=>{

@@ -40,7 +40,8 @@ function syncActivity() {
 /** 切换工具时保留正在运行的文件操作，首次进入时加载对应模块。 */
 async function navigate(id) {
   const tool = mac && id === thermal.id ? thermal : tools.find(item => item.id === id);
-  if (!tool && id !== 'launcher' && id !== 'settings' && id !== 'notes') return;
+  const pane = Boolean(window.toolbox.quickPaste) && (id === 'hardware' || id === 'fan');
+  if (!tool && !pane && id !== 'launcher' && id !== 'settings' && id !== 'notes') return;
   if (recording) showShortcut(shortcut);
   if (id === 'settings' && mac) {
     updatePastePermission();
@@ -140,9 +141,14 @@ function handleKey(event) {
       event.preventDefault();
       native.call('closePopup').catch(error => showToast(error.message));
     }
-    if (code === 'KeyF' && (mac ? event.metaKey : event.ctrlKey)) {
+    const command = mac ? event.metaKey : event.ctrlKey;
+    if (command && !event.altKey && !event.shiftKey && code === 'KeyF') {
       event.preventDefault();
       (current === 'notes' ? $('#noteSearch') : $('#clipSearch')).select();
+    }
+    if (command && !event.altKey && !event.shiftKey && code === 'KeyP' && current === 'clipboard') {
+      event.preventDefault();
+      window.toggleSelectedClipPin?.();
     }
     return;
   }
@@ -341,12 +347,20 @@ async function connect() {
   if (!native.isNative()) return;
   const listen = window.__TAURI__.event.listen;
   await Promise.all([
-    listen('launcher-open', () => { closeConfirm(); closeDonate(); navigate('launcher'); }),
+    listen('launcher-open', e => {
+      closeConfirm(); closeDonate();
+      const view = typeof e?.payload === 'string' && e.payload ? e.payload : 'launcher';
+      navigate(view);
+      native.call('takeLaunchView').catch(() => {});
+    }),
     listen('panel-active', e => { visible = e.payload; syncActivity(); }),
     listen('shortcut-changed',e => showShortcut(e.payload)),
     listen('login-changed',e => showLogin(e.payload))
   ]);
   await Promise.all([native.call('getShortcut').then(showShortcut),native.call('getLoginItem').then(showLogin)]);
+  // 面板冷启动主窗口时事件早于页面订阅，这里补读一次待打开页面。
+  const pending = await native.call('takeLaunchView').catch(() => null);
+  if (pending && current === 'launcher') navigate(pending);
 }
 
 $('#toolNav').innerHTML = tools.map((tool,i) =>
@@ -383,16 +397,24 @@ window.addEventListener('pagehide',() => { visible = false; syncActivity(); });
 bindConfirm();
 settings();
 if (window.toolbox.quickPaste) {
-  // 菜单栏图标和全局快捷键共用悬浮窗：剪贴板在上，本机硬件与风扇调节在下。
-  document.body.classList.add('quick-popup');
+  // 快捷键唤起只展示剪贴板；菜单栏图标展开完整分区面板（剪贴板 / 密码本 / 硬件 / 风扇）。
+  const popupMode = window.clipnestPopupMode === 'full' ? 'full' : 'clipboard';
+  window.clipnestPopupMode = popupMode;
+  document.body.classList.add('quick-popup', 'mode-' + popupMode);
+  if (mac && native.isNative()) document.documentElement.classList.add('mac-glass');
   $('#clipboardTitle').textContent = '剪贴板';
   $('#clipSearch').placeholder = '搜索剪贴板';
   $('.meta-hint').textContent = '方向键选择　↵ 粘贴　Esc 收起';
-  window.initPopup?.();
-  $('#popupTabs')?.addEventListener('click', (event) => {
-    const tab = event.target.closest('[data-tab]');
-    if (tab) navigate(tab.dataset.tab);
-  });
+  if (popupMode === 'full') {
+    if (!mac) $('#popupTabs [data-tab="fan"]')?.classList.add('hidden');
+    window.initPopup?.();
+    $('#popupTabs')?.addEventListener('click', (event) => {
+      const tab = event.target.closest('[data-tab]');
+      if (tab) navigate(tab.dataset.tab);
+    });
+  } else if (!mac) {
+    $('#quickPinKey').textContent = 'Ctrl+P';
+  }
   navigate('clipboard');
 } else {
   navigate('launcher');

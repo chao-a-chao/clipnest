@@ -615,6 +615,19 @@ fn input_bounds(pid: i64) -> Option<objc2_foundation::NSRect> {
 
 /// 将 AX 的左上角坐标转为 AppKit 逻辑点，按当前屏幕可用区域避让菜单栏和 Dock。
 /// `anchor_input` 为真时优先贴近原应用输入框，否则直接使用指针位置（菜单栏图标附近）。
+/// 为无边框悬浮窗添加系统磨砂玻璃材质；圆角与页面外框一致，内容由透明网页覆盖。
+pub fn apply_vibrancy(window: &tauri::WebviewWindow) {
+    use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
+    if let Err(error) = apply_vibrancy(
+        window,
+        NSVisualEffectMaterial::Popover,
+        Some(NSVisualEffectState::Active),
+        Some(16.0),
+    ) {
+        eprintln!("无法启用磨砂玻璃：{error}");
+    }
+}
+
 pub fn position_popup(
     window: &tauri::WebviewWindow,
     pid: i64,
