@@ -196,6 +196,16 @@ pub fn quit() {
     });
 }
 
+/// 锁屏时前台应用是登录窗口。仅在长时间空闲后调用，用于把轮询降到最大间隔。
+fn screen_locked() -> bool {
+    autoreleasepool(|_| {
+        NSWorkspace::sharedWorkspace()
+            .frontmostApplication()
+            .and_then(|app| app.bundleIdentifier().map(|name| name.to_string()))
+            .is_some_and(|bundle| bundle == "com.apple.loginwindow")
+    })
+}
+
 pub struct Clipboard;
 
 impl SystemClipboard for Clipboard {
@@ -205,6 +215,11 @@ impl SystemClipboard for Clipboard {
         // 只记录进程启动之后的复制，重启和清空后均不重新导入剪贴板中残留的内容。
         let mut last = board.changeCount();
         let mut denied = false;
+        // 自适应轮询：活跃期 180ms，长时间无变化/锁屏时逐步降到 2 秒，变化时立即恢复。
+        let mut backoff = crate::polling::PollBackoff::new();
+        let mut last_heartbeat = std::time::Instant::now() - Duration::from_secs(61);
+        let mut heartbeat_interval = Duration::ZERO;
+        crate::polling::record_state(&backoff);
         loop {
             let event = autoreleasepool(|_| {
                 let blocked = pasteboard::denied(&board);
@@ -227,12 +242,39 @@ impl SystemClipboard for Clipboard {
                     Err(err) => Some(Err(err)),
                 }
             });
+            let had_content = matches!(event, Some(Ok(Some(_))));
             if let Some(event) = event {
                 if !publish(event) {
                     break;
                 }
             }
-            thread::sleep(Duration::from_millis(180));
+            if had_content {
+                backoff.on_change();
+            } else if denied {
+                backoff.set_locked(true);
+            } else if backoff.idle() >= Duration::from_secs(30) {
+                // 空闲超过 30 秒后才检查锁屏（前台为登录窗口），避免活跃期额外系统调用。
+                // 状态没变时不调用 set_locked，避免把锁屏误判为解锁而重置空闲计时。
+                let locked = screen_locked();
+                if locked != backoff.locked() {
+                    backoff.set_locked(locked);
+                }
+            } else if backoff.locked() {
+                // 读取权限刚恢复（此前因 denied 降频），回到快速轮询。
+                backoff.set_locked(false);
+            }
+            let interval = backoff.interval();
+            // 间隔档位变化或每分钟写一次心跳，供面板生成脱敏诊断报告。
+            if interval != heartbeat_interval || last_heartbeat.elapsed() >= Duration::from_secs(60)
+            {
+                crate::polling::record_state(&backoff);
+                heartbeat_interval = interval;
+                last_heartbeat = std::time::Instant::now();
+            }
+            thread::sleep(interval);
+            if !had_content && !denied {
+                backoff.advance(interval);
+            }
         }
     }
 

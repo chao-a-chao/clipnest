@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod clipboard;
+mod diagnostics;
 mod history;
+mod polling;
 mod monitor;
 mod notes;
 mod panel;
