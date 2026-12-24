@@ -17,8 +17,10 @@
     return /^[^/\s]+\/[^/\s]+$/.test(repo) ? repo : '';
   }
 
-  function releaseAsset(repo, version, name) {
-    return 'https://github.com/' + repo + '/releases/download/v' + version + '/' + name;
+  // 下载链接固定指向最新版 Release 的稳定文件名（发布流水线同时上传带版本号的原件与无版本号别名），
+  // 这样首页与 README 的链接永远下载最新版本，不随版本号变化而失效。
+  function releaseAsset(repo, name) {
+    return 'https://github.com/' + repo + '/releases/latest/download/' + name;
   }
 
   function urls() {
@@ -39,11 +41,11 @@
       latest: base + '/releases/latest',
       actions: base + '/actions',
       pages: pages,
-      download: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '.dmg'),
-      dmg: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '.dmg'),
-      windows: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '-windows-x64-setup.exe'),
-      macos: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-' + CURRENT_VERSION + '-macos.zip'),
-      web: releaseAsset(repo, CURRENT_VERSION, 'ClipNest-web-' + CURRENT_VERSION + '.zip')
+      download: releaseAsset(repo, 'ClipNest-macos.dmg'),
+      dmg: releaseAsset(repo, 'ClipNest-macos.dmg'),
+      windows: releaseAsset(repo, 'ClipNest-windows-x64-setup.exe'),
+      macos: releaseAsset(repo, 'ClipNest-macos.zip'),
+      web: releaseAsset(repo, 'ClipNest-web.zip')
     };
   }
 

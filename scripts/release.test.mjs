@@ -52,7 +52,7 @@ test('缺包、空包和构建后被修改的包会阻止发行，合并清单�
   const dir = join(cwd,'release');
   mkdirSync(dir);
   const files = [version.assets.macos, version.assets.windows, version.assets.dmg,
-    `ClipNest-${version.version}-macos.app.tar.gz`];
+    `ClipNest-${version.version}-macos.app.tar.gz`, version.assets.web];
   for (const f of files) writeFileSync(join(dir,f),'fixture '+f);
   const line=f=>createHash('sha256').update('fixture '+f).digest('hex')+'  '+f+'\n';
   const mac=join(dir,'SHA256SUMS-macos.txt'),win=join(dir,'SHA256SUMS-windows.txt');
@@ -65,7 +65,10 @@ test('缺包、空包和构建后被修改的包会阻止发行，合并清单�
     writeFileSync(join(dir,f),'');
     assert.ok(run(script).status>0);
     writeFileSync(join(dir,f),'different non-empty binary');
-    assert.ok(run(script).status>0,'必须在生成统一清单之前发现改动');
+    // 网页包没有构建机校验清单，内容变化只能靠统一清单事后验算；其余包必须在发行前被发现。
+    if (f !== version.assets.web) {
+      assert.ok(run(script).status>0,'必须在生成统一清单之前发现改动');
+    }
     writeFileSync(join(dir,f),'fixture '+f);
   }
   writeFileSync(join(dir,'SHA256SUMS.txt'),'stale');
@@ -73,6 +76,9 @@ test('缺包、空包和构建后被修改的包会阻止发行，合并清单�
   assert.equal(result.status,0,result.stderr);
   const text=readFileSync(join(dir,'SHA256SUMS.txt'),'utf8');
   for (const f of files) assert.ok(text.includes(f));
+  for (const alias of ['ClipNest-macos.dmg','ClipNest-macos.zip','ClipNest-windows-x64-setup.exe','ClipNest-web.zip']) {
+    assert.ok(text.includes(alias), '稳定文件名别名应进入校验和清单: ' + alias);
+  }
   assert.ok(!text.includes('SHA256SUMS'));
   const verify='cd release && sha256sum -c SHA256SUMS.txt';
   assert.equal(run(verify).status,0);
@@ -130,4 +136,18 @@ test('三端 Rust 构建在首次 cargo 命令前恢复依赖缓存，仅 main �
     assert.match(wf,/save-if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}/);
     assert.doesNotMatch(wf,/cache-(?:key|version)|save-if: true/);
   }
+});
+
+test('Release 说明最上方是按平台区分的最新版下载表，链接固定指向 latest', () => {
+  const downloadAt = release.indexOf('## 下载（最新版');
+  const notesAt = release.indexOf('## 更新内容');
+  assert.ok(downloadAt >= 0 && notesAt > downloadAt, '下载表应在更新内容之前');
+  for (const name of ['ClipNest-macos.dmg','ClipNest-macos.zip','ClipNest-windows-x64-setup.exe','ClipNest-web.zip']) {
+    assert.ok(release.includes('releases/latest/download/' + name) || release.includes('${LATEST}/' + name), name);
+    assert.ok(readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+      .includes('https://github.com/chao-a-chao/clipnest/releases/latest/download/' + name), 'README 应直链最新版 ' + name);
+  }
+  const helpers = readFileSync(new URL('../release.js', import.meta.url), 'utf8');
+  assert.ok(helpers.includes("'/releases/latest/download/' + name"));
+  assert.doesNotMatch(helpers, /releases\/download\/v/);
 });
