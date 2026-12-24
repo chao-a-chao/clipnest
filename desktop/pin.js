@@ -11,7 +11,8 @@
   const opacityValue = document.getElementById('opacityValue');
   const topBtn = document.getElementById('pinTopBtn');
   const PAD = 14;
-  const state = { rotation: 0, flipH: false, flipV: false, opacity: 1, top: true, through: false, collapsed: false };
+  // 固定后默认隐藏工具条：悬停不自动弹出，右键图片唤醒；唤醒后再恢复悬停显示。
+  const state = { rotation: 0, flipH: false, flipV: false, opacity: 1, top: true, through: false, collapsed: true };
   let baseSize = { width: 0, height: 0 };
   let sourceUrl = '';
   let lastDown = -Infinity;
@@ -155,6 +156,8 @@
     }
     drag.dx = event.screenX - drag.startX;
     drag.dy = event.screenY - drag.startY;
+    // 真正拖动过就不再算作双击的第一下，避免拖完立刻再点一下被误判为双击关闭。
+    if (Math.abs(drag.dx) > 3 || Math.abs(drag.dy) > 3) lastDown = -Infinity;
     moveDrag(drag);
   });
 
@@ -189,7 +192,7 @@
       sourceUrl = url;
       img.src = url;
       await img.decode();
-      baseSize = { width: window.innerWidth, height: window.innerHeight };
+      // 编辑写回不改变贴图尺寸与当前缩放，保留原始 baseSize 供「实际大小」复位。
       applyView();
       flashHint('贴图已更新');
     } catch (error) {
@@ -406,6 +409,12 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       close();
+    } else if (key === 'e') {
+      event.preventDefault();
+      editPin();
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      close();
     } else if (key === 'r') {
       event.preventDefault();
       rotate();
@@ -446,6 +455,7 @@
       await img.decode();
       applyView();
       syncOpacity();
+      flashHint('已固定到桌面 · 右键显示工具条', 2600);
     } catch (error) {
       flashHint(error.message || '截图已失效');
       setTimeout(close, 1200);

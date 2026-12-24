@@ -149,17 +149,9 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
             show_pin(app, &edit.id);
         }
     }
-    // 选区窗口关闭后即可恢复主界面；桌面贴图窗口可以继续留在屏幕上。
-    let editing = shots
-        .overlays
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|label| label == "capture");
-    if !editing {
-        restore_origin(app);
-    }
+    // 选区、编辑与桌面贴图全部关闭后才恢复主界面，避免刚贴图就被主界面盖住。
     if !has_overlays(app) {
+        restore_origin(app);
         panel::finish_if_idle(app);
     }
 }

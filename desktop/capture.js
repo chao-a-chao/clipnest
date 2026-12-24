@@ -1096,6 +1096,11 @@ window.addEventListener('mousedown', (event) => {
   // 任何工具下都可以点选已有标注：画笔类工具（橡皮擦 / 马赛克 / 模糊）直接作用于画面，不拦截。
   const index = BRUSH_TOOLS.has(tool) ? -1 : hitShape(point);
   if (index >= 0) {
+    // 文字工具直接点已有文字进入编辑，不必先拖动或双击。
+    if (tool === 'text' && shapes[index].type === 'text') {
+      openText(point, index);
+      return;
+    }
     beginShapeDrag('move', index, { start: point });
     return;
   }

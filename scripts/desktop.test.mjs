@@ -78,6 +78,7 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
     assert.ok(captureScript.includes(call),'capture.js missing '+call);
   assert.ok(!captureScript.includes('shotOpenEditor'),'capture.js should annotate in place');
   assert.ok(!captureScript.includes("'select'"),'capture.js should not reference the removed select tool');
+  assert.ok(captureScript.includes("tool === 'text' && shapes[index].type === 'text'"),'capture.js text tool should edit existing text on click');
   for(const fn of ['hitShape','beginShapeDrag','updateShapeDrag','applyStyleToSelection','openText','doneEdit','cancelEdit'])
     assert.ok(captureScript.includes('function '+fn),'capture.js missing '+fn);
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
@@ -91,7 +92,11 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
     assert.ok(pinScript.includes(call),'pin.js missing '+call);
   assert.ok(pinScript.includes('collapseBar') && pinScript.includes('wakeBar'),'pin.js missing toolbar collapse/wake');
   assert.ok(pinScript.includes('pin-reload') && pinScript.includes('function reload'),'pin.js missing reload after editing');
+  assert.ok(pinScript.includes('collapsed: true'),'pin.js toolbar should be hidden by default after pinning');
+  assert.ok(pinScript.includes("key === 'e'") && pinScript.includes("event.key === 'Delete'"),'pin.js missing edit/delete shortcuts');
+  assert.ok(pinScript.includes('lastDown = -Infinity'),'pin.js should reset double-click detection after dragging');
   assert.ok(pin.includes('收起工具条') && pin.includes('右键图片可再次显示'),'pin.html should describe toolbar collapse');
+  assert.ok(pin.includes('右键显示工具条') || pinScript.includes('右键显示工具条'),'pin should hint right-click reveals the toolbar');
   const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
   const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';
   assert.ok(pinImgRule && !/pointer-events\s*:\s*none/.test(pinImgRule),'#pinImg must receive mouse events');
@@ -120,4 +125,5 @@ test('原生层提供贴图编辑、关闭全部贴图与托盘兜底', async ()
   assert.ok(resident.includes('ClosePins'),'resident.rs missing ClosePins signal');
   const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
   assert.ok(macos.includes('pub fn activate_app'),'macos.rs missing activate_app');
+  assert.ok(shot.includes('if !has_overlays(app) {\n        restore_origin(app);'),'shot.rs should restore main window only after all overlays close');
 });

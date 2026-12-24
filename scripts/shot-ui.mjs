@@ -484,6 +484,13 @@ async function exercise() {
         await sleep(20);
         check(input.classList.contains('hidden'), '⌘Enter 未提交文字');
         check($('#shapeSel').dataset.kind === 'text', '文字应显示旋转与缩放手柄 ' + $('#shapeSel').dataset.kind);
+        // 文字工具直接点击已有文字即可再次编辑（不必双击）。
+        mouse(body, 'mousedown', 190, 430);
+        await sleep(30);
+        check(!input.classList.contains('hidden') && input.value === '第一行\n第二行', '文字工具点击已有文字未进入编辑');
+        key(input, 'Escape');
+        await sleep(20);
+        check(input.classList.contains('hidden'), 'Esc 未提交文字编辑');
         mouse(body, 'dblclick', 190, 430);
         await sleep(30);
         check(!input.classList.contains('hidden') && input.value === '第一行\n第二行', '双击未进入文字再次编辑');
@@ -595,17 +602,32 @@ async function exercise() {
         await sleep(20);
         check(f.closePin?.id === '7', '关闭失败后无法再次关闭');
       } else if (scenario.action === 'edit') {
+        // 固定后默认隐藏工具条：悬停不弹出，右键唤醒后才随悬停显示。
         mouse(window, 'mousemove', 160, 120);
+        await sleep(20);
+        check(bar.classList.contains('hidden'), '固定后默认应隐藏工具条');
+        check(hint.textContent.includes('右键'), '固定后未提示右键显示工具条 ' + hint.textContent);
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(20);
+        check(!bar.classList.contains('hidden') && !f.menuPin, '右键未唤醒工具条或误弹菜单 ' + JSON.stringify(f.menuPin));
+        check(hint.textContent.includes('工具条已显示'), '右键唤醒未提示 ' + hint.textContent);
+        mouse(window, 'mousemove', 150, 110);
         await sleep(15);
-        check(!bar.classList.contains('hidden'), '悬停未显示贴图工具条');
+        check(!bar.classList.contains('hidden'), '唤醒后工具条应保持显示');
         $('#pinBar [data-action="edit"]').click();
         await sleep(20);
         check(f.editPin?.id === '7', '工具条编辑贴图未通知原生层 ' + JSON.stringify(f.editPin));
         check(bar.classList.contains('hidden'), '进入编辑后工具条未隐藏');
       } else if (scenario.action === 'toolbar') {
         mouse(window, 'mousemove', 160, 120);
+        await sleep(20);
+        check(bar.classList.contains('hidden'), '固定后默认应隐藏工具条');
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(20);
+        check(!bar.classList.contains('hidden') && !f.menuPin, '右键未唤醒工具条或误弹菜单');
+        mouse(window, 'mousemove', 150, 110);
         await sleep(15);
-        check(!bar.classList.contains('hidden') && bar.offsetWidth > 0, '悬停未显示贴图工具条');
+        check(!bar.classList.contains('hidden') && bar.offsetWidth > 0, '唤醒后悬停未显示贴图工具条');
         const rect = bar.getBoundingClientRect();
         check(rect.left >= -1 && rect.right <= window.innerWidth + 1, '贴图工具条超出窗口');
         const click = async (action) => {
@@ -644,6 +666,10 @@ async function exercise() {
         check(f.closePin?.id === '7', '工具条关闭未关闭贴图窗口');
       } else if (scenario.action === 'menu') {
         await waitFor(() => f.listeners['pin-menu'] && f.listeners['pin-restore'], '未监听贴图事件');
+        // 默认隐藏工具条：第一次右键唤醒工具条，第二次右键才打开原生菜单。
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+        await sleep(20);
+        check(!bar.classList.contains('hidden') && !f.menuPin, '第一次右键应只唤醒工具条 ' + JSON.stringify(f.menuPin));
         window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
         await sleep(20);
         check(f.menuPin?.id === '7' && f.menuPin.opacity === 100 && f.menuPin.top === true,
@@ -682,6 +708,7 @@ async function exercise() {
         f.listeners['pin-reload']({ payload: null });
         await waitFor(() => hint.textContent.includes('贴图已更新'), '收到 pin-reload 后未刷新贴图');
         check(f.pinImages >= 2, '刷新贴图未重新读取图片');
+        check(img.style.transform.includes('rotate(90deg)') && img.style.opacity === '0.5', '刷新贴图后变换或透明度丢失 ' + img.style.transform);
         f.copy = null;
         menu('copy');
         await sleep(20);
@@ -696,7 +723,7 @@ async function exercise() {
         menu('close');
         await sleep(20);
         check(f.closePin?.id === '7', '菜单关闭未关闭贴图窗口');
-      } else {
+      } else if (scenario.action === 'double') {
         // 图片必须真正接收鼠标事件：pointer-events:none 会让拖动与双击全部失效。
         const rect = img.getBoundingClientRect();
         check(document.elementFromPoint(rect.width / 2, rect.height / 2) === img, '贴图图片无法接收鼠标事件');
@@ -750,11 +777,33 @@ async function exercise() {
         }));
         await sleep(20);
         check(img.style.opacity === '1', 'Ctrl+滚轮未提高不透明度 ' + img.style.opacity);
-        // 双击关闭（第二次按下在 380ms 内）。
+        // 拖动过之后紧接着再点一下不应被误判为双击关闭。
         await sleep(60);
         mouse(img, 'mousedown', 50, 50, { screenX: startX, screenY: startY, buttons: 1 });
         await sleep(20);
-        check(f.closePin?.id === '7', '双击未关闭贴图窗口');
+        check(!f.closePin, '拖动后快速再点被误判为双击关闭');
+        mouse(window, 'mouseup', 50, 50, { screenX: startX, screenY: startY, buttons: 0 });
+        await sleep(30);
+        // 380ms 内连续两次按下（未拖动）关闭。
+        mouse(img, 'mousedown', 50, 50, { screenX: startX, screenY: startY, buttons: 1 });
+        await sleep(20);
+        check(f.closePin?.id === '7', '连续两次点击未关闭贴图窗口');
+      } else if (scenario.action === 'dblclick') {
+        // 系统双击（第二次按下 detail = 2）关闭。
+        mouse(img, 'mousedown', 50, 50, { screenX: 500, screenY: 400, buttons: 1, detail: 1 });
+        await sleep(20);
+        mouse(window, 'mouseup', 50, 50, { screenX: 500, screenY: 400, buttons: 0 });
+        await sleep(30);
+        mouse(img, 'mousedown', 50, 50, { screenX: 500, screenY: 400, buttons: 1, detail: 2 });
+        await sleep(20);
+        check(f.closePin?.id === '7', '系统双击未关闭贴图窗口');
+      } else if (scenario.action === 'keys') {
+        key(window, 'e');
+        await sleep(20);
+        check(f.editPin?.id === '7', '快捷键 E 未进入编辑贴图');
+        key(window, 'Delete');
+        await sleep(20);
+        check(f.closePin?.id === '7', 'Delete 未关闭贴图窗口');
       }
     }
     document.body.dataset.test = 'pass';
@@ -773,9 +822,11 @@ const scenarios = [
   { page: 'capture', action: 'edit', size: '1200,800', budget: 10000 },
   { page: 'capture', action: 'editcancel', size: '1200,800', budget: 8000 },
   { page: 'pin', action: 'double', size: '320,240', budget: 6000 },
+  { page: 'pin', action: 'dblclick', size: '320,240', budget: 5000 },
   { page: 'pin', action: 'toolbar', size: '320,240', budget: 6000 },
   { page: 'pin', action: 'menu', size: '320,240', budget: 8000 },
   { page: 'pin', action: 'edit', size: '320,240', budget: 6000 },
+  { page: 'pin', action: 'keys', size: '320,240', budget: 5000 },
   { page: 'pin', action: 'closefail', size: '320,240', budget: 6000 },
   { page: 'pin', action: 'escape', size: '320,240', budget: 4000 }
 ];
