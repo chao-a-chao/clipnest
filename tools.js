@@ -90,6 +90,124 @@
     el.appendChild(wrap);
   }
 
+  /* ---------- 文件任务进度与取消 ----------
+   * 解压/压缩/哈希在原生端登记为可取消任务：页面生成 jobId 随调用传入，
+   * 原生端经 file-tool-progress 事件回报阶段与进度，取消按钮调用 cancelFileTool。
+   * 进度 UI 动态创建并插在操作按钮旁，不依赖页面预置节点。 */
+  var activeFileJobs = {};
+
+  function makeJobId(kind) {
+    return kind + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function ensureJobUI(kind, anchorBtn) {
+    var existing = activeFileJobs[kind];
+    if (existing && existing.container) return existing;
+    var container = document.createElement('div');
+    container.className = 'tool-progress';
+    container.style.display = 'none';
+    container.style.alignItems = 'center';
+    container.style.gap = '8px';
+    container.style.marginTop = '8px';
+    container.style.flexWrap = 'wrap';
+    var bar = document.createElement('progress');
+    bar.style.flex = '1 1 120px';
+    bar.setAttribute('aria-label', '处理进度');
+    var text = document.createElement('span');
+    text.className = 'tool-progress-text';
+    text.setAttribute('aria-live', 'polite');
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn ghost small';
+    cancelBtn.textContent = '取消';
+    cancelBtn.addEventListener('click', function () { cancelFileJob(kind); });
+    container.appendChild(bar);
+    container.appendChild(text);
+    container.appendChild(cancelBtn);
+    var anchor = anchorBtn && anchorBtn.closest
+      ? (anchorBtn.closest('.tool-actions') || anchorBtn.closest('.tool-file-row') || anchorBtn)
+      : anchorBtn;
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(container, anchor.nextSibling);
+    var job = { jobId: null, container: container, bar: bar, text: text, cancelBtn: cancelBtn };
+    activeFileJobs[kind] = job;
+    return job;
+  }
+
+  function startFileJob(kind, anchorBtn, label) {
+    var job = ensureJobUI(kind, anchorBtn);
+    job.jobId = makeJobId(kind);
+    job.bar.removeAttribute('value');
+    job.bar.removeAttribute('max');
+    job.text.textContent = label || '正在处理…';
+    job.cancelBtn.disabled = false;
+    job.cancelBtn.textContent = '取消';
+    job.container.style.display = 'flex';
+    return job.jobId;
+  }
+
+  function finishFileJob(kind, jobId) {
+    var job = activeFileJobs[kind];
+    if (!job || (jobId && job.jobId !== jobId)) return;
+    job.jobId = null;
+    job.container.style.display = 'none';
+  }
+
+  function cancelFileJob(kind) {
+    var job = activeFileJobs[kind];
+    if (!job || !job.jobId) return;
+    job.cancelBtn.disabled = true;
+    job.cancelBtn.textContent = '正在取消…';
+    nativeCall('cancelFileTool', { jobId: job.jobId }).catch(function (error) {
+      job.cancelBtn.disabled = false;
+      job.cancelBtn.textContent = '取消';
+      toast('取消失败：' + error.message);
+    });
+  }
+
+  function formatProgressValue(value, unit) {
+    return unit === 'entries' ? value + ' 项' : formatBytes(value);
+  }
+
+  function handleFileProgress(payload) {
+    if (!payload || !payload.jobId) return;
+    var kinds = Object.keys(activeFileJobs);
+    for (var i = 0; i < kinds.length; i += 1) {
+      var job = activeFileJobs[kinds[i]];
+      if (!job || job.jobId !== payload.jobId) continue;
+      var label = payload.message || '正在处理…';
+      if (payload.percent !== null && payload.percent !== undefined) {
+        job.bar.max = 100;
+        job.bar.value = payload.percent;
+        label += ' ' + Math.round(payload.percent) + '%';
+      } else {
+        job.bar.removeAttribute('value');
+        job.bar.removeAttribute('max');
+        if (payload.done !== null && payload.done !== undefined &&
+            payload.total !== null && payload.total !== undefined) {
+          label += ' ' + formatProgressValue(payload.done, payload.unit) +
+            ' / ' + formatProgressValue(payload.total, payload.unit);
+        } else if (payload.done !== null && payload.done !== undefined) {
+          label += ' ' + formatProgressValue(payload.done, payload.unit);
+        }
+      }
+      if (payload.elapsedMs >= 1000) label += ' · 已用 ' + Math.round(payload.elapsedMs / 1000) + ' 秒';
+      job.text.textContent = label;
+      return;
+    }
+  }
+
+  function listenFileProgress() {
+    if (window.__TAURI__ && window.__TAURI__.event && window.__TAURI__.event.listen) {
+      window.__TAURI__.event.listen('file-tool-progress', function (event) {
+        handleFileProgress(event.payload);
+      }).catch(function () {});
+    }
+  }
+
+  function isCancelled(error) {
+    return !!(error && /已取消/.test(error.message || ''));
+  }
+
   /* ---------- 解压压缩包 ---------- */
   var archive = null;
 
@@ -165,7 +283,8 @@
     btn.textContent = '正在解压…';
     hideResult($('#extractResult'));
     $('#extractRevealBtn').classList.add('hidden');
-    return nativeCall('extractArchive', { path: archive.path, dest: archive.dest }).then(function (result) {
+    var jobId = startFileJob('extract', btn, '正在检查压缩包内容…');
+    return nativeCall('extractArchive', { path: archive.path, dest: archive.dest, jobId: jobId }).then(function (result) {
       archive.dest = result.dest;
       archive.extracted = true;
       $('#extractDest').textContent = displayPath(result.dest);
@@ -174,11 +293,17 @@
       $('#extractRevealBtn').classList.remove('hidden');
       toast('解压完成：' + result.files + ' 个文件');
     }).catch(function (error) {
-      showResult($('#extractResult'), 'error', '解压失败', error.message);
-      toast('解压失败：' + error.message);
+      if (isCancelled(error)) {
+        showResult($('#extractResult'), 'error', '已取消解压', '已解压的部分文件保留在目标文件夹中');
+        toast('已取消解压');
+      } else {
+        showResult($('#extractResult'), 'error', '解压失败', error.message);
+        toast('解压失败：' + error.message);
+      }
     }).then(function () {
       btn.removeAttribute('aria-busy');
       btn.innerHTML = original;
+      finishFileJob('extract', jobId);
     });
   }
 
@@ -196,7 +321,8 @@
       $('#hashMeta').textContent = formatBytes(info.size) + ' · ' + displayPath(info.path);
       hideResult($('#hashResult'));
       ['#hashMd5', '#hashSha1', '#hashSha256', '#hashSha512'].forEach(function (sel) { $(sel).textContent = '计算中…'; });
-      return nativeCall('hashFile', { path: info.path }).then(function (result) {
+      var jobId = startFileJob('hash', $('#hashChangeBtn'), '正在计算哈希…');
+      return nativeCall('hashFile', { path: info.path, jobId: jobId }).then(function (result) {
         if (!hashTarget || hashTarget.path !== info.path) return;
         $('#hashMd5').textContent = result.md5;
         $('#hashSha1').textContent = result.sha1;
@@ -204,13 +330,19 @@
         $('#hashSha512').textContent = result.sha512;
         $('#hashMeta').textContent = formatBytes(result.size) + ' · ' + displayPath(info.path);
         showResult($('#hashResult'), 'ok', '已在本机完成计算', '文件未上传，哈希值可直接复制核对');
+      }).then(function () {
+        finishFileJob('hash', jobId);
+      }, function (error) {
+        finishFileJob('hash', jobId);
+        throw error;
       });
     }).catch(function (error) {
       if (hashTarget) {
         ['#hashMd5', '#hashSha1', '#hashSha256', '#hashSha512'].forEach(function (sel) { $(sel).textContent = '—'; });
-        showResult($('#hashResult'), 'error', '计算失败', error.message);
+        if (isCancelled(error)) showResult($('#hashResult'), 'error', '已取消计算', '文件未被修改，可重新选择后计算');
+        else showResult($('#hashResult'), 'error', '计算失败', error.message);
       }
-      toast('计算失败：' + error.message);
+      toast(isCancelled(error) ? '已取消计算' : '计算失败：' + error.message);
     });
   }
 
@@ -242,17 +374,24 @@
     btn.textContent = '正在压缩…';
     hideResult($('#zipResult'));
     $('#zipRevealBtn').classList.add('hidden');
-    return nativeCall('zipFolder', { path: zipTarget.path }).then(function (result) {
+    var jobId = startFileJob('zip', btn, '正在压缩…');
+    return nativeCall('zipFolder', { path: zipTarget.path, jobId: jobId }).then(function (result) {
       zipOutputPath = result.path;
       showResult($('#zipResult'), 'ok', '已生成 ' + result.name, formatBytes(result.size) + ' · ' + displayPath(result.path));
       $('#zipRevealBtn').classList.remove('hidden');
       toast('压缩完成：' + result.name);
     }).catch(function (error) {
-      showResult($('#zipResult'), 'error', '压缩失败', error.message);
-      toast('压缩失败：' + error.message);
+      if (isCancelled(error)) {
+        showResult($('#zipResult'), 'error', '已取消压缩', '未完成的 ZIP 已删除');
+        toast('已取消压缩');
+      } else {
+        showResult($('#zipResult'), 'error', '压缩失败', error.message);
+        toast('压缩失败：' + error.message);
+      }
     }).then(function () {
       btn.removeAttribute('aria-busy');
       btn.innerHTML = original;
+      finishFileJob('zip', jobId);
     });
   }
 
@@ -420,6 +559,8 @@
         if (btn) { btn.disabled = true; btn.title = '需在 macOS 安装包中使用'; }
       });
     }
+
+    listenFileProgress();
 
     // 解压
     $('#extractPickBtn').addEventListener('click', pickArchive);

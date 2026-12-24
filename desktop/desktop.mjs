@@ -269,6 +269,11 @@ function settings() {
       if (await native.call('exportLocal',{data:{version:1}})) showToast('已导出剪贴板历史');
     } catch (error) { showToast(error.message); }
   };
+  $('#exportDiagnostics').onclick = async () => {
+    try {
+      if (await native.call('exportDiagnostics')) showToast('已导出脱敏诊断报告');
+    } catch (error) { showToast(error.message); }
+  };
   $('#donateBtn').onclick = openDonate;
   $('#donateClose').onclick = $('#donateBackdrop').onclick = closeDonate;
   $('#version').textContent = 'v' + ClipNestRelease.currentVersion;

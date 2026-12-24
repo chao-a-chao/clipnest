@@ -35,6 +35,11 @@ impl Clipboard {
         }
     }
 
+    /// 历史条数/字节汇总与容量限制，供脱敏诊断报告使用。
+    pub fn stats(&self) -> Result<(crate::history::HistoryStats, crate::history::Limits), String> {
+        self.use_db(|db| Ok((db.stats()?, db.limits())))
+    }
+
     /// 更新监听提示，首次加载和后续刷新都可读取最近一次状态。
     pub fn update_notice(&self, notice: Option<String>) {
         *self.notice.lock().unwrap() = notice;

@@ -292,9 +292,12 @@
         </div>
         <h2>剪贴板</h2>
         <div class="settings-card">
-          <div class="setting-row"><div><div class="setting-title">本机历史</div><div class="setting-desc">最多 100 条，优先保留固定记录。未标记为私密的内容可能被记录。</div></div>
+          <div class="setting-row"><div><div class="setting-title">本机历史</div><div class="setting-desc">最多 100 条、总计 128 MiB，单条上限 32 MiB，重复复制只置顶不新增，优先保留固定记录。未标记为私密的内容可能被记录。</div></div>
             <button class="btn secondary small" id="exportLocal">导出历史</button>
             <button class="btn danger small" id="clearAllHistory">全部清空</button>
+          </div>
+          <div class="setting-row"><div><div class="setting-title">诊断报告</div><div class="setting-desc">导出脱敏 JSON：版本、平台、历史条数与占用、轮询间隔和资源占用，不含剪贴板内容与密码。</div></div>
+            <button class="btn secondary small" id="exportDiagnostics">导出诊断</button>
           </div>
         </div>
         <div class="settings-links" aria-label="作者与支持">

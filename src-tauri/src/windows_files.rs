@@ -1,6 +1,7 @@
-use crate::tools::{run, FileTools};
+use crate::tools::{parse_detailed_tsv, parse_tar_verbose, run, ArchiveEntry, FileTools, ToolJob};
 use std::{
     fs::File,
+    io::BufReader,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -34,6 +35,7 @@ fn zip_command(
     dest: Option<&Path>,
     script: &'static str,
     seconds: u64,
+    job: &ToolJob,
 ) -> Result<File, String> {
     let mut cmd =
         Command::new(system_root()?.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
@@ -43,14 +45,14 @@ fn zip_command(
     if let Some(dest) = dest {
         cmd.env("CLIPNEST_ARCHIVE_DEST", dest);
     }
-    run(&mut cmd, seconds)
+    run(&mut cmd, seconds, job)
 }
 
 impl FileTools for NativeFiles {
     /// 以无 BOM 的 UTF-8 输出 ZIP 清单，统一目录分隔符供公共模块逐行读取。
-    fn list(path: &Path) -> Result<File, String> {
+    fn list(path: &Path, job: &ToolJob) -> Result<File, String> {
         if !is_zip(path) {
-            return run(tar()?.arg("-tf").arg(path), 60);
+            return run(tar()?.arg("-tf").arg(path), 60, job);
         }
         zip_command(
             path,
@@ -65,27 +67,72 @@ impl FileTools for NativeFiles {
             } finally { $zip.Dispose() }
         ",
             60,
+            job,
         )
     }
 
-    /// 将 ZIP 解压到用户指定的目录，交由系统 ZIP 接口检查条目边界。
-    fn extract(path: &Path, dest: &Path) -> Result<(), String> {
+    /// 输出详细清单供公共预检：非 ZIP 用 tar 详细清单；
+    /// ZIP 用 .NET 接口逐条目输出类型、大小、压缩后大小与符号链接目标（TSV，转义见公共解析）。
+    fn list_detailed(path: &Path, job: &ToolJob) -> Result<Vec<ArchiveEntry>, String> {
         if !is_zip(path) {
-            return run(tar()?.arg("-xf").arg(path).arg("-C").arg(dest), 1800).map(drop);
+            let output = run(tar()?.arg("-tvf").arg(path), 60, job)?;
+            return parse_tar_verbose(BufReader::new(output));
+        }
+        let output = zip_command(
+            path,
+            None,
+            r#"
+            $zip = [IO.Compression.ZipFile]::OpenRead($env:CLIPNEST_ARCHIVE_SOURCE)
+            try {
+                $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.UTF8Encoding]::new($false))
+                try {
+                    foreach ($entry in $zip.Entries) {
+                        $name = $entry.FullName.Replace('\','/')
+                        $mode = ($entry.ExternalAttributes -shr 16) -band 0xFFFF
+                        $type = $mode -band 0xF000
+                        $kind = 'f'
+                        $target = ''
+                        if ($name.EndsWith('/') -or $type -eq 0x4000) { $kind = 'd' } elseif ($type -eq 0xA000) {
+                            $kind = 'l'
+                            if ($entry.Length -le 65536) {
+                                $stream = $entry.Open()
+                                try {
+                                    $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+                                    try { $target = $reader.ReadToEnd() } finally { $reader.Dispose() }
+                                } finally { $stream.Dispose() }
+                            }
+                        } elseif ($type -ne 0 -and $type -ne 0x8000) { $kind = 'x' }
+                        $escName = $name.Replace('\','\\').Replace("`t",'\t').Replace("`r",'\r').Replace("`n",'\n')
+                        $escTarget = $target.Replace('\','\\').Replace("`t",'\t').Replace("`r",'\r').Replace("`n",'\n')
+                        $writer.WriteLine($kind + "`t" + $entry.Length + "`t" + $entry.CompressedLength + "`t" + $escName + "`t" + $escTarget)
+                    }
+                } finally { $writer.Dispose() }
+            } finally { $zip.Dispose() }
+        "#,
+            60,
+            job,
+        )?;
+        parse_detailed_tsv(BufReader::new(output))
+    }
+
+    /// 将 ZIP 解压到用户指定的目录，交由系统 ZIP 接口检查条目边界。调用前已通过预检。
+    fn extract(path: &Path, dest: &Path, job: &ToolJob) -> Result<(), String> {
+        if !is_zip(path) {
+            return run(tar()?.arg("-xf").arg(path).arg("-C").arg(dest), 1800, job).map(drop);
         }
         zip_command(path, Some(dest),
             "[IO.Compression.ZipFile]::ExtractToDirectory($env:CLIPNEST_ARCHIVE_SOURCE, $env:CLIPNEST_ARCHIVE_DEST)",
-            1800).map(drop)
+            1800, job).map(drop)
     }
 
     /// 使用 UTF-8 写入 ZIP 条目，保留最外层文件夹及公共模块生成的避重名称。
-    fn zip(path: &Path, dest: &Path) -> Result<(), String> {
+    fn zip(path: &Path, dest: &Path, job: &ToolJob) -> Result<(), String> {
         if path.file_name().is_none() {
             return Err("无法压缩磁盘根目录".into());
         }
         zip_command(path, Some(dest),
             "[IO.Compression.ZipFile]::CreateFromDirectory($env:CLIPNEST_ARCHIVE_SOURCE, $env:CLIPNEST_ARCHIVE_DEST, [IO.Compression.CompressionLevel]::Optimal, $true, [Text.Encoding]::UTF8)",
-            1800).map(drop)
+            1800, job).map(drop)
     }
     /// 用资源管理器定位输出路径，命令不经过脚本解释器。
     fn reveal(path: &Path) -> Result<(), String> {

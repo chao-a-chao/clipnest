@@ -99,6 +99,8 @@ async function main() {
     'scripts/release.test.mjs', 'scripts/windows-acceptance.ps1', 'scripts/test-windows-acceptance.ps1',
     'docs/windows-gui-acceptance.md', 'scripts/soak-macos.py', 'scripts/soak-report.mjs', 'scripts/soak-report.test.mjs',
     'docs/pre-release-checks.md', 'scripts/macos-gui.py', 'scripts/macos-verification-test.py',
+    'src-tauri/src/polling.rs', 'src-tauri/src/diagnostics.rs',
+    'docs/user-guide.md', 'docs/developer-guide.md', 'docs/repo-metadata.md',
     'scripts/resident-macos.py', 'scripts/resident-report.py'
   ];
   let missingAssets = 0;

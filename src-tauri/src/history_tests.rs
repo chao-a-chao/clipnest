@@ -93,11 +93,12 @@ fn rollback_on_failed_eviction_or_batch_delete() {
     for i in 1..=100 {
         db.insert("应用", Content::Text(i.to_string())).unwrap();
     }
-    db.0.execute_batch(
-        "CREATE TEMP TRIGGER reject_oldest BEFORE DELETE ON clips WHEN OLD.id=1
+    db.conn
+        .execute_batch(
+            "CREATE TEMP TRIGGER reject_oldest BEFORE DELETE ON clips WHEN OLD.id=1
          BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
-    )
-    .unwrap();
+        )
+        .unwrap();
     assert!(db.insert("应用", Content::Text("超限".into())).is_err());
     assert_eq!(db.list("", 0).unwrap().len(), 100);
     assert!(db.get(101).is_err());
@@ -154,4 +155,121 @@ fn unavailable_storage_and_invalid_image() {
     assert!(db.insert("测试", Content::Image(vec![0; 512])).is_err());
     assert_eq!(db.list("", 0).unwrap().len(), 1);
     assert_eq!(db.get(1).unwrap(), Content::Text("先前的记录".into()));
+}
+
+/// 重复复制同一内容只保留一条并置顶，固定状态不丢失，来源更新为本次复制。
+#[test]
+fn duplicate_copy_moves_to_top_and_keeps_pin() {
+    let mut db = History::open(Path::new(":memory:")).unwrap();
+    db.insert("应用", Content::Text("重复".into())).unwrap();
+    db.pin(1, true).unwrap();
+    db.insert("应用", Content::Text("别的".into())).unwrap();
+    db.insert("浏览器", Content::Text("重复".into())).unwrap();
+    let rows = db.list("", 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    // 固定项排在最前，且是重新置顶后的新记录，来源已更新。
+    assert_eq!(rows[0].text, "重复");
+    assert!(rows[0].pinned);
+    assert_eq!(rows[0].source, "浏览器");
+    assert!(rows[0].id > 2);
+    assert_eq!(rows[1].text, "别的");
+    // 未固定的重复复制同样只置顶不新增。
+    db.insert("应用", Content::Text("别的".into())).unwrap();
+    let rows = db.list("", 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].text, "别的");
+    assert!(rows[1].id > rows[0].id);
+}
+
+/// 相同图片字节去重；文本与文件路径即使字面相同也是不同记录。
+#[test]
+fn duplicate_image_and_kind_separation() {
+    let mut db = History::open(Path::new(":memory:")).unwrap();
+    let image = Content::Image(include_bytes!("../../assets/icon-256.png").to_vec());
+    db.insert("预览", image.clone()).unwrap();
+    db.insert("应用", Content::Text("中间".into())).unwrap();
+    db.insert("截图", image).unwrap();
+    assert_eq!(db.list("", 0).unwrap().len(), 2);
+    db.insert("访达", Content::Files(vec!["/a/一.txt".into()]))
+        .unwrap();
+    db.insert("应用", Content::Text("/a/一.txt".into()))
+        .unwrap();
+    assert_eq!(db.list("", 0).unwrap().len(), 4);
+}
+
+/// 单条超过上限时拒绝入库且不影响已有历史；恰好等于上限可以保存。
+#[test]
+fn per_item_byte_cap() {
+    let limits = Limits {
+        max_items: 100,
+        max_item_bytes: 10,
+        max_total_bytes: 1024,
+    };
+    let mut db = History::open_with_limits(Path::new(":memory:"), limits).unwrap();
+    db.insert("应用", Content::Text("1234567890".into()))
+        .unwrap();
+    let error = db
+        .insert("应用", Content::Text("12345678901".into()))
+        .unwrap_err();
+    assert!(error.contains("单条上限"), "{error}");
+    assert_eq!(db.list("", 0).unwrap().len(), 1);
+}
+
+/// 总字节超限时先淘汰最旧的未固定项，固定项最后才动，新记录始终保留。
+#[test]
+fn total_byte_cap_evicts_oldest_unpinned_first() {
+    let limits = Limits {
+        max_items: 100,
+        max_item_bytes: 100,
+        max_total_bytes: 25,
+    };
+    let mut db = History::open_with_limits(Path::new(":memory:"), limits).unwrap();
+    db.insert("应用", Content::Text("固定固定".into())).unwrap(); // 12 字节
+    db.pin(1, true).unwrap();
+    db.insert("应用", Content::Text("a".repeat(10))).unwrap();
+    db.insert("应用", Content::Text("b".repeat(10))).unwrap();
+    // 总量 32 > 25：淘汰最旧未固定的 a，固定项与新记录保留。
+    let rows = db.list("", 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].text, "固定固定");
+    assert_eq!(rows[1].text, "b".repeat(10));
+    assert!(db.stats().unwrap().bytes <= 25);
+    // 写入一条较大的新记录，把未固定项挤完后才会淘汰固定项。
+    db.insert("应用", Content::Text("e".repeat(14))).unwrap();
+    let rows = db.list("", 0).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "e".repeat(14));
+}
+
+/// 旧版数据库（无哈希/字节列、含重复记录）打开时自动迁移并去重，不丢固定记录。
+#[test]
+fn legacy_database_migrates_and_dedupes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy.sqlite3");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE clips (
+               id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+               source TEXT NOT NULL, created_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+               text TEXT NOT NULL, meta TEXT NOT NULL, thumbnail TEXT NOT NULL, payload BLOB
+             );
+             INSERT INTO clips(kind,source,created_at,pinned,text,meta,thumbnail)
+               VALUES('text','旧应用',1,1,'重复内容','4 字符','');
+             INSERT INTO clips(kind,source,created_at,pinned,text,meta,thumbnail)
+               VALUES('text','旧应用',2,0,'重复内容','4 字符','');
+             INSERT INTO clips(kind,source,created_at,pinned,text,meta,thumbnail)
+               VALUES('text','旧应用',3,0,'另一条','3 字符','');",
+        )
+        .unwrap();
+    }
+    let mut db = History::open(&path).unwrap();
+    let rows = db.list("", 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| row.text == "重复内容" && row.pinned));
+    assert!(db.stats().unwrap().bytes > 0);
+    // 迁移后再次复制相同内容走正常去重路径，不再新增。
+    db.insert("新应用", Content::Text("重复内容".into()))
+        .unwrap();
+    assert_eq!(db.list("", 0).unwrap().len(), 2);
 }
