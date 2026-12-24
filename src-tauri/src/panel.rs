@@ -558,6 +558,7 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
             }
         }
         Signal::RestorePins => crate::shot::restore_pins(app),
+        Signal::ClosePins => crate::shot::close_pins(app),
         Signal::Shortcut(status) => {
             *app.state::<Mutex<crate::shortcut::Status>>()
                 .lock()
@@ -874,6 +875,11 @@ pub fn run() {
             crate::shot::shot_pin,
             crate::shot::shot_pin_image,
             crate::shot::shot_close_pin,
+            crate::shot::shot_close_pins,
+            crate::shot::shot_edit_state,
+            crate::shot::shot_edit_pin,
+            crate::shot::shot_edit_done,
+            crate::shot::shot_edit_cancel,
             crate::shot::shot_pin_bounds,
             crate::shot::shot_move_pin,
             crate::shot::shot_resize_pin,

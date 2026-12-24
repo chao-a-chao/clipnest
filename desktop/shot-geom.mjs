@@ -32,6 +32,67 @@ export function cropBox(rect, naturalW, naturalH, displayW, displayH) {
   return { sx, sy, sw, sh };
 }
 
+/** 把窗口坐标下的选区映射为原图像素裁剪框；view 是图片在窗口中的显示区域（整屏选区时即整个窗口）。 */
+export function cropView(rect, view, naturalW, naturalH) {
+  const ratioX = naturalW / Math.max(1, view.width);
+  const ratioY = naturalH / Math.max(1, view.height);
+  const left = Math.max(0, rect.x - view.x);
+  const top = Math.max(0, rect.y - view.y);
+  const right = Math.min(view.width, rect.x + rect.width - view.x);
+  const bottom = Math.min(view.height, rect.y + rect.height - view.y);
+  const sx = Math.max(0, Math.min(naturalW - 1, Math.round(left * ratioX)));
+  const sy = Math.max(0, Math.min(naturalH - 1, Math.round(top * ratioY)));
+  const sw = Math.max(1, Math.min(naturalW - sx, Math.round(Math.max(0, right - left) * ratioX)));
+  const sh = Math.max(1, Math.min(naturalH - sy, Math.round(Math.max(0, bottom - top) * ratioY)));
+  return { sx, sy, sw, sh };
+}
+
+/** 绕 center 旋转点（屏幕坐标，角度为弧度）。 */
+export function rotatePoint(point, center, angle) {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  return { x: center.x + dx * cos - dy * sin, y: center.y + dx * sin + dy * cos };
+}
+
+/** 按住 Shift 绘制时的约束：矩形/椭圆变为正方形，直线/箭头吸附到 45° 方向。 */
+export function constrainShape(origin, point, type, shift) {
+  if (!shift) return { x: point.x, y: point.y };
+  const dx = point.x - origin.x;
+  const dy = point.y - origin.y;
+  if (type === 'rect' || type === 'ellipse') {
+    const side = Math.max(Math.abs(dx), Math.abs(dy));
+    return { x: origin.x + (dx < 0 ? -side : side), y: origin.y + (dy < 0 ? -side : side) };
+  }
+  if (type === 'line' || type === 'arrow') {
+    const length = Math.hypot(dx, dy);
+    if (!length) return { x: point.x, y: point.y };
+    const step = Math.PI / 4;
+    const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+    return { x: origin.x + Math.cos(angle) * length, y: origin.y + Math.sin(angle) * length };
+  }
+  return { x: point.x, y: point.y };
+}
+
+/** 拖动直线/箭头的单个端点，返回新对象。 */
+export function moveLineEndpoint(shape, which, x, y) {
+  const next = JSON.parse(JSON.stringify(shape));
+  if (which === 'p1') {
+    next.x1 = x;
+    next.y1 = y;
+  } else {
+    next.x2 = x;
+    next.y2 = y;
+  }
+  return next;
+}
+
+/** 以 center 为基准缩放文字：返回新的位置与尺寸（字号由调用方计算后传入）。 */
+export function placeTextBox(center, width, height) {
+  return { x: center.x - width / 2, y: center.y - height / 2, w: width, h: height };
+}
+
 /** 固定窗口按截图的显示尺寸创建，并限制在屏幕可用区域内。 */
 export function pinPlacement(x, y, width, height, availW, availH) {
   const w = Math.max(40, Math.min(Math.round(width), availW));

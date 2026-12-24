@@ -32,6 +32,8 @@ pub enum Signal {
     Screenshot,
     /// 托盘菜单恢复所有固定窗口的鼠标操作（关闭鼠标穿透）。
     RestorePins,
+    /// 托盘菜单关闭所有固定窗口，贴图穿透或无响应时兜底清理屏幕。
+    ClosePins,
     Shortcut(crate::shortcut::Status),
     Changed(Option<String>),
 }
@@ -133,6 +135,7 @@ impl Host {
                     Signal::Popup(id) => state.reopen_pending = Some(Signal::Popup(id)),
                     Signal::Screenshot => state.reopen_pending = Some(Signal::Screenshot),
                     Signal::RestorePins => state.reopen_pending = Some(Signal::RestorePins),
+                    Signal::ClosePins => state.reopen_pending = None,
                     Signal::Show | Signal::Toggle | Signal::Launcher => {
                         state.reopen_pending = Some(Signal::Show)
                     }

@@ -17,8 +17,12 @@
     <i class="handle" data-handle="w"></i><i class="handle" data-handle="e"></i>
     <i class="handle" data-handle="sw"></i><i class="handle" data-handle="s"></i><i class="handle" data-handle="se"></i>
   </div>
-  <div id="shapeSel" class="shape-sel hidden">
-    <i data-shape-handle="nw"></i><i data-shape-handle="ne"></i><i data-shape-handle="se"></i><i data-shape-handle="sw"></i>
+  <div id="shapeSel" class="shape-sel hidden" data-kind="box">
+    <i data-shape-handle="nw"></i><i data-shape-handle="n"></i><i data-shape-handle="ne"></i>
+    <i data-shape-handle="e"></i><i data-shape-handle="se"></i><i data-shape-handle="s"></i>
+    <i data-shape-handle="sw"></i><i data-shape-handle="w"></i>
+    <i data-shape-handle="p1"></i><i data-shape-handle="p2"></i>
+    <i data-shape-handle="rotate"></i>
   </div>
   <div id="magnifier" class="magnifier hidden" aria-hidden="true">
     <canvas id="magCanvas" width="128" height="128"></canvas>
@@ -31,8 +35,7 @@
   <div id="hint" class="capture-hint">拖动鼠标选择区域 · 双击选区复制 · Esc 取消</div>
   <div id="bar" class="shot-bar hidden" role="toolbar" aria-label="标注工具">
     <div id="shotTools" class="sb-tools">
-      <button type="button" data-tool="select" title="选择标注 (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3l14 8-6 1.6L10 19 5 3z"/></svg></button>
-      <button type="button" data-tool="rect" title="矩形 (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg></button>
+      <button type="button" data-tool="rect" title="矩形 (R)" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="1.5"/></svg></button>
       <button type="button" data-tool="ellipse" title="椭圆 (O)"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="8" ry="6.5"/></svg></button>
       <button type="button" data-tool="line" title="线条 (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5"/></svg></button>
       <button type="button" data-tool="arrow" title="箭头 (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M19 5h-6M19 5v6"/></svg></button>
@@ -53,6 +56,7 @@
     <button type="button" id="shotPin" class="accent" title="贴图到桌面 (F3)" aria-label="贴图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/><path d="M12 14v7"/></svg></button>
     <button type="button" id="shotSave" title="保存 PNG (Ctrl+S)" aria-label="保存"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button>
     <button type="button" id="shotCopy" class="primary" title="复制并完成 (Enter)" aria-label="复制并完成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></button>
+    <button type="button" id="shotDone" class="primary" title="完成并贴回 (Enter)" aria-label="完成并贴回"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></button>
     <button type="button" id="shotCancel" class="icon-only" title="取消 (Esc)" aria-label="取消"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <div id="colorPop" class="sb-pop hidden">
       <div id="shotColors" class="sb-colors">

@@ -24,8 +24,11 @@ function bridge() {
   const fixture = window.fixture = {
     calls: [], listeners: {}, ready: false, pin: null, copy: null, save: null,
     closePin: null, movePin: null, resizePin: null, resizeCount: 0, swapPin: null, topPin: null,
-    throughPin: null, menuPin: null, cancelled: 0
+    throughPin: null, menuPin: null, cancelled: 0,
+    editPin: null, editDone: null, editCancel: 0, closePins: 0, closeFailed: false, pinImages: 0
   };
+  const action = window.__SHOT_TEST?.action || '';
+  const editing = action.startsWith('edit');
   function makePng(width, height) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -51,14 +54,24 @@ function bridge() {
         fixture.calls.push(cmd);
         switch (cmd) {
           // 选区窗口的截图与窗口同尺寸，等价于真实环境里整屏截图按显示比例铺满窗口。
-          case 'shot_source': return makePng(window.innerWidth, window.innerHeight);
+          case 'shot_source': return editing ? makePng(400, 300) : makePng(window.innerWidth, window.innerHeight);
           case 'shot_overlay_ready': fixture.ready = true; return;
+          case 'shot_edit_state': return editing ? { editing: true, width: 400, height: 300 } : { editing: false, width: 0, height: 0 };
+          case 'shot_edit_pin': fixture.editPin = args; return;
+          case 'shot_edit_done': fixture.editDone = args; return;
+          case 'shot_edit_cancel': fixture.editCancel += 1; return;
+          case 'shot_close_pins': fixture.closePins += 1; return;
           case 'shot_pin': fixture.pin = args; return '1';
           case 'shot_copy': fixture.copy = args; return;
           case 'shot_cancel': fixture.cancelled += 1; return;
           case 'shot_save': fixture.save = args; return '/tmp/ClipNest-截图.png';
-          case 'shot_pin_image': return makePng(300, 200);
-          case 'shot_close_pin': fixture.closePin = args; return;
+          case 'shot_pin_image': fixture.pinImages += 1; return makePng(300, 200);
+          case 'shot_close_pin':
+            if (action === 'closefail' && !fixture.closeFailed) {
+              fixture.closeFailed = true;
+              throw Error('窗口暂时无法关闭，请再试一次');
+            }
+            fixture.closePin = args; return;
           case 'shot_pin_bounds': return { x: 100, y: 120, width: 300, height: 200 };
           case 'shot_move_pin': fixture.movePin = args; return;
           case 'shot_resize_pin': fixture.resizePin = args; fixture.resizeCount += 1; return;
@@ -103,6 +116,19 @@ async function exercise() {
   const pngSize = (url) => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => reject(Error('PNG 无法解码'));
+    image.src = url;
+  });
+  const pixelAt = (url, x, y) => new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      resolve(Array.from(ctx.getImageData(x, y, 1, 1).data));
+    };
     image.onerror = () => reject(Error('PNG 无法解码'));
     image.src = url;
   });
@@ -258,7 +284,7 @@ async function exercise() {
         check($('#widthPop').classList.contains('hidden'), '选粗细后未关闭面板');
         check($('#widthDot').style.width === '11px', '粗细指示未更新');
 
-        // 就地文字：点击位置直接输入，Enter 提交。
+        // 就地文字：点击位置直接输入，Enter 换行，⌘/Ctrl+Enter 或 Esc 提交。
         $('#shotTools [data-tool="text"]').click();
         const beforeText = annot.toDataURL('image/png');
         mouse(body, 'mousedown', 140, 420);
@@ -269,9 +295,13 @@ async function exercise() {
         input.value = '问题在这里';
         input.dispatchEvent(new Event('input', { bubbles: true }));
         key(input, 'Enter');
+        await sleep(15);
+        check(!input.classList.contains('hidden'), 'Enter 应插入换行而不是提交文字');
+        key(input, 'Enter', { metaKey: true });
         await sleep(20);
         check(input.classList.contains('hidden'), '文字确认后输入框未隐藏');
         check(annot.toDataURL('image/png') !== beforeText, '文字未绘制到标注层');
+        check(!$('#shapeSel').classList.contains('hidden') && $('#shapeSel').dataset.kind === 'text', '文字提交后应选中并显示旋转/缩放手柄');
 
         // 撤销与重做。
         const withText = annot.toDataURL('image/png');
@@ -299,16 +329,20 @@ async function exercise() {
         $('#shotUndo').click();
         check(annot.toDataURL('image/png') === withShapes, '再次撤销未恢复');
 
-        // 选择工具：点选标注、拖动移动、Delete 删除，均可撤销。
-        $('#shotTools [data-tool="select"]').click();
-        check(body.dataset.tool === 'select', '选择工具未激活');
+        // 无需切换选择工具：任何绘制工具下悬停或点击已有标注即可选中、拖动、Delete 删除，均可撤销。
+        $('#shotTools [data-tool="rect"]').click();
+        check(body.dataset.tool === 'rect', '工具切换失败');
+        mouse(window, 'mousemove', 380, 490);
+        await sleep(15);
+        check(!$('#shapeSel').classList.contains('hidden') && body.dataset.hover === 'shape', '悬停已有标注未显示选择框');
+        check(!$('#shapeSel').classList.contains('selected'), '仅悬停不应标记为选中');
         mouse(body, 'mousedown', 380, 490);
-        check(!$('#shapeSel').classList.contains('hidden'), '点选标注后未显示选择框');
+        check(!$('#shapeSel').classList.contains('hidden') && $('#shapeSel').classList.contains('selected'), '点选标注后未选中');
         mouse(window, 'mousemove', 392, 502);
         mouse(window, 'mouseup', 392, 502);
         await sleep(15);
         const moved = annot.toDataURL('image/png');
-        check(moved !== withShapes, '选择工具拖动未移动标注');
+        check(moved !== withShapes, '拖动未移动标注');
         check(!$('#shapeSel').classList.contains('hidden'), '移动后选择框应保持显示');
         key(window, 'Delete');
         await sleep(15);
@@ -365,6 +399,182 @@ async function exercise() {
         $('#shotCancel').click();
         await sleep(20);
         check(f.cancelled >= 1, '取消按钮未通知原生层');
+      } else if (scenario.action === 'shapes') {
+        await select(100, 120, 600, 520);
+        // Shift 绘制约束为正方形。
+        $('#shotTools [data-tool="rect"]').click();
+        mouse(body, 'mousedown', 420, 340);
+        mouse(window, 'mousemove', 500, 380, { shiftKey: true });
+        mouse(window, 'mouseup', 500, 380, { shiftKey: true });
+        await sleep(15);
+        check($('#shapeSel').style.width === '80px' && $('#shapeSel').style.height === '80px',
+          'Shift 未约束为正方形 ' + $('#shapeSel').style.width + 'x' + $('#shapeSel').style.height);
+        key(window, 'Delete');
+        await sleep(15);
+
+        // 矩形：悬停显示手柄，拖动移动，拖手柄缩放，选中改色，方向键微调。
+        await drag(150, 160, 300, 260);
+        check($('#shapeSel').style.width === '150px' && $('#shapeSel').style.height === '100px', '矩形尺寸错误');
+        mouse(window, 'mousemove', 150, 210);
+        await sleep(15);
+        check(body.dataset.hover === 'shape' && !$('#shapeSel').classList.contains('hidden'), '悬停描边未显示手柄');
+        const beforeMove = annot.toDataURL('image/png');
+        mouse(body, 'mousedown', 150, 210);
+        mouse(window, 'mousemove', 160, 220);
+        mouse(window, 'mousemove', 170, 230);
+        mouse(window, 'mouseup', 170, 230);
+        await sleep(15);
+        check($('#shapeSel').classList.contains('selected'), '拖动后未保持选中');
+        check($('#shapeSel').style.left === '170px' && $('#shapeSel').style.top === '180px',
+          '拖动位置错误 ' + $('#shapeSel').style.left + ',' + $('#shapeSel').style.top);
+        check(annot.toDataURL('image/png') !== beforeMove, '拖动未改变画面');
+        const se = $('#shapeSel [data-shape-handle="se"]');
+        mouse(se, 'mousedown', 320, 280);
+        mouse(window, 'mousemove', 340, 300);
+        mouse(window, 'mousemove', 360, 320);
+        mouse(window, 'mouseup', 360, 320);
+        await sleep(15);
+        check($('#shapeSel').style.width === '190px' && $('#shapeSel').style.height === '140px',
+          '手柄缩放错误 ' + $('#shapeSel').style.width + 'x' + $('#shapeSel').style.height);
+        const beforeColor = annot.toDataURL('image/png');
+        $('#toolColor').click();
+        $('#shotColors [data-color="#34c759"]').click();
+        check(annot.toDataURL('image/png') !== beforeColor, '改颜色未作用于选中标注');
+        check($('#shapeSel').classList.contains('selected'), '改颜色后应保持选中');
+        key(window, 'ArrowRight');
+        key(window, 'ArrowRight');
+        await sleep(10);
+        check($('#shapeSel').style.left === '172px', '方向键未微调选中标注 ' + $('#shapeSel').style.left);
+        // 拖动手柄中途按 Esc 取消，恢复原状。
+        const beforeCancel = annot.toDataURL('image/png');
+        mouse(se, 'mousedown', 362, 320);
+        mouse(window, 'mousemove', 420, 380);
+        key(window, 'Escape');
+        mouse(window, 'mouseup', 420, 380);
+        await sleep(15);
+        check(annot.toDataURL('image/png') === beforeCancel, 'Esc 未取消缩放');
+        check($('#shapeSel').style.width === '190px', 'Esc 取消后选择框未复位 ' + $('#shapeSel').style.width);
+
+        // 箭头：拖动端点手柄改变方向。
+        $('#shotTools [data-tool="arrow"]').click();
+        await drag(400, 200, 480, 260);
+        check($('#shapeSel').dataset.kind === 'line', '箭头应显示端点手柄 ' + $('#shapeSel').dataset.kind);
+        const p2 = $('#shapeSel [data-shape-handle="p2"]');
+        mouse(p2, 'mousedown', 480, 260);
+        mouse(window, 'mousemove', 520, 300);
+        mouse(window, 'mouseup', 520, 300);
+        await sleep(15);
+        check($('#shapeSel').style.width === '120px' && $('#shapeSel').style.height === '100px',
+          '拖动端点后外框错误 ' + $('#shapeSel').style.width + 'x' + $('#shapeSel').style.height);
+
+        // 文字：Enter 换行、⌘Enter 提交；双击再次编辑；拖圆点旋转；拖角缩放字号。
+        $('#shotTools [data-tool="text"]').click();
+        mouse(body, 'mousedown', 180, 420);
+        await sleep(30);
+        const input = $('#textInput');
+        check(!input.classList.contains('hidden'), '文字输入框未打开');
+        input.value = '第一行';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        key(input, 'Enter');
+        await sleep(10);
+        check(!input.classList.contains('hidden'), 'Enter 不应提交文字');
+        input.value = '第一行\n第二行';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        key(input, 'Enter', { metaKey: true });
+        await sleep(20);
+        check(input.classList.contains('hidden'), '⌘Enter 未提交文字');
+        check($('#shapeSel').dataset.kind === 'text', '文字应显示旋转与缩放手柄 ' + $('#shapeSel').dataset.kind);
+        mouse(body, 'dblclick', 190, 430);
+        await sleep(30);
+        check(!input.classList.contains('hidden') && input.value === '第一行\n第二行', '双击未进入文字再次编辑');
+        const beforeEditText = annot.toDataURL('image/png');
+        input.value = '改好了';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        key(input, 'Enter', { metaKey: true });
+        await sleep(20);
+        check(input.classList.contains('hidden'), '再次编辑后输入框未隐藏');
+        check(annot.toDataURL('image/png') !== beforeEditText, '再次编辑未更新文字');
+        const selStyle = () => ({
+          left: parseFloat($('#shapeSel').style.left),
+          top: parseFloat($('#shapeSel').style.top),
+          width: parseFloat($('#shapeSel').style.width),
+          height: parseFloat($('#shapeSel').style.height)
+        });
+        const box1 = selStyle();
+        const center1 = { x: box1.left + box1.width / 2, y: box1.top + box1.height / 2 };
+        const arm = box1.height / 2 + 28;
+        const rotate = $('#shapeSel [data-shape-handle="rotate"]');
+        mouse(rotate, 'mousedown', center1.x, box1.top - 28);
+        mouse(window, 'mousemove', center1.x + arm * Math.SQRT1_2, center1.y - arm * Math.SQRT1_2);
+        mouse(window, 'mouseup', center1.x + arm * Math.SQRT1_2, center1.y - arm * Math.SQRT1_2);
+        await sleep(15);
+        const turned = $('#shapeSel').style.transform.match(/rotate\(([-\d.]+)rad\)/);
+        check(turned && Math.abs(parseFloat(turned[1]) - Math.PI / 4) < 0.03, '拖圆点旋转角度错误 ' + $('#shapeSel').style.transform);
+        const corner = $('#shapeSel [data-shape-handle="se"]');
+        mouse(corner, 'mousedown', box1.left + box1.width, box1.top + box1.height);
+        mouse(window, 'mousemove', box1.left + box1.width * 1.5, box1.top + box1.height * 1.5);
+        mouse(window, 'mouseup', box1.left + box1.width * 1.5, box1.top + box1.height * 1.5);
+        await sleep(15);
+        const box2 = selStyle();
+        // 鼠标坐标取整会带来少量误差，按中心拖动约放大 2 倍字号即可。
+        const grow = box2.height / box1.height;
+        check(grow > 1.8 && grow < 2.2 && Math.abs(box2.width / box1.width - grow) < 0.15,
+          '拖角缩放字号错误 ' + box1.width + 'x' + box1.height + ' -> ' + box2.width + 'x' + box2.height);
+      } else if (scenario.action === 'edit') {
+        const body = document.body;
+        const sel = $('#sel');
+        const bar = $('#bar');
+        const annot = $('#annot');
+        check(body.dataset.edit === '1', '贴图编辑模式未生效');
+        check(sel.classList.contains('edit') && !sel.classList.contains('ready'), '贴图编辑选区样式错误');
+        check($('#selSize').textContent === '', '编辑模式不应显示选区尺寸');
+        check($('#shotPin').disabled && !$('#shotDone').disabled, '编辑模式按钮状态错误');
+        check(!bar.classList.contains('hidden') && $('#hint').classList.contains('hidden'), '编辑模式工具栏或提示状态错误');
+        const maxW = Math.max(120, window.innerWidth - 96);
+        const maxH = Math.max(120, window.innerHeight - 160);
+        const scale = Math.min(1, maxW / 400, maxH / 300);
+        const viewW = Math.max(40, Math.round(400 * scale));
+        const viewH = Math.max(40, Math.round(300 * scale));
+        const viewX = Math.round((window.innerWidth - viewW) / 2);
+        const viewY = Math.max(24, Math.round((window.innerHeight - viewH) / 2) - 16);
+        check(sel.offsetLeft === viewX && sel.offsetTop === viewY && sel.offsetWidth === viewW && sel.offsetHeight === viewH,
+          '编辑区域未居中显示 ' + sel.offsetLeft + ',' + sel.offsetTop + ' ' + sel.offsetWidth + 'x' + sel.offsetHeight);
+        // 在图片外点击不重置编辑区域。
+        mouse(body, 'mousedown', 40, 40);
+        mouse(window, 'mouseup', 40, 40);
+        await sleep(15);
+        check(body.dataset.phase === 'ready' && !sel.classList.contains('hidden'), '编辑模式点击外部不应重置');
+        await drag(viewX + 50, viewY + 46, viewX + 150, viewY + 146);
+        check(!$('#shapeSel').classList.contains('hidden'), '编辑模式绘制后未选中新标注');
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: viewX + 50, clientY: viewY + 46 }));
+        await sleep(15);
+        check(!$('#shapeSel').classList.contains('selected'), '右键未取消选中');
+        key(window, 'Enter');
+        await sleep(40);
+        check(f.editDone?.dataUrl.startsWith('data:image/png;base64,'), '完成编辑未写回贴图');
+        const done = await pngSize(f.editDone.dataUrl);
+        check(done.width === viewW && done.height === viewH, '写回贴图尺寸错误 ' + done.width + 'x' + done.height);
+        // 标注已合成到写回的贴图中：矩形左边框位于输出坐标 (50, 96)。
+        const stroke = await pixelAt(f.editDone.dataUrl, 50, 96);
+        check(stroke[0] > 200 && stroke[1] < 120 && stroke[2] < 120, '写回的贴图未包含标注 ' + stroke.join(','));
+        check(!f.cancelled && f.editCancel === 0, '编辑完成不应取消截图');
+      } else if (scenario.action === 'editcancel') {
+        const body = document.body;
+        check(body.dataset.edit === '1', '贴图编辑模式未生效');
+        const maxW = Math.max(120, window.innerWidth - 96);
+        const maxH = Math.max(120, window.innerHeight - 160);
+        const scale = Math.min(1, maxW / 400, maxH / 300);
+        const viewW = Math.max(40, Math.round(400 * scale));
+        const viewH = Math.max(40, Math.round(300 * scale));
+        const viewX = Math.round((window.innerWidth - viewW) / 2);
+        const viewY = Math.max(24, Math.round((window.innerHeight - viewH) / 2) - 16);
+        await drag(viewX + 50, viewY + 46, viewX + 150, viewY + 146);
+        window.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: viewX + 50, clientY: viewY + 46 }));
+        await sleep(15);
+        check(!$('#shapeSel').classList.contains('selected') && f.editCancel === 0, '第一次右键应只取消选中');
+        key(window, 'Escape');
+        await sleep(30);
+        check(f.editCancel === 1 && !f.editDone && !f.cancelled, 'Esc 未放弃贴图编辑 ' + JSON.stringify({ cancel: f.editCancel, done: Boolean(f.editDone), cancelled: f.cancelled }));
       }
     } else if (scenario.page === 'pin') {
       const img = $('#pinImg');
@@ -377,6 +587,21 @@ async function exercise() {
         key(window, 'Escape');
         await sleep(20);
         check(f.closePin?.id === '7' && !f.movePin, 'Esc 未关闭贴图窗口');
+      } else if (scenario.action === 'closefail') {
+        key(window, 'Escape');
+        await sleep(20);
+        check(!f.closePin && hint.textContent.includes('窗口暂时无法关闭'), '关闭失败时未提示或误关闭 ' + hint.textContent);
+        key(window, 'Escape');
+        await sleep(20);
+        check(f.closePin?.id === '7', '关闭失败后无法再次关闭');
+      } else if (scenario.action === 'edit') {
+        mouse(window, 'mousemove', 160, 120);
+        await sleep(15);
+        check(!bar.classList.contains('hidden'), '悬停未显示贴图工具条');
+        $('#pinBar [data-action="edit"]').click();
+        await sleep(20);
+        check(f.editPin?.id === '7', '工具条编辑贴图未通知原生层 ' + JSON.stringify(f.editPin));
+        check(bar.classList.contains('hidden'), '进入编辑后工具条未隐藏');
       } else if (scenario.action === 'toolbar') {
         mouse(window, 'mousemove', 160, 120);
         await sleep(15);
@@ -453,6 +678,10 @@ async function exercise() {
         f.listeners['pin-restore']({ payload: null });
         await sleep(10);
         check(hint.textContent.includes('恢复鼠标操作'), '恢复鼠标操作后未提示');
+        // 编辑完成或取消后收到 pin-reload：重新读取贴图并刷新。
+        f.listeners['pin-reload']({ payload: null });
+        await waitFor(() => hint.textContent.includes('贴图已更新'), '收到 pin-reload 后未刷新贴图');
+        check(f.pinImages >= 2, '刷新贴图未重新读取图片');
         f.copy = null;
         menu('copy');
         await sleep(20);
@@ -460,6 +689,10 @@ async function exercise() {
         menu('save');
         await sleep(20);
         check(/^截图-\d{8}-\d{6}\.png$/.test(f.save?.name || '') && f.save.dataUrl.startsWith('data:image/png;base64,'), '菜单另存为未发送图片');
+        menu('edit');
+        await sleep(20);
+        check(f.editPin?.id === '7', '菜单编辑贴图未通知原生层 ' + JSON.stringify(f.editPin));
+        check(bar.classList.contains('hidden'), '进入编辑后工具条未隐藏');
         menu('close');
         await sleep(20);
         check(f.closePin?.id === '7', '菜单关闭未关闭贴图窗口');
@@ -536,9 +769,14 @@ const scenarios = [
   { page: 'capture', action: 'copy', size: '1200,800', budget: 6000 },
   { page: 'capture', action: 'pin', size: '1200,800', budget: 6000 },
   { page: 'capture', action: 'cancel', size: '1200,800', budget: 6000 },
+  { page: 'capture', action: 'shapes', size: '1200,800', budget: 20000 },
+  { page: 'capture', action: 'edit', size: '1200,800', budget: 10000 },
+  { page: 'capture', action: 'editcancel', size: '1200,800', budget: 8000 },
   { page: 'pin', action: 'double', size: '320,240', budget: 6000 },
   { page: 'pin', action: 'toolbar', size: '320,240', budget: 6000 },
-  { page: 'pin', action: 'menu', size: '320,240', budget: 6000 },
+  { page: 'pin', action: 'menu', size: '320,240', budget: 8000 },
+  { page: 'pin', action: 'edit', size: '320,240', budget: 6000 },
+  { page: 'pin', action: 'closefail', size: '320,240', budget: 6000 },
   { page: 'pin', action: 'escape', size: '320,240', budget: 4000 }
 ];
 

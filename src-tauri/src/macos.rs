@@ -150,6 +150,15 @@ pub fn elevate_pin(window: &tauri::WebviewWindow) -> tauri::Result<()> {
     set_window_level(window, PIN_LEVEL)
 }
 
+/// 让面板进程成为前台应用：菜单栏应用从后台弹出选区或贴图时，必须显式激活才能立即接收 Esc 与鼠标事件。
+pub fn activate_app() {
+    if let Some(mtm) = MainThreadMarker::new() {
+        let app = NSApplication::sharedApplication(mtm);
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+    }
+}
+
 /// 查询或请求录屏权限；未授权时由系统弹窗把 ClipNest 加入授权列表。
 pub fn screen_permission(request: bool) -> bool {
     if unsafe { CGPreflightScreenCaptureAccess() } {

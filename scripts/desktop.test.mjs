@@ -62,29 +62,62 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
   const capture=await readFile(new URL('../build/desktop/capture.html',import.meta.url),'utf8');
   for(const id of ['shot','annot','shade','sel','selSize','shapeSel','magnifier','magCanvas','magPos','magColor','magSize',
     'hint','bar','shotTools','toolColor','toolWidth','colorPop','widthPop','shotColors','shotWidths',
-    'shotUndo','shotRedo','shotPin','shotSave','shotCopy','shotCancel','textInput','toast'])
+    'shotUndo','shotRedo','shotPin','shotDone','shotSave','shotCopy','shotCancel','textInput','toast'])
     assert.ok(capture.includes('id="'+id+'"'),'capture.html missing '+id);
-  for(const tool of ['select','rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
+  // Snipaste 式标注：不再有独立的选择工具，任何绘制工具下都可悬停/点击选中已有标注。
+  for(const tool of ['rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
     assert.ok(capture.includes('data-tool="'+tool+'"'),'capture.html missing tool '+tool);
+  assert.ok(!capture.includes('data-tool="select"'),'capture.html should not keep a separate select tool');
+  for(const handle of ['nw','n','ne','e','se','s','sw','w','p1','p2','rotate'])
+    assert.ok(capture.includes('data-shape-handle="'+handle+'"'),'capture.html missing shape handle '+handle);
   assert.ok(capture.includes('src="capture.js"') && capture.includes('href="shot.css"'));
   assert.ok(!capture.includes('editor.js'),'capture.html should not reference a separate editor page');
   const captureScript=await readFile(new URL('../build/desktop/capture.js',import.meta.url),'utf8');
-  for(const call of ['shotSource','shotOverlayReady','shotCopy','shotSave','shotPin','shotCancel'])
+  for(const call of ['shotSource','shotOverlayReady','shotCopy','shotSave','shotPin','shotCancel',
+    'shotEditState','shotEditDone','shotEditCancel'])
     assert.ok(captureScript.includes(call),'capture.js missing '+call);
   assert.ok(!captureScript.includes('shotOpenEditor'),'capture.js should annotate in place');
+  assert.ok(!captureScript.includes("'select'"),'capture.js should not reference the removed select tool');
+  for(const fn of ['hitShape','beginShapeDrag','updateShapeDrag','applyStyleToSelection','openText','doneEdit','cancelEdit'])
+    assert.ok(captureScript.includes('function '+fn),'capture.js missing '+fn);
   const pin=await readFile(new URL('../build/desktop/pin.html',import.meta.url),'utf8');
   for(const id of ['pinImg','pinBar','pinHint','opacityPop','opacityRange','opacityValue','pinTopBtn'])
     assert.ok(pin.includes('id="'+id+'"'),'pin.html missing '+id);
-  for(const action of ['rotate','fliph','flipv','opacity','through','top','reset','copy','save','close','collapse'])
+  for(const action of ['rotate','fliph','flipv','opacity','through','top','reset','edit','copy','save','close','collapse'])
     assert.ok(pin.includes('data-action="'+action+'"'),'pin.html missing action '+action);
   assert.ok(pin.includes('src="pin.js"'));
   const pinScript=await readFile(new URL('../build/desktop/pin.js',import.meta.url),'utf8');
-  for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotSwapPin','shotPinTop','shotPinThrough','shotPinMenu','shotClosePin'])
+  for(const call of ['shotPinBounds','shotMovePin','shotResizePin','shotSwapPin','shotPinTop','shotPinThrough','shotPinMenu','shotClosePin','shotEditPin'])
     assert.ok(pinScript.includes(call),'pin.js missing '+call);
   assert.ok(pinScript.includes('collapseBar') && pinScript.includes('wakeBar'),'pin.js missing toolbar collapse/wake');
+  assert.ok(pinScript.includes('pin-reload') && pinScript.includes('function reload'),'pin.js missing reload after editing');
   assert.ok(pin.includes('收起工具条') && pin.includes('右键图片可再次显示'),'pin.html should describe toolbar collapse');
   const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
   const pinImgRule=shotCss.match(/#pinImg\s*\{[^}]*\}/)?.[0]||'';
   assert.ok(pinImgRule && !/pointer-events\s*:\s*none/.test(pinImgRule),'#pinImg must receive mouse events');
   assert.ok(/\.pin-bar\s*\{/.test(shotCss) && /\.magnifier\s*\{/.test(shotCss),'shot.css missing pin toolbar or magnifier');
+  assert.ok(/\.shape-sel\s*\{/.test(shotCss) && /\.shape-sel\[data-kind="text"\]/.test(shotCss),'shot.css missing shape selection handles');
+  assert.ok(/\[data-shape-handle="rotate"\]/.test(shotCss),'shot.css missing text rotate handle');
+});
+
+test('原生层提供贴图编辑、关闭全部贴图与托盘兜底', async ()=>{
+  const shot=await readFile(new URL('../src-tauri/src/shot.rs',import.meta.url),'utf8');
+  for(const fn of ['pub fn shot_edit_state','pub fn shot_edit_pin','pub fn shot_edit_done','pub fn shot_edit_cancel',
+    'pub fn shot_close_pins','fn close_pins','fn show_pin','fn capture_window'])
+    assert.ok(shot.includes(fn),'shot.rs missing '+fn);
+  assert.ok(shot.includes('编辑贴图'),'shot.rs pin menu missing edit entry');
+  assert.ok(shot.includes('pin-reload'),'shot.rs missing pin reload event');
+  assert.ok(shot.includes('shot_close_pin') && shot.includes('pin-{id}'),'shot.rs missing pin window handling');
+  const panel=await readFile(new URL('../src-tauri/src/panel.rs',import.meta.url),'utf8');
+  for(const cmd of ['shot_close_pins','shot_edit_state','shot_edit_pin','shot_edit_done','shot_edit_cancel'])
+    assert.ok(panel.includes(cmd),'panel.rs missing '+cmd);
+  assert.ok(panel.includes('Signal::ClosePins'),'panel.rs missing ClosePins signal');
+  const tray=await readFile(new URL('../src-tauri/src/tray.rs',import.meta.url),'utf8');
+  assert.ok(tray.includes('关闭全部贴图') && tray.includes('closePins:'),'tray.rs missing close all pins item');
+  const winTray=await readFile(new URL('../src-tauri/src/windows_tray.rs',import.meta.url),'utf8');
+  assert.ok(winTray.includes('关闭全部贴图') && winTray.includes('close-pins'),'windows_tray.rs missing close all pins item');
+  const resident=await readFile(new URL('../src-tauri/src/resident.rs',import.meta.url),'utf8');
+  assert.ok(resident.includes('ClosePins'),'resident.rs missing ClosePins signal');
+  const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
+  assert.ok(macos.includes('pub fn activate_app'),'macos.rs missing activate_app');
 });

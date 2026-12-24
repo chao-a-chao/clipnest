@@ -79,6 +79,9 @@ pub fn elevate_pin(_window: &tauri::WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Windows 前台窗口由 Tauri 的 set_focus 负责激活，无需额外处理。
+pub fn activate_app() {}
+
 /// Windows 截图不需要单独授权。
 pub fn screen_permission(_request: bool) -> bool {
     true

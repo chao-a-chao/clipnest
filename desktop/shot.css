@@ -41,9 +41,12 @@ button { font: inherit; color: inherit; }
   cursor: crosshair;
 }
 .capture-body.space { cursor: grab; }
-.capture-body[data-phase="ready"][data-tool="select"] { cursor: default; }
-.capture-body[data-phase="ready"][data-tool="text"] { cursor: text; }
+.capture-body[data-phase="ready"][data-hover="shape"] { cursor: move; }
+.capture-body[data-phase="ready"][data-tool="text"]:not([data-hover="shape"]) { cursor: text; }
 .capture-body[data-phase="ready"][data-tool="eraser"] { cursor: cell; }
+body[data-edit="1"] #shotPin,
+body[data-edit="1"] #selSize { display: none !important; }
+body:not([data-edit="1"]) #shotDone { display: none !important; }
 #shot {
   position: fixed;
   inset: 0;
@@ -76,6 +79,10 @@ button { font: inherit; color: inherit; }
   z-index: 3;
 }
 #sel.dragging { border-style: dashed; }
+#sel.edit {
+  border-color: transparent;
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .58), 0 0 0 1px rgba(255, 255, 255, .16);
+}
 #selSize {
   position: absolute;
   top: -28px;
@@ -111,15 +118,17 @@ button { font: inherit; color: inherit; }
 .handle[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
 .handle[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
 
-/* 选择工具选中的标注外框 */
+/* 悬停或选中的标注外框：外框本身不拦截鼠标，只有手柄接收事件 */
 .shape-sel {
   position: fixed;
   border: 1px dashed #3b9dff;
-  pointer-events: auto;
-  cursor: move;
+  pointer-events: none;
+  transform-origin: center;
   z-index: 4;
 }
+.shape-sel.selected { border-color: #2f7bff; }
 .shape-sel i {
+  display: none;
   position: absolute;
   width: 9px;
   height: 9px;
@@ -129,10 +138,58 @@ button { font: inherit; color: inherit; }
   background: #fff;
   pointer-events: auto;
 }
+.shape-sel[data-kind="box"] i[data-shape-handle="nw"],
+.shape-sel[data-kind="box"] i[data-shape-handle="n"],
+.shape-sel[data-kind="box"] i[data-shape-handle="ne"],
+.shape-sel[data-kind="box"] i[data-shape-handle="e"],
+.shape-sel[data-kind="box"] i[data-shape-handle="se"],
+.shape-sel[data-kind="box"] i[data-shape-handle="s"],
+.shape-sel[data-kind="box"] i[data-shape-handle="sw"],
+.shape-sel[data-kind="box"] i[data-shape-handle="w"],
+.shape-sel[data-kind="text"] i[data-shape-handle="nw"],
+.shape-sel[data-kind="text"] i[data-shape-handle="ne"],
+.shape-sel[data-kind="text"] i[data-shape-handle="se"],
+.shape-sel[data-kind="text"] i[data-shape-handle="sw"],
+.shape-sel[data-kind="text"] i[data-shape-handle="rotate"],
+.shape-sel[data-kind="line"] i[data-shape-handle="p1"],
+.shape-sel[data-kind="line"] i[data-shape-handle="p2"] { display: block; }
 .shape-sel i[data-shape-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.shape-sel i[data-shape-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
 .shape-sel i[data-shape-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.shape-sel i[data-shape-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
 .shape-sel i[data-shape-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.shape-sel i[data-shape-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
 .shape-sel i[data-shape-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.shape-sel i[data-shape-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
+.shape-sel i[data-shape-handle="p1"],
+.shape-sel i[data-shape-handle="p2"] {
+  width: 11px;
+  height: 11px;
+  margin: -6px;
+  border-radius: 50%;
+  cursor: crosshair;
+}
+.shape-sel i[data-shape-handle="rotate"] {
+  left: 50%;
+  top: -28px;
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+  border-radius: 50%;
+  background: #2f7bff;
+  border-color: #fff;
+  cursor: grab;
+}
+.shape-sel i[data-shape-handle="rotate"]::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  width: 1px;
+  height: 18px;
+  background: #2f7bff;
+  transform: translateX(-50%);
+}
 
 .capture-hint {
   position: fixed;

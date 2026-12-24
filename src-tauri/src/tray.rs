@@ -99,6 +99,8 @@ define_class!(
                 shot.setTarget(Some(self));
                 let restore = menu.addItemWithTitle_action_keyEquivalent(ns_string!("恢复鼠标穿透的截图"), Some(sel!(restorePins:)), ns_string!(""));
                 restore.setTarget(Some(self));
+                let close_pins = menu.addItemWithTitle_action_keyEquivalent(ns_string!("关闭全部贴图"), Some(sel!(closePins:)), ns_string!(""));
+                close_pins.setTarget(Some(self));
                 let login = menu.addItemWithTitle_action_keyEquivalent(ns_string!("登录时自动启动"), Some(sel!(login:)), ns_string!(""));
                 login.setTarget(Some(self));
                 login.setState(platform::get_login_item().enabled as isize);
@@ -125,6 +127,12 @@ define_class!(
         #[unsafe(method(restorePins:))]
         fn restore_pins(&self, _sender: &NSMenuItem) {
             self.send(Signal::RestorePins);
+        }
+
+        /// 托盘菜单关闭所有贴图窗口，穿透或页面无响应时也能清理屏幕。
+        #[unsafe(method(closePins:))]
+        fn close_pins(&self, _sender: &NSMenuItem) {
+            self.send(Signal::ClosePins);
         }
 
         /// 修改系统登录项并通知已打开的设置页读取真实状态。

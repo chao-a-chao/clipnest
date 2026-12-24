@@ -18,12 +18,20 @@ use tauri::{
     WebviewUrl, WebviewWindowBuilder,
 };
 
+/// 正在二次编辑的贴图：隐藏原窗口，完成或取消后恢复显示。
+struct Edit {
+    id: String,
+    width: f64,
+    height: f64,
+}
+
 /// 面板进程持有的截图状态：源图、固定窗口图片和仍在显示的重叠窗口。
 #[derive(Default)]
 pub struct Shots {
     source: Mutex<Option<PathBuf>>,
     pins: Mutex<HashMap<String, PathBuf>>,
     overlays: Mutex<HashSet<String>>,
+    edit: Mutex<Option<Edit>>,
     seq: AtomicU64,
     /// 截图前主界面是否可见，完成或取消后恢复。
     origin_main: AtomicBool,
@@ -135,6 +143,11 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
         if let Some(path) = shots.source.lock().unwrap().take() {
             let _ = fs::remove_file(path);
         }
+        // 选区窗口被意外关闭时，把正在编辑的贴图重新显示出来，避免贴图消失。
+        let edit = shots.edit.lock().unwrap().take();
+        if let Some(edit) = edit {
+            show_pin(app, &edit.id);
+        }
     }
     // 选区窗口关闭后即可恢复主界面；桌面贴图窗口可以继续留在屏幕上。
     let editing = shots
@@ -151,6 +164,16 @@ pub fn on_destroyed(app: &AppHandle, label: &str) {
     }
 }
 
+/// 把贴图窗口重新提到最前并交给用户操作。
+fn show_pin(app: &AppHandle, id: &str) -> Option<tauri::WebviewWindow> {
+    let window = app.get_webview_window(&format!("pin-{id}"))?;
+    let _ = platform::elevate_pin(&window);
+    let _ = window.show();
+    let _ = window.set_focus();
+    platform::activate_app();
+    Some(window)
+}
+
 /// 使用系统原生对话框报告无法截图的原因，避免为提示再启动一个网页。
 pub fn alert(title: &str, error: &str) {
     rfd::MessageDialog::new()
@@ -164,7 +187,14 @@ pub fn open_capture(app: &AppHandle, png: Vec<u8>) -> Result<(), String> {
     let dir = prepare_dir()?;
     let path = dir.join("source.png");
     write_private(&path, &png)?;
-    *app.state::<Shots>().source.lock().unwrap() = Some(path);
+    let shots = app.state::<Shots>();
+    *shots.source.lock().unwrap() = Some(path);
+    *shots.edit.lock().unwrap() = None;
+    capture_window(app)
+}
+
+/// 创建覆盖主显示器的选区/编辑窗口；显示时机由页面加载完截图后决定，避免白屏。
+fn capture_window(app: &AppHandle) -> Result<(), String> {
     let monitor = app
         .primary_monitor()
         .map_err(|_| "无法读取屏幕信息")?
@@ -217,11 +247,18 @@ pub fn shot_overlay_ready(window: tauri::WebviewWindow) {
     let _ = platform::elevate_overlay(&window);
     let _ = window.show();
     let _ = window.set_focus();
+    platform::activate_app();
 }
 
-/// 取消截图：关闭选区窗口，由销毁回调恢复主界面或结束面板。
+/// 取消截图：关闭选区窗口，由销毁回调恢复主界面或结束面板；编辑贴图时等价于放弃编辑并恢复贴图。
 #[tauri::command]
 pub fn shot_cancel(app: AppHandle) {
+    // 先释放锁再处理，避免销毁窗口时回调 on_destroyed 再次加锁造成死锁。
+    let editing = app.state::<Shots>().edit.lock().unwrap().is_some();
+    if editing {
+        shot_edit_cancel(app);
+        return;
+    }
     if let Some(window) = app.get_webview_window("capture") {
         let _ = window.destroy();
     } else {
@@ -284,6 +321,7 @@ pub fn shot_pin(
     let _ = platform::elevate_pin(&window);
     let _ = window.show();
     let _ = window.set_focus();
+    platform::activate_app();
     if let Some(capture) = app.get_webview_window("capture") {
         let _ = capture.destroy();
     }
@@ -296,14 +334,173 @@ pub fn shot_pin_image(shots: tauri::State<'_, Shots>, id: String) -> Result<Stri
     load_url(path)
 }
 
+/// 选区窗口当前是否处于贴图编辑模式，以及贴图在屏幕上的逻辑尺寸（用于排版编辑视图）。
+#[derive(Serialize)]
+pub struct EditState {
+    editing: bool,
+    width: f64,
+    height: f64,
+}
+
+#[tauri::command]
+pub fn shot_edit_state(shots: tauri::State<'_, Shots>) -> EditState {
+    match shots.edit.lock().unwrap().as_ref() {
+        Some(edit) => EditState {
+            editing: true,
+            width: edit.width,
+            height: edit.height,
+        },
+        None => EditState {
+            editing: false,
+            width: 0.0,
+            height: 0.0,
+        },
+    }
+}
+
+/// 二次编辑贴图（Snipaste 的贴图编辑）：隐藏贴图窗口，用同一张图打开选区标注界面，完成后写回并重新贴出。
+#[tauri::command]
+pub fn shot_edit_pin(app: AppHandle, id: String) -> Result<(), String> {
+    if app.get_webview_window("capture").is_some() {
+        return Err("请先完成当前截图".into());
+    }
+    let window = pin_window(&app, &id)?;
+    let scale = window.scale_factor().map_err(|_| "无法读取窗口缩放")?;
+    let size = window
+        .inner_size()
+        .map_err(|_| "无法读取窗口尺寸")?
+        .to_logical::<f64>(scale);
+    let shots = app.state::<Shots>();
+    let path = shots
+        .pins
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or("截图内容已失效")?;
+    let bytes = fs::read(&path).map_err(|_| "无法读取截图内容")?;
+    let dir = prepare_dir()?;
+    // 编辑时使用独立副本作为选区源图，避免选区关闭清理时误删贴图本体。
+    let source = dir.join("source.png");
+    write_private(&source, &bytes)?;
+    *shots.source.lock().unwrap() = Some(source);
+    *shots.edit.lock().unwrap() = Some(Edit {
+        id: id.clone(),
+        width: (size.width - PIN_PAD * 2.0).max(40.0),
+        height: (size.height - PIN_PAD * 2.0).max(40.0),
+    });
+    let _ = window.hide();
+    if let Err(error) = capture_window(&app) {
+        *shots.edit.lock().unwrap() = None;
+        show_pin(&app, &id);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// 完成贴图编辑：把带标注的新图片写回贴图并重新显示，随后关闭编辑窗口。
+#[tauri::command]
+pub fn shot_edit_done(app: AppHandle, data_url: String) -> Result<(), String> {
+    let bytes = decode_png(&data_url)?;
+    let shots = app.state::<Shots>();
+    let edit = shots.edit.lock().unwrap().take();
+    let Some(edit) = edit else {
+        return Err("当前不在编辑贴图".into());
+    };
+    let path = shots.pins.lock().unwrap().get(&edit.id).cloned();
+    let Some(path) = path else {
+        // 贴图已在编辑期间被关闭：直接关闭编辑窗口即可。
+        if let Some(capture) = app.get_webview_window("capture") {
+            let _ = capture.destroy();
+        }
+        return Ok(());
+    };
+    if let Err(error) = write_private(&path, &bytes) {
+        *shots.edit.lock().unwrap() = Some(edit);
+        return Err(error);
+    }
+    if show_pin(&app, &edit.id).is_some() {
+        let _ = app.emit_to(format!("pin-{}", edit.id), "pin-reload", ());
+    }
+    if let Some(capture) = app.get_webview_window("capture") {
+        let _ = capture.destroy();
+    }
+    Ok(())
+}
+
+/// 放弃贴图编辑：不改动贴图，恢复显示原窗口并关闭编辑窗口。
+#[tauri::command]
+pub fn shot_edit_cancel(app: AppHandle) {
+    let edit = app.state::<Shots>().edit.lock().unwrap().take();
+    if let Some(edit) = edit {
+        show_pin(&app, &edit.id);
+    }
+    if let Some(capture) = app.get_webview_window("capture") {
+        let _ = capture.destroy();
+    }
+}
+
 /// 关闭桌面固定窗口，由销毁回调删除临时图片并检查面板是否可以退出。
+/// 销毁失败时恢复显示并报错，页面收到错误后可再次尝试关闭，不会卡在“正在关闭”状态。
 #[tauri::command]
 pub fn shot_close_pin(app: AppHandle, id: String) -> Result<(), String> {
     let label = format!("pin-{id}");
-    if let Some(window) = app.get_webview_window(&label) {
-        window.destroy().map_err(|_| "无法关闭固定窗口")?;
+    let editing = app
+        .state::<Shots>()
+        .edit
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|edit| edit.id == id);
+    if editing {
+        // 正在编辑的贴图：先退出编辑模式，避免选区窗口留在空编辑状态。
+        shot_edit_cancel(app.clone());
+    }
+    match app.get_webview_window(&label) {
+        Some(window) => {
+            if window.destroy().is_err() {
+                let _ = window.set_ignore_cursor_events(false);
+                let _ = window.show();
+                return Err("无法关闭固定窗口，请再试一次".into());
+            }
+        }
+        // 窗口已经不在了（例如重复点击）：补齐登记与临时文件清理。
+        None => on_destroyed(&app, &label),
     }
     Ok(())
+}
+
+/// 关闭所有桌面贴图，供托盘菜单兜底（贴图开启鼠标穿透或页面无响应时仍可清理屏幕）。
+#[tauri::command]
+pub fn shot_close_pins(app: AppHandle) -> Result<(), String> {
+    close_pins(&app);
+    Ok(())
+}
+
+pub fn close_pins(app: &AppHandle) {
+    let labels: Vec<String> = app
+        .webview_windows()
+        .keys()
+        .filter(|label| label.starts_with("pin-"))
+        .cloned()
+        .collect();
+    let shots = app.state::<Shots>();
+    let editing = shots.edit.lock().unwrap().take().is_some();
+    if editing {
+        if let Some(capture) = app.get_webview_window("capture") {
+            let _ = capture.destroy();
+        }
+    }
+    for label in &labels {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
+    for label in labels {
+        if app.get_webview_window(&label).is_none() {
+            on_destroyed(app, &label);
+        }
+    }
 }
 
 /// 固定窗口的逻辑坐标与尺寸，供前端拖动时计算新位置。
@@ -495,6 +692,7 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
     let fail = |_| "无法创建菜单".to_string();
     let copy = MenuItem::with_id(&app, format!("{prefix}copy"), "复制图片", true, None::<&str>).map_err(fail)?;
     let save = MenuItem::with_id(&app, format!("{prefix}save"), "另存为 PNG…", true, None::<&str>).map_err(fail)?;
+    let edit = MenuItem::with_id(&app, format!("{prefix}edit"), "编辑贴图", true, None::<&str>).map_err(fail)?;
     let rotate = MenuItem::with_id(&app, format!("{prefix}rotate"), "旋转 90°", true, None::<&str>).map_err(fail)?;
     let flip_h = MenuItem::with_id(&app, format!("{prefix}fliph"), "水平翻转", true, None::<&str>).map_err(fail)?;
     let flip_v = MenuItem::with_id(&app, format!("{prefix}flipv"), "垂直翻转", true, None::<&str>).map_err(fail)?;
@@ -525,9 +723,10 @@ pub fn shot_pin_menu(app: AppHandle, id: String, opacity: u32, top: bool) -> Res
     let sep1 = PredefinedMenuItem::separator(&app).map_err(fail)?;
     let sep2 = PredefinedMenuItem::separator(&app).map_err(fail)?;
     let sep3 = PredefinedMenuItem::separator(&app).map_err(fail)?;
-    let items: [&dyn IsMenuItem<tauri::Wry>; 14] = [
+    let items: [&dyn IsMenuItem<tauri::Wry>; 15] = [
         &copy,
         &save,
+        &edit,
         &sep1,
         &rotate,
         &flip_h,

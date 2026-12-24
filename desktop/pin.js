@@ -93,11 +93,17 @@
     opacityValue.textContent = percent + '%';
   }
 
-  function close() {
+  // 关闭失败（例如原生层短暂无响应）时恢复可关闭状态并提示，避免窗口永远关不掉。
+  async function close() {
     if (closing) return;
     closing = true;
     drag = null;
-    native.call('shotClosePin', { id }).catch(() => {});
+    try {
+      await native.call('shotClosePin', { id });
+    } catch (error) {
+      closing = false;
+      flashHint(error.message || '关闭失败，请再试一次');
+    }
   }
 
   function moveDrag(current) {
@@ -128,8 +134,9 @@
     event.preventDefault();
     opacityPop.classList.add('hidden');
     const now = performance.now();
-    // 380ms 内的第二次按下视为双击，直接关闭；第一次按下开始拖动。
-    if (now - lastDown < 380) {
+    // 系统双击（detail >= 2）或 380ms 内的第二次按下都直接关闭；第一次按下开始拖动。
+    if (event.detail >= 2 || now - lastDown < 380) {
+      lastDown = -Infinity;
       close();
       return;
     }
@@ -162,6 +169,33 @@
     event.preventDefault();
     close();
   });
+
+  /** 进入贴图二次编辑：原生层隐藏本窗口并打开选区标注界面，完成后写回并重新显示。 */
+  async function editPin() {
+    if (closing) return;
+    try {
+      await native.call('shotEditPin', { id });
+      bar.classList.add('hidden');
+      opacityPop.classList.add('hidden');
+    } catch (error) {
+      flashHint(error.message);
+    }
+  }
+
+  /** 编辑完成或取消后重新读取贴图文件，刷新画面。 */
+  async function reload() {
+    try {
+      const url = await native.call('shotPinImage', { id });
+      sourceUrl = url;
+      img.src = url;
+      await img.decode();
+      baseSize = { width: window.innerWidth, height: window.innerHeight };
+      applyView();
+      flashHint('贴图已更新');
+    } catch (error) {
+      flashHint(error.message || '截图已失效');
+    }
+  }
 
   // 滚轮缩放（以指针位置为锚点并显示百分比）；Ctrl / ⌘ + 滚轮调整不透明度。
   window.addEventListener('wheel', (event) => {
@@ -270,7 +304,7 @@
       state.through = true;
       bar.classList.add('hidden');
       opacityPop.classList.add('hidden');
-      flashHint('鼠标穿透已开启，可在托盘菜单「恢复鼠标穿透的截图」关闭', 3600);
+      flashHint('鼠标穿透已开启，可在托盘右键菜单「恢复鼠标穿透的截图」或「关闭全部贴图」处理', 4200);
     } catch (error) {
       flashHint(error.message);
     }
@@ -307,6 +341,7 @@
   function handleMenu(action) {
     if (action === 'copy') return copySource();
     if (action === 'save') return saveSource();
+    if (action === 'edit') return editPin();
     if (action === 'rotate') return rotate();
     if (action === 'fliph') return flip('flipH');
     if (action === 'flipv') return flip('flipV');
@@ -403,6 +438,7 @@
           state.through = false;
           flashHint('已恢复鼠标操作');
         });
+        listen('pin-reload', () => reload());
       }
       baseSize = { width: window.innerWidth, height: window.innerHeight };
       sourceUrl = await native.call('shotPinImage', { id });

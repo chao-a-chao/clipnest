@@ -42,6 +42,7 @@ pub fn run() {
                 .text("open", "打开主界面")
                 .text("screenshot", "截图")
                 .text("restore-pins", "恢复鼠标穿透的截图")
+                .text("close-pins", "关闭全部贴图")
                 .item(&login)
                 .separator()
                 .text("quit", "退出 ClipNest")
@@ -86,6 +87,9 @@ pub fn run() {
             }
             "restore-pins" => {
                 let _ = host.control(Signal::RestorePins);
+            }
+            "close-pins" => {
+                let _ = host.control(Signal::ClosePins);
             }
             "login" => {
                 if let Err(message) =

@@ -2,8 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeRect, toolbarPlacement, cropBox, pinPlacement, resizeRectByHandle, moveRect,
-  magnifierPlacement, shapeBox, translateShape, resizeShape
+  normalizeRect, toolbarPlacement, cropBox, cropView, pinPlacement, resizeRectByHandle, moveRect,
+  magnifierPlacement, shapeBox, translateShape, resizeShape, constrainShape, moveLineEndpoint,
+  placeTextBox, rotatePoint
 } from '../desktop/shot-geom.mjs';
 
 test('选区归一化支持任意拖动方向并限制在窗口内', () => {
@@ -96,6 +97,48 @@ test('标注外接框、平移与缩放保持图形几何关系', () => {
   assert.equal(bigger.size, 40);
   assert.equal(bigger.w, 160);
   assert.equal(bigger.h, 40);
+});
+
+test('贴图编辑视图的裁剪按图片显示区域映射回原图像素', () => {
+  // 窗口 1200×800，图片居中显示在 (400, 234) 的 400×300 区域，原图 800×600（2 倍屏）。
+  const view = { x: 400, y: 234, width: 400, height: 300 };
+  assert.deepEqual(cropView({ x: 400, y: 234, width: 400, height: 300 }, view, 800, 600),
+    { sx: 0, sy: 0, sw: 800, sh: 600 });
+  assert.deepEqual(cropView({ x: 450, y: 284, width: 100, height: 50 }, view, 800, 600),
+    { sx: 100, sy: 100, sw: 200, sh: 100 });
+  // 超出图片显示区域的部分被裁剪掉。
+  assert.deepEqual(cropView({ x: 350, y: 200, width: 500, height: 400 }, view, 800, 600),
+    { sx: 0, sy: 0, sw: 800, sh: 600 });
+  const partial = cropView({ x: 700, y: 434, width: 200, height: 200 }, view, 800, 600);
+  assert.equal(partial.sx + partial.sw, 800);
+  assert.equal(partial.sy + partial.sh, 600);
+  // 整屏选区时视图即窗口。
+  assert.deepEqual(cropView({ x: 10, y: 20, width: 300, height: 150 }, { x: 0, y: 0, width: 1000, height: 800 }, 2000, 1600),
+    { sx: 20, sy: 40, sw: 600, sh: 300 });
+});
+
+test('按住 Shift 绘制时矩形变为正方形、直线吸附 45° 方向', () => {
+  assert.deepEqual(constrainShape({ x: 100, y: 100 }, { x: 180, y: 140 }, 'rect', false), { x: 180, y: 140 });
+  assert.deepEqual(constrainShape({ x: 100, y: 100 }, { x: 180, y: 140 }, 'rect', true), { x: 180, y: 180 });
+  assert.deepEqual(constrainShape({ x: 100, y: 100 }, { x: 60, y: 110 }, 'ellipse', true), { x: 60, y: 140 });
+  const diagonal = constrainShape({ x: 0, y: 0 }, { x: 100, y: 10 }, 'arrow', true);
+  assert.ok(Math.abs(diagonal.x - Math.hypot(100, 10)) < 1e-6 && Math.abs(diagonal.y) < 1e-6);
+  const down = constrainShape({ x: 0, y: 0 }, { x: 10, y: 100 }, 'line', true);
+  assert.ok(Math.abs(down.x) < 1e-6 && Math.abs(down.y - Math.hypot(10, 100)) < 1e-6);
+  // 文字等其他类型不受 Shift 影响。
+  assert.deepEqual(constrainShape({ x: 0, y: 0 }, { x: 30, y: 10 }, 'pen', true), { x: 30, y: 10 });
+});
+
+test('直线端点拖动、文字绕中心缩放与旋转点计算', () => {
+  const line = { type: 'arrow', x1: 10, y1: 20, x2: 110, y2: 60, color: '#ff3b30', width: 4 };
+  assert.deepEqual(moveLineEndpoint(line, 'p2', 150, 90), { ...line, x2: 150, y2: 90 });
+  assert.deepEqual(moveLineEndpoint(line, 'p1', -5, 0), { ...line, x1: -5, y1: 0 });
+  assert.deepEqual(line, { type: 'arrow', x1: 10, y1: 20, x2: 110, y2: 60, color: '#ff3b30', width: 4 }, '不应修改原对象');
+  assert.deepEqual(placeTextBox({ x: 100, y: 50 }, 80, 30), { x: 60, y: 35, w: 80, h: 30 });
+  const turned = rotatePoint({ x: 10, y: 0 }, { x: 0, y: 0 }, Math.PI / 2);
+  assert.ok(Math.abs(turned.x) < 1e-9 && Math.abs(turned.y - 10) < 1e-9);
+  const half = rotatePoint({ x: 20, y: 10 }, { x: 10, y: 10 }, Math.PI);
+  assert.ok(Math.abs(half.x) < 1e-9 && Math.abs(half.y - 10) < 1e-9);
 });
 
 test('贴图窗口尺寸与位置限制在屏幕可用区域内', () => {

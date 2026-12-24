@@ -1,10 +1,13 @@
-// 截图选区与标注（Snipaste 式）：在冻结的整屏截图上直接框选并标注。
+// 截图选区与标注（Snipaste 式）：在冻结的整屏截图上直接框选并标注，也用于二次编辑桌面贴图。
 // 选区带 8 个手柄可调整、空格拖动或方向键移动，放大镜显示像素坐标与颜色；
-// 工具栏吸附在选区下方，提供 10 种标注工具（含笔刷式马赛克 / 高斯模糊与橡皮擦）、
-// 选择 / 移动 / 缩放标注、撤销重做、复制、保存与贴图。
+// 工具栏吸附在选区下方，提供 10 种标注工具（含笔刷式马赛克 / 高斯模糊与橡皮擦）。
+// 标注可像 Snipaste 一样二次编辑：鼠标悬停或点击已有标注即可选中，拖动移动、拖动手柄缩放，
+// 直线 / 箭头可拖端点，文字可双击再编辑、拖动上方圆点旋转、拖四角缩放字号；
+// 选中后修改颜色或粗细直接作用于该标注，Delete 删除，方向键微调，全部操作可撤销重做。
 import {
-  normalizeRect, toolbarPlacement, cropBox, pinPlacement, resizeRectByHandle, moveRect,
-  magnifierPlacement, shapeBox, translateShape, resizeShape
+  normalizeRect, toolbarPlacement, cropView, pinPlacement, resizeRectByHandle, moveRect,
+  magnifierPlacement, shapeBox, translateShape, resizeShape, constrainShape, moveLineEndpoint,
+  placeTextBox
 } from './shot-geom.mjs';
 
 const native = window.ClipNestNative;
@@ -36,15 +39,18 @@ const widthDot = $('#widthDot');
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 const MIN_SIZE = 4;
 const TOOL_KEYS = {
-  v: 'select', r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', p: 'pen',
+  r: 'rect', o: 'ellipse', l: 'line', a: 'arrow', p: 'pen',
   h: 'marker', t: 'text', m: 'mosaic', b: 'blur', e: 'eraser'
 };
 const COLORS = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#2f7bff', '#af52de', '#ffffff', '#111827'];
 const WIDTHS = [2, 4, 7];
+const BRUSH_TOOLS = new Set(['eraser', 'mosaic', 'blur']);
 
 let ready = false;
+let editing = false;
 let phase = 'idle'; // idle | selecting | ready
 let rect = null;
+let view = { x: 0, y: 0, width: 0, height: 0 };
 let drag = null; // { mode: 'create' | 'resize' | 'move', ... }
 let tool = 'rect';
 let color = '#ff3b30';
@@ -54,12 +60,13 @@ let history = [[]];
 let historyIndex = 0;
 let drawing = null;
 let selectedIndex = -1;
+let hoverIndex = -1;
 let shapeDrag = null;
 let pendingText = null;
 let spaceDown = false;
+let lastShift = false;
 let busy = false;
 let toastTimer = null;
-let hintTimer = null;
 let ratio = 1;
 let naturalW = 0;
 let naturalH = 0;
@@ -102,6 +109,12 @@ function brushWidth() {
 function measureText(text, size) {
   measureCtx.font = `600 ${size * ratio}px ${FONT}`;
   return measureCtx.measureText(text).width / ratio;
+}
+
+/** 按当前字号与内容计算文字外框尺寸。 */
+function textMetrics(lines, size) {
+  const w = Math.max(...lines.map((line) => measureText(line || ' ', size)), 8);
+  return { w, h: Math.max(1, lines.length) * size * 1.25 };
 }
 
 /** 预生成整屏马赛克与高斯模糊底图，笔刷描边时按笔迹形状裁剪取用。 */
@@ -224,7 +237,18 @@ function drawShape(ctx, shape) {
     ctx.font = `600 ${shape.size}px ${FONT}`;
     ctx.textBaseline = 'top';
     const lines = shape.lines || [shape.text || ''];
-    lines.forEach((line, index) => ctx.fillText(line, shape.x, shape.y + index * shape.size * 1.25));
+    const w = shape.w || 0;
+    const h = shape.h || lines.length * shape.size * 1.25;
+    if (shape.rot) {
+      ctx.save();
+      ctx.translate(shape.x + w / 2, shape.y + h / 2);
+      ctx.rotate(shape.rot);
+      ctx.translate(-w / 2, -h / 2);
+      lines.forEach((line, index) => ctx.fillText(line, 0, index * shape.size * 1.25));
+      ctx.restore();
+    } else {
+      lines.forEach((line, index) => ctx.fillText(line, shape.x, shape.y + index * shape.size * 1.25));
+    }
   } else if (shape.type === 'mosaic' || shape.type === 'blur') {
     drawBrush(ctx, shape);
   }
@@ -245,7 +269,7 @@ function drawEraserCursor(ctx, eraser) {
   ctx.restore();
 }
 
-/** 只重绘选区范围内的标注，选区外的内容在导出时被裁剪掉。 */
+/** 只重绘选区范围内的标注，选区外的内容在导出时被裁剪掉；编辑贴图时画布与图片区域对齐。 */
 function renderAnnotations() {
   if (!ready) return;
   actx.setTransform(1, 0, 0, 1, 0, 0);
@@ -253,9 +277,9 @@ function renderAnnotations() {
   if (!rect) return;
   actx.save();
   actx.beginPath();
-  actx.rect(rect.x * ratio, rect.y * ratio, rect.width * ratio, rect.height * ratio);
+  actx.rect((rect.x - view.x) * ratio, (rect.y - view.y) * ratio, rect.width * ratio, rect.height * ratio);
   actx.clip();
-  actx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  actx.setTransform(ratio, 0, 0, ratio, -view.x * ratio, -view.y * ratio);
   for (const shape of shapes) drawShape(actx, shape);
   if (drawing && drawing.type === 'eraser') drawEraserCursor(actx, drawing);
   else if (drawing) drawShape(actx, drawing);
@@ -266,6 +290,7 @@ function renderAnnotations() {
 function paint() {
   document.body.dataset.phase = phase;
   document.body.dataset.tool = tool;
+  document.body.dataset.edit = editing ? '1' : '0';
   if (!rect || rect.width < 1 || rect.height < 1) {
     sel.classList.add('hidden');
     shade.classList.remove('hidden');
@@ -274,11 +299,16 @@ function paint() {
   shade.classList.add('hidden');
   sel.classList.remove('hidden');
   sel.classList.toggle('dragging', Boolean(drag && drag.mode === 'create'));
-  sel.classList.toggle('ready', phase === 'ready');
+  sel.classList.toggle('ready', phase === 'ready' && !editing);
+  sel.classList.toggle('edit', editing);
   sel.style.left = rect.x + 'px';
   sel.style.top = rect.y + 'px';
   sel.style.width = rect.width + 'px';
   sel.style.height = rect.height + 'px';
+  if (editing) {
+    selSize.textContent = '';
+    return;
+  }
   selSize.textContent = Math.round(rect.width * ratio) + ' × ' + Math.round(rect.height * ratio);
   selSize.classList.toggle('inside', rect.y < 32);
 }
@@ -313,27 +343,24 @@ function updateButtons() {
   $('#shotRedo').disabled = !canRedo;
   $('#shotCopy').disabled = !hasSelection;
   $('#shotSave').disabled = !hasSelection;
-  $('#shotPin').disabled = !hasSelection;
+  $('#shotPin').disabled = !hasSelection || editing;
+  $('#shotDone').disabled = !hasSelection || !editing;
 }
 
 function snapshot() {
   return shapes.map(clone);
 }
 
-/** 把当前图形列表记为一次可撤销的提交；keepSelection 用于选择工具移动/缩放后保留选中。 */
+/** 把当前图形列表记为一次可撤销的提交；keepSelection 用于移动/缩放/改样式后保留选中。 */
 function commit(keepSelection = false) {
   history = history.slice(0, historyIndex + 1);
   history.push(snapshot());
   historyIndex = history.length - 1;
   if (!keepSelection) selectedIndex = -1;
+  if (selectedIndex >= shapes.length) selectedIndex = -1;
   syncShapeBox();
   renderAnnotations();
   updateButtons();
-}
-
-function push(shape) {
-  shapes.push(shape);
-  commit();
 }
 
 function undo() {
@@ -341,6 +368,7 @@ function undo() {
   historyIndex -= 1;
   shapes = history[historyIndex].map(clone);
   selectedIndex = -1;
+  hoverIndex = -1;
   syncShapeBox();
   renderAnnotations();
   updateButtons();
@@ -351,36 +379,92 @@ function redo() {
   historyIndex += 1;
   shapes = history[historyIndex].map(clone);
   selectedIndex = -1;
+  hoverIndex = -1;
   syncShapeBox();
   renderAnnotations();
   updateButtons();
 }
 
+/** 当前应显示手柄的标注：优先已选中的，其次是鼠标悬停的。 */
+function activeShapeIndex() {
+  if (phase !== 'ready') return -1;
+  if (selectedIndex >= 0 && selectedIndex < shapes.length) return selectedIndex;
+  if (hoverIndex >= 0 && hoverIndex < shapes.length) return hoverIndex;
+  return -1;
+}
+
 function syncShapeBox() {
-  if (tool !== 'select' || selectedIndex < 0 || selectedIndex >= shapes.length || !rect) {
+  const index = shapeDrag && shapeDrag.index >= 0 ? shapeDrag.index : activeShapeIndex();
+  if (index < 0 || index >= shapes.length || !rect || pendingText) {
     shapeSel.classList.add('hidden');
     return;
   }
-  const box = shapeBox(shapes[selectedIndex]);
+  const shape = shapes[index];
+  const box = shapeBox(shape);
+  const kind = shape.type === 'line' || shape.type === 'arrow' ? 'line' : shape.type === 'text' ? 'text' : 'box';
+  shapeSel.dataset.kind = kind;
+  shapeSel.classList.toggle('selected', index === selectedIndex);
   shapeSel.classList.remove('hidden');
   shapeSel.style.left = box.x + 'px';
   shapeSel.style.top = box.y + 'px';
   shapeSel.style.width = Math.max(6, box.width) + 'px';
   shapeSel.style.height = Math.max(6, box.height) + 'px';
+  shapeSel.style.transform = kind === 'text' && shape.rot ? `rotate(${shape.rot}rad)` : '';
+  if (kind === 'line') {
+    const p1 = shapeSel.querySelector('[data-shape-handle="p1"]');
+    const p2 = shapeSel.querySelector('[data-shape-handle="p2"]');
+    p1.style.left = shape.x1 - box.x + 'px';
+    p1.style.top = shape.y1 - box.y + 'px';
+    p2.style.left = shape.x2 - box.x + 'px';
+    p2.style.top = shape.y2 - box.y + 'px';
+  }
 }
 
 function selectTool(next) {
   if (!next) return;
   commitText();
   tool = next;
-  if (tool !== 'select') selectedIndex = -1;
-  syncShapeBox();
+  hoverIndex = -1;
+  document.body.dataset.hover = '';
   $$('#shotTools [data-tool]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
   });
   closePops();
   paint();
+  syncShapeBox();
   renderAnnotations();
+}
+
+/** 选中标注后修改颜色或粗细时，直接作用在该标注上（Snipaste 的二次编辑）。 */
+function applyStyleToSelection() {
+  if (pendingText || selectedIndex < 0 || selectedIndex >= shapes.length) return;
+  const shape = shapes[selectedIndex];
+  let changed = false;
+  if (shape.type !== 'mosaic' && shape.type !== 'blur' && shape.type !== 'eraser' && shape.color !== color) {
+    shape.color = color;
+    changed = true;
+  }
+  if (shape.type === 'text') {
+    const size = textSize();
+    if (shape.size !== size) {
+      const lines = shape.lines || [shape.text || ''];
+      const metrics = textMetrics(lines, size);
+      shape.size = size;
+      shape.w = metrics.w;
+      shape.h = metrics.h;
+      changed = true;
+    }
+  } else if (shape.type === 'mosaic' || shape.type === 'blur') {
+    const width = brushWidth();
+    if (shape.width !== width) {
+      shape.width = width;
+      changed = true;
+    }
+  } else if (shape.type !== 'eraser' && shape.width !== stroke) {
+    shape.width = stroke;
+    changed = true;
+  }
+  if (changed) commit(true);
 }
 
 function setColor(next) {
@@ -392,6 +476,7 @@ function setColor(next) {
   $$('#shotColors [data-color]').forEach((button) => {
     button.setAttribute('aria-pressed', String(button.dataset.color.toLowerCase() === color));
   });
+  applyStyleToSelection();
 }
 
 function setStroke(next) {
@@ -403,10 +488,11 @@ function setStroke(next) {
   $$('#shotWidths [data-width]').forEach((button) => {
     button.setAttribute('aria-pressed', String(Number(button.dataset.width) === stroke));
   });
+  applyStyleToSelection();
 }
 
 function showMagnifier(visible, point, activeRect) {
-  if (!visible || !ready || busy) {
+  if (!visible || !ready || busy || editing) {
     magnifier.classList.add('hidden');
     return;
   }
@@ -423,7 +509,7 @@ function showMagnifier(visible, point, activeRect) {
   magCtx.imageSmoothingEnabled = false;
   magCtx.fillStyle = '#000';
   magCtx.fillRect(0, 0, size, size);
-  magCtx.drawImage(img, (x - span / 2) * ratio, (y - span / 2) * ratio, span * ratio, span * ratio, 0, 0, size, size);
+  magCtx.drawImage(img, (x - view.x - span / 2) * ratio, (y - view.y - span / 2) * ratio, span * ratio, span * ratio, 0, 0, size, size);
   magCtx.strokeStyle = 'rgba(255, 60, 48, .9)';
   magCtx.lineWidth = 1;
   magCtx.beginPath();
@@ -435,8 +521,8 @@ function showMagnifier(visible, point, activeRect) {
   const pixel = Math.max(2, zoom / ratio);
   magCtx.strokeStyle = 'rgba(255, 255, 255, .9)';
   magCtx.strokeRect(Math.round(size / 2 - pixel / 2) + 0.5, Math.round(size / 2 - pixel / 2) + 0.5, Math.round(pixel), Math.round(pixel));
-  const nx = Math.max(0, Math.min(naturalW - 1, Math.floor(x * ratio)));
-  const ny = Math.max(0, Math.min(naturalH - 1, Math.floor(y * ratio)));
+  const nx = Math.max(0, Math.min(naturalW - 1, Math.floor((x - view.x) * ratio)));
+  const ny = Math.max(0, Math.min(naturalH - 1, Math.floor((y - view.y) * ratio)));
   sampleCtx.clearRect(0, 0, 1, 1);
   sampleCtx.drawImage(img, nx, ny, 1, 1, 0, 0, 1, 1);
   const data = sampleCtx.getImageData(0, 0, 1, 1).data;
@@ -453,48 +539,83 @@ function showMagnifier(visible, point, activeRect) {
   }
 }
 
-function openText(point) {
-  commitText();
-  pendingText = { x: point.x, y: point.y };
-  textInput.value = '';
-  textInput.style.color = color;
-  textInput.style.fontSize = textSize() + 'px';
-  textInput.style.left = point.x + 'px';
-  textInput.style.top = point.y + 'px';
+function positionTextInput() {
+  if (!pendingText) return;
+  textInput.style.color = pendingText.color;
+  textInput.style.fontSize = pendingText.size + 'px';
+  textInput.style.left = pendingText.x + 'px';
+  textInput.style.top = pendingText.y + 'px';
   textInput.style.width = '120px';
-  textInput.style.height = Math.round(textSize() * 1.25 + 4) + 'px';
+  textInput.style.height = Math.round(pendingText.size * 1.25 + 6) + 'px';
   textInput.classList.remove('hidden');
+}
+
+/** 打开就地文字输入；index >= 0 时表示双击已有文字进入再次编辑。 */
+function openText(point, index = -1) {
+  commitText();
+  shapeDrag = null;
+  if (index >= 0 && index < shapes.length && shapes[index].type === 'text') {
+    const shape = shapes[index];
+    pendingText = { x: shape.x, y: shape.y, index, size: shape.size, color: shape.color, rot: shape.rot || 0 };
+    textInput.value = shape.text;
+    selectedIndex = -1;
+    hoverIndex = -1;
+    syncShapeBox();
+  } else {
+    pendingText = { x: point.x, y: point.y, index: -1, size: textSize(), color, rot: 0 };
+    textInput.value = '';
+  }
+  positionTextInput();
   updateButtons();
   setTimeout(() => {
     textInput.focus();
     autosizeText();
+    const end = textInput.value.length;
+    textInput.setSelectionRange(end, end);
   }, 0);
 }
 
 function autosizeText() {
   if (!pendingText) return;
-  const size = textSize();
+  const size = pendingText.size;
   const lines = textInput.value.split('\n');
   const width = Math.max(60, ...lines.map((line) => measureText(line || ' ', size))) + 14;
   textInput.style.width = Math.min(width, window.innerWidth - pendingText.x - 8) + 'px';
   textInput.style.height = Math.max(1, lines.length) * size * 1.25 + 6 + 'px';
 }
 
-/** 提交正在输入的文字；空白内容直接丢弃。 */
+/** 提交正在输入的文字（Enter 换行，Esc / 点击外部 / ⌘Enter 完成）；空白内容直接丢弃或删除原文字。 */
 function commitText() {
   if (!pendingText) return;
-  const { x, y } = pendingText;
+  const { x, y, index, size, color: textColor, rot } = pendingText;
   pendingText = null;
   const raw = textInput.value.replace(/\s+$/, '');
   textInput.value = '';
   textInput.classList.add('hidden');
   updateButtons();
+  if (index >= 0 && index < shapes.length) {
+    if (!raw) {
+      shapes.splice(index, 1);
+      selectedIndex = -1;
+      hoverIndex = -1;
+      commit();
+      return;
+    }
+    const lines = raw.split('\n');
+    const metrics = textMetrics(lines, size);
+    shapes[index] = { type: 'text', x, y, text: raw, lines, color: textColor, size, w: metrics.w, h: metrics.h, rot: rot || 0 };
+    selectedIndex = index;
+    hoverIndex = index;
+    commit(true);
+    return;
+  }
   if (!raw) return;
-  const size = textSize();
   const lines = raw.split('\n');
-  const w = Math.max(...lines.map((line) => measureText(line || ' ', size)));
-  const h = lines.length * size * 1.25;
-  push({ type: 'text', x, y, text: raw, lines, color, size, w, h });
+  const metrics = textMetrics(lines, size);
+  shapes.push({ type: 'text', x, y, text: raw, lines, color: textColor, size, w: metrics.w, h: metrics.h, rot: 0 });
+  selectedIndex = shapes.length - 1;
+  hoverIndex = selectedIndex;
+  commit(true);
 }
 
 function cancelText() {
@@ -522,7 +643,7 @@ function distanceToSegment(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
 }
 
-/** 命中判断：选择工具与橡皮擦共用，碰到图形轮廓或范围即命中。 */
+/** 命中判断：选择与橡皮擦共用。矩形 / 椭圆只命中描边附近，方便在框内继续绘制新标注；文字命中整个文字框。 */
 function shapeHit(shape, point, radius) {
   if (shape.points) {
     const width = shape.width || 4;
@@ -537,20 +658,50 @@ function shapeHit(shape, point, radius) {
     return Math.hypot(point.x - first.x, point.y - first.y) <= limit;
   }
   if (shape.type === 'line' || shape.type === 'arrow') {
-    return distanceToSegment(point.x, point.y, shape.x1, shape.y1, shape.x2, shape.y2) <= radius + (shape.width || 4);
+    return distanceToSegment(point.x, point.y, shape.x1, shape.y1, shape.x2, shape.y2) <= radius + (shape.width || 4) * 0.6;
   }
   if (shape.type === 'text') {
+    let local = point;
+    if (shape.rot) {
+      const cx = shape.x + shape.w / 2;
+      const cy = shape.y + shape.h / 2;
+      const cos = Math.cos(-shape.rot);
+      const sin = Math.sin(-shape.rot);
+      const dx = point.x - cx;
+      const dy = point.y - cy;
+      local = { x: cx + dx * cos - dy * sin, y: cy + dx * sin + dy * cos };
+    }
     const width = shape.w || shape.text.length * shape.size;
-    return point.x >= shape.x - radius && point.x <= shape.x + width + radius
-      && point.y >= shape.y - radius && point.y <= shape.y + shape.h + radius;
+    return local.x >= shape.x - radius && local.x <= shape.x + width + radius
+      && local.y >= shape.y - radius && local.y <= shape.y + shape.h + radius;
+  }
+  if (shape.type === 'rect') {
+    const left = shape.x;
+    const right = shape.x + shape.w;
+    const top = shape.y;
+    const bottom = shape.y + shape.h;
+    if (point.x < left - radius || point.x > right + radius || point.y < top - radius || point.y > bottom + radius) return false;
+    const dx = Math.min(Math.abs(point.x - left), Math.abs(point.x - right));
+    const dy = Math.min(Math.abs(point.y - top), Math.abs(point.y - bottom));
+    return dx <= radius || dy <= radius;
+  }
+  if (shape.type === 'ellipse') {
+    const rx = shape.w / 2;
+    const ry = shape.h / 2;
+    if (rx <= 0 || ry <= 0) return false;
+    const nx = (point.x - (shape.x + rx)) / rx;
+    const ny = (point.y - (shape.y + ry)) / ry;
+    const distance = Math.hypot(nx, ny);
+    const tolerance = radius / Math.min(rx, ry) + 0.04;
+    return Math.abs(distance - 1) <= tolerance;
   }
   return point.x >= shape.x - radius && point.x <= shape.x + shape.w + radius
     && point.y >= shape.y - radius && point.y <= shape.y + shape.h + radius;
 }
 
-function hitShape(point) {
+function hitShape(point, radius = 5) {
   for (let index = shapes.length - 1; index >= 0; index--) {
-    if (shapeHit(shapes[index], point, 5)) return index;
+    if (shapeHit(shapes[index], point, radius)) return index;
   }
   return -1;
 }
@@ -558,14 +709,18 @@ function hitShape(point) {
 function eraseAt(point, radius) {
   const before = shapes.length;
   shapes = shapes.filter((shape) => !shapeHit(shape, point, radius));
-  if (shapes.length !== before && selectedIndex >= shapes.length) selectedIndex = -1;
+  if (shapes.length !== before) {
+    selectedIndex = -1;
+    hoverIndex = -1;
+    shapeSel.classList.add('hidden');
+  }
   return shapes.length !== before;
 }
 
 function startDraw(point) {
   const width = stroke;
   if (tool === 'eraser') {
-    drawing = { type: 'eraser', points: [point], radius: 10, erased: false };
+    drawing = { type: 'eraser', points: [point], radius: 10 + stroke, erased: false };
     drawing.erased = eraseAt(point, drawing.radius);
   } else if (tool === 'pen' || tool === 'marker') {
     drawing = { type: tool, points: [point], color, width };
@@ -612,16 +767,18 @@ function updateDraw(point) {
       renderAnnotations();
     }
   } else if (current.type === 'line' || current.type === 'arrow') {
-    current.x2 = point.x;
-    current.y2 = point.y;
+    const end = constrainShape({ x: current.x1, y: current.y1 }, point, current.type, lastShift);
+    current.x2 = end.x;
+    current.y2 = end.y;
     renderAnnotations();
   } else {
-    const left = Math.min(current.ox, point.x);
-    const top = Math.min(current.oy, point.y);
+    const end = constrainShape({ x: current.ox, y: current.oy }, point, current.type, lastShift);
+    const left = Math.min(current.ox, end.x);
+    const top = Math.min(current.oy, end.y);
     current.x = left;
     current.y = top;
-    current.w = Math.abs(point.x - current.ox);
-    current.h = Math.abs(point.y - current.oy);
+    current.w = Math.abs(end.x - current.ox);
+    current.h = Math.abs(end.y - current.oy);
     renderAnnotations();
   }
 }
@@ -633,7 +790,10 @@ function finishDraw() {
     if (shape.erased) commit();
     else renderAnnotations();
   } else if (meaningful(shape)) {
-    push(shape);
+    shapes.push(shape);
+    selectedIndex = shapes.length - 1;
+    hoverIndex = selectedIndex;
+    commit(true);
   } else {
     renderAnnotations();
   }
@@ -641,13 +801,38 @@ function finishDraw() {
 
 function updateShapeDrag(point) {
   const current = shapeDrag;
+  const shape = shapes[current.index];
+  if (!shape) return;
   if (current.mode === 'move') {
     const dx = point.x - current.start.x;
     const dy = point.y - current.start.y;
     if (dx || dy) current.moved = true;
     shapes[current.index] = translateShape(current.original, dx, dy);
+  } else if (current.mode === 'rotate') {
+    const angle = Math.atan2(point.y - current.center.y, point.x - current.center.x);
+    let rot = current.startRot + (angle - current.startAngle);
+    if (lastShift) rot = Math.round(rot / (Math.PI / 12)) * (Math.PI / 12);
+    if (Math.abs(rot - current.startRot) > 1e-4) current.moved = true;
+    shapes[current.index] = { ...current.original, rot };
+  } else if (current.mode === 'endpoint') {
+    current.moved = true;
+    shapes[current.index] = moveLineEndpoint(current.original, current.handle, point.x, point.y);
+  } else if (shape.type === 'text') {
+    // 文字缩放：以文字中心为基准，按拖动点到中心的距离比例缩放字号。
+    const box = shapeBox(current.original);
+    const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const startDist = Math.max(8, Math.hypot(current.start.x - center.x, current.start.y - center.y));
+    const dist = Math.hypot(point.x - center.x, point.y - center.y);
+    const factor = Math.max(0.2, Math.min(8, dist / startDist));
+    const size = Math.max(8, Math.min(240, Math.round(current.original.size * factor)));
+    if (size !== current.original.size) current.moved = true;
+    const lines = current.original.lines || [current.original.text || ''];
+    const metrics = textMetrics(lines, size);
+    const box2 = placeTextBox(center, metrics.w, metrics.h);
+    shapes[current.index] = { ...current.original, size, w: box2.w, h: box2.h, x: box2.x, y: box2.y };
   } else {
     const to = resizeRectByHandle(current.from, current.handle, point.x, point.y, window.innerWidth, window.innerHeight, 8);
+    current.moved = true;
     shapes[current.index] = resizeShape(current.original, current.from, to);
   }
   syncShapeBox();
@@ -657,8 +842,9 @@ function updateShapeDrag(point) {
 function finishShapeDrag() {
   const current = shapeDrag;
   shapeDrag = null;
-  if (current.mode === 'move' && !current.moved) return;
-  commit(true);
+  if (!current) return;
+  if (current.moved) commit(true);
+  else syncShapeBox();
 }
 
 function enterReady() {
@@ -672,6 +858,7 @@ function enterReady() {
 }
 
 function resetSelection() {
+  if (editing) return;
   cancelText();
   phase = 'idle';
   rect = null;
@@ -682,6 +869,8 @@ function resetSelection() {
   history = [[]];
   historyIndex = 0;
   selectedIndex = -1;
+  hoverIndex = -1;
+  document.body.dataset.hover = '';
   hideBar();
   shapeSel.classList.add('hidden');
   hint.classList.remove('hidden');
@@ -693,7 +882,7 @@ function resetSelection() {
 
 /** 把当前选区连同标注裁剪为 PNG data URL。 */
 function exportPng() {
-  const box = cropBox(rect, naturalW, naturalH, window.innerWidth, window.innerHeight);
+  const box = cropView(rect, view, naturalW, naturalH);
   const out = document.createElement('canvas');
   out.width = box.sw;
   out.height = box.sh;
@@ -715,9 +904,14 @@ async function copyAndFinish() {
   busy = true;
   updateButtons();
   try {
-    await native.call('shotCopy', { dataUrl: exportPng() });
+    const dataUrl = exportPng();
+    await native.call('shotCopy', { dataUrl });
     showToast('已复制到剪贴板');
-    setTimeout(() => native.call('shotCancel').catch(() => {}), 240);
+    if (editing) {
+      await native.call('shotEditDone', { dataUrl });
+    } else {
+      setTimeout(() => native.call('shotCancel').catch(() => {}), 240);
+    }
   } catch (error) {
     busy = false;
     updateButtons();
@@ -742,7 +936,7 @@ async function savePng() {
 }
 
 async function pinNow() {
-  if (!rect || busy || phase !== 'ready') return;
+  if (!rect || busy || phase !== 'ready' || editing) return;
   commitText();
   busy = true;
   updateButtons();
@@ -763,14 +957,47 @@ async function pinNow() {
   }
 }
 
+/** 贴图编辑模式：把带标注的图片写回贴图并关闭编辑窗口。 */
+async function doneEdit() {
+  if (!rect || busy || !editing) return;
+  commitText();
+  busy = true;
+  updateButtons();
+  try {
+    await native.call('shotEditDone', { dataUrl: exportPng() });
+  } catch (error) {
+    busy = false;
+    updateButtons();
+    showToast(error.message);
+  }
+}
+
+/** 贴图编辑模式：放弃修改，恢复显示原贴图。 */
+function cancelEdit() {
+  if (busy) return;
+  native.call('shotEditCancel').catch((error) => showToast(error.message));
+}
+
 function cancelAll() {
   if (busy) return;
+  if (editing) {
+    cancelEdit();
+    return;
+  }
   native.call('shotCancel').catch((error) => showToast(error.message));
+}
+
+/** Enter / 双击空白处：截图时复制并完成，编辑贴图时写回并完成。 */
+function finishPrimary() {
+  if (busy || phase !== 'ready') return;
+  if (editing) doneEdit();
+  else copyAndFinish();
 }
 
 function updateDrag(point) {
   if (drag.mode === 'create') {
-    rect = normalizeRect(drag.startX, drag.startY, point.x, point.y, window.innerWidth, window.innerHeight);
+    const end = constrainShape({ x: drag.startX, y: drag.startY }, point, 'rect', lastShift);
+    rect = normalizeRect(drag.startX, drag.startY, end.x, end.y, window.innerWidth, window.innerHeight);
     paint();
     showMagnifier(true, point, rect);
   } else if (drag.mode === 'resize') {
@@ -787,37 +1014,34 @@ function updateDrag(point) {
   }
 }
 
+/** 开始拖动已有标注：移动、缩放、旋转、拖端点统一入口。 */
+function beginShapeDrag(mode, index, extra) {
+  selectedIndex = index;
+  hoverIndex = index;
+  shapeDrag = { mode, index, original: clone(shapes[index]), moved: false, ...extra };
+  syncShapeBox();
+}
+
 window.addEventListener('mousedown', (event) => {
-  if (busy || !ready) return;
+  if (!ready) return;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('#bar')) return;
   if (target?.closest('#textInput')) return;
-  if (event.button !== 0) return;
+  if (pendingText) {
+    commitText();
+    return;
+  }
+  if (busy || event.button !== 0) return;
+  if (target?.closest('#bar')) return;
   const point = { x: event.clientX, y: event.clientY };
   closePops();
   const handle = target?.closest('.handle');
-  if (handle && phase === 'ready') {
+  if (handle && phase === 'ready' && !editing) {
     event.preventDefault();
     drag = { mode: 'resize', handle: handle.dataset.handle, startRect: { ...rect }, startX: point.x, startY: point.y };
     return;
   }
-  if (phase === 'ready' && tool === 'select') {
-    const shapeHandle = target?.closest('[data-shape-handle]');
-    if (shapeHandle && selectedIndex >= 0 && selectedIndex < shapes.length) {
-      event.preventDefault();
-      shapeDrag = {
-        mode: 'resize', handle: shapeHandle.dataset.shapeHandle, index: selectedIndex,
-        start: point, from: shapeBox(shapes[selectedIndex]), original: clone(shapes[selectedIndex])
-      };
-      return;
-    }
-    if (target?.closest('#shapeSel') && selectedIndex >= 0 && selectedIndex < shapes.length) {
-      event.preventDefault();
-      shapeDrag = { mode: 'move', index: selectedIndex, start: point, original: clone(shapes[selectedIndex]), moved: false };
-      return;
-    }
-  }
   if (phase === 'idle' || phase === 'selecting') {
+    if (editing) return;
     phase = 'selecting';
     rect = null;
     drag = { mode: 'create', startX: point.x, startY: point.y };
@@ -829,6 +1053,12 @@ window.addEventListener('mousedown', (event) => {
   }
   // phase === 'ready'
   if (!inside(point)) {
+    if (editing) {
+      selectedIndex = -1;
+      hoverIndex = -1;
+      syncShapeBox();
+      return;
+    }
     resetSelection();
     phase = 'selecting';
     rect = null;
@@ -837,23 +1067,41 @@ window.addEventListener('mousedown', (event) => {
     paint();
     return;
   }
-  if (spaceDown) {
+  const active = activeShapeIndex();
+  const shapeHandle = target?.closest('[data-shape-handle]');
+  if (shapeHandle && active >= 0) {
+    event.preventDefault();
+    const kind = shapeHandle.dataset.shapeHandle;
+    const shape = shapes[active];
+    if (kind === 'rotate') {
+      const box = shapeBox(shape);
+      const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      beginShapeDrag('rotate', active, {
+        center,
+        startAngle: Math.atan2(point.y - center.y, point.x - center.x),
+        startRot: shape.rot || 0
+      });
+    } else if (kind === 'p1' || kind === 'p2') {
+      beginShapeDrag('endpoint', active, { handle: kind });
+    } else {
+      beginShapeDrag('resize', active, { handle: kind, start: point, from: shapeBox(shape) });
+    }
+    return;
+  }
+  if (spaceDown && !editing) {
     event.preventDefault();
     drag = { mode: 'move', startRect: { ...rect }, startX: point.x, startY: point.y };
     return;
   }
-  if (tool === 'select') {
-    const index = hitShape(point);
-    if (index >= 0) {
-      selectedIndex = index;
-      syncShapeBox();
-      shapeDrag = { mode: 'move', index, start: point, original: clone(shapes[index]), moved: false };
-    } else {
-      selectedIndex = -1;
-      syncShapeBox();
-    }
+  // 任何工具下都可以点选已有标注：画笔类工具（橡皮擦 / 马赛克 / 模糊）直接作用于画面，不拦截。
+  const index = BRUSH_TOOLS.has(tool) ? -1 : hitShape(point);
+  if (index >= 0) {
+    beginShapeDrag('move', index, { start: point });
     return;
   }
+  selectedIndex = -1;
+  hoverIndex = -1;
+  syncShapeBox();
   if (tool === 'text') {
     openText(point);
     return;
@@ -865,6 +1113,7 @@ window.addEventListener('mousemove', (event) => {
   if (!ready) return;
   const point = { x: event.clientX, y: event.clientY };
   lastPointer = point;
+  lastShift = event.shiftKey;
   if (shapeDrag) {
     updateShapeDrag(point);
     return;
@@ -880,6 +1129,15 @@ window.addEventListener('mousemove', (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (phase !== 'ready' && !target?.closest('#bar')) {
     showMagnifier(true, point, null);
+    return;
+  }
+  if (phase === 'ready' && !pendingText && !target?.closest('#bar') && !target?.closest('#shapeSel')) {
+    const index = BRUSH_TOOLS.has(tool) ? -1 : hitShape(point);
+    if (index !== hoverIndex) {
+      hoverIndex = index;
+      syncShapeBox();
+    }
+    document.body.dataset.hover = index >= 0 ? 'shape' : '';
   }
 });
 
@@ -894,7 +1152,8 @@ window.addEventListener('mouseup', (event) => {
     drag = null;
     if (current.mode === 'create') {
       const point = { x: event.clientX, y: event.clientY };
-      rect = normalizeRect(current.startX, current.startY, point.x, point.y, window.innerWidth, window.innerHeight);
+      const end = constrainShape({ x: current.startX, y: current.startY }, point, 'rect', lastShift);
+      rect = normalizeRect(current.startX, current.startY, end.x, end.y, window.innerWidth, window.innerHeight);
       if (rect.width < MIN_SIZE || rect.height < MIN_SIZE) {
         resetSelection();
         return;
@@ -912,17 +1171,34 @@ window.addEventListener('mouseup', (event) => {
 window.addEventListener('dblclick', (event) => {
   if (busy || !ready || phase !== 'ready') return;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('#bar') || target?.closest('#textInput')) return;
-  if (!inside({ x: event.clientX, y: event.clientY })) return;
-  if (selectedIndex >= 0) return;
-  copyAndFinish();
+  if (target?.closest('#bar') || target?.closest('#textInput') || target?.closest('#shapeSel')) return;
+  const point = { x: event.clientX, y: event.clientY };
+  if (!inside(point)) return;
+  const index = hitShape(point);
+  if (index >= 0) {
+    if (shapes[index].type === 'text') {
+      event.preventDefault();
+      openText(point, index);
+    }
+    return;
+  }
+  finishPrimary();
 });
 
 window.addEventListener('contextmenu', (event) => {
   event.preventDefault();
-  if (busy || !ready) return;
+  if (!ready) return;
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('#bar') || target?.closest('#textInput')) return;
   if (pendingText) {
-    cancelText();
+    commitText();
+    return;
+  }
+  if (shapeDrag) {
+    if (shapeDrag.index >= 0 && shapeDrag.index < shapes.length) shapes[shapeDrag.index] = shapeDrag.original;
+    shapeDrag = null;
+    renderAnnotations();
+    syncShapeBox();
     return;
   }
   if (drawing) {
@@ -940,6 +1216,10 @@ window.addEventListener('contextmenu', (event) => {
       selectedIndex = -1;
       syncShapeBox();
       renderAnnotations();
+      return;
+    }
+    if (editing) {
+      cancelEdit();
       return;
     }
     resetSelection();
@@ -974,22 +1254,35 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if ((mod && key === 't') || event.key === 'F3') {
+    if (editing) return;
     event.preventDefault();
     pinNow();
     return;
   }
   if (event.key === 'Escape') {
     event.preventDefault();
+    if (drawing) {
+      drawing = null;
+      renderAnnotations();
+      return;
+    }
+    if (shapeDrag) {
+      if (shapeDrag.index >= 0 && shapeDrag.index < shapes.length) shapes[shapeDrag.index] = shapeDrag.original;
+      shapeDrag = null;
+      renderAnnotations();
+      syncShapeBox();
+      return;
+    }
     cancelAll();
     return;
   }
   if (event.key === 'Enter' || event.key === 'NumpadEnter') {
     event.preventDefault();
-    copyAndFinish();
+    finishPrimary();
     return;
   }
   if (event.key === ' ') {
-    if (phase === 'ready') {
+    if (phase === 'ready' && !editing) {
       event.preventDefault();
       spaceDown = true;
       document.body.classList.add('space');
@@ -1001,15 +1294,22 @@ window.addEventListener('keydown', (event) => {
       event.preventDefault();
       shapes.splice(selectedIndex, 1);
       selectedIndex = -1;
+      hoverIndex = -1;
       commit();
     }
     return;
   }
-  if (event.key.startsWith('Arrow') && phase === 'ready' && selectedIndex < 0 && !mod) {
+  if (event.key.startsWith('Arrow') && phase === 'ready' && !mod) {
     event.preventDefault();
     const step = event.shiftKey ? 10 : 1;
     const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
     const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    if (selectedIndex >= 0 && selectedIndex < shapes.length) {
+      shapes[selectedIndex] = translateShape(shapes[selectedIndex], dx, dy);
+      commit(true);
+      return;
+    }
+    if (editing) return;
     rect = moveRect(rect, dx, dy, window.innerWidth, window.innerHeight);
     paint();
     placeBar();
@@ -1031,9 +1331,15 @@ window.addEventListener('keyup', (event) => {
 
 window.addEventListener('blur', () => {
   spaceDown = false;
+  lastShift = false;
   document.body.classList.remove('space');
   drag = null;
-  shapeDrag = null;
+  if (shapeDrag) {
+    if (shapeDrag.index >= 0 && shapeDrag.index < shapes.length) shapes[shapeDrag.index] = shapeDrag.original;
+    shapeDrag = null;
+    renderAnnotations();
+    syncShapeBox();
+  }
 });
 
 textInput.addEventListener('input', autosizeText);
@@ -1042,8 +1348,8 @@ textInput.addEventListener('keydown', (event) => {
   if (event.isComposing) return;
   if (event.key === 'Escape') {
     event.preventDefault();
-    cancelText();
-  } else if (event.key === 'Enter' && !event.shiftKey) {
+    commitText();
+  } else if ((event.key === 'Enter' || event.key === 'NumpadEnter') && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();
     commitText();
   }
@@ -1079,6 +1385,7 @@ $('#toolWidth').onclick = () => {
 $('#shotUndo').onclick = undo;
 $('#shotRedo').onclick = redo;
 $('#shotCopy').onclick = copyAndFinish;
+$('#shotDone').onclick = doneEdit;
 $('#shotSave').onclick = savePng;
 $('#shotPin').onclick = pinNow;
 $('#shotCancel').onclick = cancelAll;
@@ -1090,11 +1397,37 @@ async function start() {
     return;
   }
   try {
+    const info = await native.call('shotEditState').catch(() => ({ editing: false, width: 0, height: 0 }));
+    editing = Boolean(info?.editing);
     img.src = await native.call('shotSource');
     await img.decode();
     naturalW = img.naturalWidth;
     naturalH = img.naturalHeight;
-    ratio = naturalW / Math.max(1, window.innerWidth);
+    if (editing) {
+      // 贴图编辑：图片居中显示，四周留出工具栏空间，选区固定为整张图片。
+      const maxW = Math.max(120, window.innerWidth - 96);
+      const maxH = Math.max(120, window.innerHeight - 160);
+      const scale = Math.min(1, maxW / Math.max(1, info.width), maxH / Math.max(1, info.height));
+      const width = Math.max(40, Math.round(info.width * scale));
+      const height = Math.max(40, Math.round(info.height * scale));
+      view = {
+        x: Math.round((window.innerWidth - width) / 2),
+        y: Math.max(24, Math.round((window.innerHeight - height) / 2) - 16),
+        width,
+        height
+      };
+      img.style.left = view.x + 'px';
+      img.style.top = view.y + 'px';
+      img.style.width = view.width + 'px';
+      img.style.height = view.height + 'px';
+      annot.style.left = view.x + 'px';
+      annot.style.top = view.y + 'px';
+      annot.style.width = view.width + 'px';
+      annot.style.height = view.height + 'px';
+    } else {
+      view = { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+    }
+    ratio = naturalW / Math.max(1, view.width);
     annot.width = naturalW;
     annot.height = naturalH;
     baseCanvas.width = naturalW;
@@ -1105,13 +1438,24 @@ async function start() {
     setColor(color);
     setStroke(stroke);
     selectTool(tool);
-    paint();
-    renderAnnotations();
-    updateButtons();
+    if (editing) {
+      phase = 'ready';
+      rect = { ...view };
+      hint.classList.add('hidden');
+      paint();
+      placeBar();
+      renderAnnotations();
+      updateButtons();
+    } else {
+      paint();
+      renderAnnotations();
+      updateButtons();
+    }
     await native.call('shotOverlayReady');
   } catch (error) {
     showToast(error.message);
-    native.call('shotCancel').catch(() => {});
+    if (editing) native.call('shotEditCancel').catch(() => {});
+    else native.call('shotCancel').catch(() => {});
   }
 }
 
