@@ -125,5 +125,5 @@ test('原生层提供贴图编辑、关闭全部贴图与托盘兜底', async ()
   assert.ok(resident.includes('ClosePins'),'resident.rs missing ClosePins signal');
   const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
   assert.ok(macos.includes('pub fn activate_app'),'macos.rs missing activate_app');
-  assert.ok(shot.includes('if !has_overlays(app) {\n        restore_origin(app);'),'shot.rs should restore main window only after all overlays close');
+  assert.ok(/if !has_overlays\(app\) \{\r?\n\s+restore_origin\(app\);/.test(shot),'shot.rs should restore main window only after all overlays close');
 });
