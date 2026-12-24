@@ -66,7 +66,7 @@ test('悬浮窗分为快捷键剪贴板与菜单栏完整面板，原生层提�
   for(const token of ["clipnestPopupMode === 'full'", "mode-", 'mac-glass', "code === 'KeyP'", 'toggleSelectedClipPin','takeLaunchView','launcher-open'])
     assert.ok(desktop.includes(token),'desktop.mjs missing '+token);
   const popup=await readFile(new URL('../build/desktop/popup.js',import.meta.url),'utf8');
-  for(const token of ['popupSettings', 'quitApp', "openMain', { view: null }", "openMain', { view: 'settings' }", 'showStatus', 'hw-bar'])
+  for(const token of ['popupSettings', 'quitApp', "openMain', { view: null }", "openMain', { view: 'settings' }", "openMain', { view: 'thermal' }", 'popupFanFull', 'showStatus', 'hw-bar'])
     assert.ok(popup.includes(token),'popup.js missing '+token);
   const clipboard=await readFile(new URL('../build/desktop/clipboard.js',import.meta.url),'utf8');
   assert.ok(clipboard.includes("clipnestPopupMode === 'clipboard'") && clipboard.includes('toggleSelectedClipPin'),'clipboard.js missing popup shortcuts');
@@ -76,7 +76,7 @@ test('悬浮窗分为快捷键剪贴板与菜单栏完整面板，原生层提�
     assert.ok(css.includes(rule),'desktop.css missing '+rule);
   const panel=await readFile(new URL('../src-tauri/src/panel.rs',import.meta.url),'utf8');
   for(const token of ['CLIPBOARD_SIZE','FULL_PANEL_SIZE','window.clipnestPopupMode = \'full\'','window.clipnestPopupMode = \'clipboard\'',
-    'struct LaunchView','fn open_main','fn take_launch_view','fn quit_app','apply_vibrancy','transparent(true)','launcher-open'])
+    'struct LaunchView','fn open_main','fn take_launch_view','fn quit_app','apply_vibrancy','transparent(true)','launcher-open','"clipboard" | "thermal"'])
     assert.ok(panel.includes(token),'panel.rs missing '+token);
   const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
   assert.ok(macos.includes('pub fn apply_vibrancy') && macos.includes('NSVisualEffectMaterial::Popover'),'macos.rs missing vibrancy');

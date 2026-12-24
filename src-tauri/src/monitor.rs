@@ -24,6 +24,7 @@ struct Device {
     os_name: Option<String>,
     cpu_brand: Option<String>,
     cpu_cores: Option<usize>,
+    cpu_threads: Option<usize>,
     cpu_arch: Option<String>,
 }
 
@@ -57,6 +58,8 @@ pub struct Snapshot {
     disk_used: Option<u64>,
     disk_total: Option<u64>,
     network: Option<NetworkRate>,
+    /// 系统已运行秒数，由系统接口在每次采样时计算，不缓存开机时间。
+    uptime_seconds: u64,
     device: Device,
 }
 
@@ -78,6 +81,7 @@ impl Sampler {
                 .map(|cpu| cpu.brand().trim().to_string())
                 .filter(|brand| !brand.is_empty()),
             cpu_cores: System::physical_core_count().ok().filter(|count| *count > 0),
+            cpu_threads: Some(system.cpus().len()).filter(|count| *count > 0),
             cpu_arch: Some(System::cpu_arch()).filter(|arch| !arch.is_empty()),
         };
         Ok(Self {
@@ -146,6 +150,7 @@ impl Sampler {
             disk_used: disk.map(|v| v.0),
             disk_total: disk.map(|v| v.1),
             network,
+            uptime_seconds: System::uptime().unwrap_or(0),
             device: self.device.clone(),
         }
     }
@@ -210,5 +215,7 @@ mod tests {
         assert!(device.is_object());
         assert!(!device["cpuArch"].as_str().unwrap_or_default().is_empty());
         assert!(device.get("hostName").is_some() && device.get("osName").is_some());
+        assert!(device["cpuThreads"].as_u64().is_some_and(|count| count > 0));
+        assert!(value["uptimeSeconds"].as_u64().is_some_and(|seconds| seconds > 0));
     }
 }

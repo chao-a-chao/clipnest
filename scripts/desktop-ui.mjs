@@ -93,9 +93,9 @@ function bridge(mac) {
         case 'system_snapshot':
           ++window.fixture.samples;
           return {cpu:window.fixture.samples===1 ? null : 24, memoryTotal:8*2**30,memoryUsed:2**30,
-            diskTotal:64*2**30,diskUsed:20*2**30,network:window.fixture.samples===1 ? null :
+            diskTotal:64*2**30,diskUsed:20*2**30,uptimeSeconds:93780,network:window.fixture.samples===1 ? null :
               {downloadBytesPerSecond:13000,uploadBytesPerSecond:72000},
-            device:{hostName:'Test-Mac',osName:'macOS 15.1',cpuBrand:'Apple M3',cpuCores:10,cpuArch:'arm64'}};
+            device:{hostName:'Test-Mac',osName:'macOS 15.1',cpuBrand:'Apple M3',cpuCores:10,cpuThreads:10,cpuArch:'arm64'}};
         case 'clipboard_thumbnail':
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#'+args.id;
         case 'clipboard_list':
@@ -262,6 +262,12 @@ async function exercise() {
       check($('#hw-cpu strong').textContent==='24%' && $('#hw-cpu small').textContent==='Apple M3','CPU 采样');
       check($('#hw-network strong').textContent.includes('13 KB/s') && $('#hw-network small').textContent.includes('72 KB/s'),'网络速率');
       check($('#hw-cpu .hw-bar i').style.width==='24%' && $('#hw-memory .hw-bar i').style.width==='12.5%' && $('#hw-disk .hw-bar i').style.width==='31.25%','硬件进度条');
+      // 硬件分区补充内容：CPU 趋势与设备信息卡
+      check($('#hw-uptime').textContent==='1 天 2 小时','运行时长');
+      check($('#hw-cpuinfo').textContent==='Apple M3 · 10 核','处理器与核心数');
+      check($('#hw-memtotal').textContent==='8 GiB' && $('#hw-disktotal').textContent==='64 GiB','内存与存储总量');
+      check($('#hwTrendLine').getAttribute('points').length>0 && $('#hwTrendStats').textContent==='峰值 24%','CPU 趋势');
+      check($('#hwTrend').offsetWidth>0 && $('#hwFacts').getBoundingClientRect().bottom<=$('#popupFoot').getBoundingClientRect().top+0.5,'硬件分区超出完整面板');
 
       if (fixture.mac) {
         check($('#hw-temp-cpu').textContent==='49.6°C' && $('#hw-temp-gpu').textContent==='41.5°C','芯片温度');
@@ -271,7 +277,15 @@ async function exercise() {
         await sleep(100);
         check($('#view-fan.active') && $('#popupTabs [data-tab="fan"]').getAttribute('aria-selected')==='true','完整面板未切到风扇');
         check($('#popupFans').children.length===2 && $('#popupFanState').textContent==='系统自动','风扇读数');
+        // 风扇分区补充内容：温度卡、转速区间、模式说明与转速趋势
+        check($('#pf-temp-cpu').textContent==='49.6°C' && $('#pf-temp-gpu').textContent==='41.5°C' && $('#pf-temp-cpu').closest('span').dataset.level==='cool','风扇页温度卡');
+        check($('#popupFans').children[0].querySelector('.pfan-range').textContent==='1200–5600 RPM' && $('#popupFans').children[0].querySelector('.pfan-percent').textContent==='33%','风扇转速区间');
+        check($('#popupFanModeHint').textContent.includes('自动调速'),'系统自动说明');
+        check(!$('#popupFanTrend').classList.contains('hidden') && $('#pfanLegend').children.length===3 && $('#pfanLegend').textContent.includes('CPU 温度'),'温度与转速图例');
+        check($$('.pfan-line[data-fan="0"]')[0].getAttribute('points').length>0 && $$('.pfan-line[data-temp]')[0].getAttribute('points').length>0,'温度与转速折线');
+        check($('#popupFanTrend').getBoundingClientRect().bottom<=$('#popupFoot').getBoundingClientRect().top+0.5,'风扇分区超出完整面板');
         $('#popupFanModes [data-mode="manual"]').click();
+        check($('#popupFanModeHint').textContent.includes('固定目标转速'),'手动模式说明');
         check($$('#popupFanEditor input').length===1,'手动模式滑块数量');
         const slider=$('#popupFanEditor input');
         slider.value='60'; slider.dispatchEvent(new Event('input'));
@@ -289,6 +303,8 @@ async function exercise() {
         firstKnot.value='20'; firstKnot.dispatchEvent(new Event('input'));
         $('#popupFanApply').click(); await sleep(80);
         check(fixture.plan?.mode==='curve' && fixture.plan.rows[0][0]===20,'应用智能曲线');
+        $('#popupFanFull').click(); await sleep(10);
+        check(fixture.mainViews.at(-1)==='thermal','完整温控入口未请求打开温控页');
         $('#popupTabs [data-tab="clipboard"]').click();
         await sleep(40);
         check($('#view-clipboard.active') && !$('#view-fan.active'),'无法切回剪贴板');

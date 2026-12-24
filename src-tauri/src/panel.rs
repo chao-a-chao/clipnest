@@ -349,7 +349,7 @@ fn open_main(app: AppHandle, view: Option<String>) {
     *app.state::<PasteTarget>().0.lock().unwrap() = None;
     reset_popup_state(&app);
     *app.state::<LaunchView>().0.lock().unwrap() =
-        view.filter(|name| matches!(name.as_str(), "launcher" | "settings" | "notes" | "clipboard"));
+        view.filter(|name| matches!(name.as_str(), "launcher" | "settings" | "notes" | "clipboard" | "thermal"));
     handle_signal(&app, Signal::Launcher);
 }
 

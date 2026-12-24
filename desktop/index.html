@@ -76,6 +76,25 @@
           <span data-probe="soc">SoC <b id="hw-temp-soc">—</b></span>
           <span data-probe="battery">电池 <b id="hw-temp-battery">—</b></span>
         </div>
+        <section class="hw-panel hw-trend" id="hwTrend" aria-label="CPU 趋势">
+          <header class="hw-panel-head"><span>CPU 趋势</span><small>近 60 秒</small><span class="hw-panel-stats" id="hwTrendStats" role="status"></span></header>
+          <div class="hw-plot" aria-hidden="true">
+            <svg viewBox="0 0 300 64" preserveAspectRatio="none">
+              <defs><linearGradient id="hwTrendFill" x1="0" x2="0" y1="0" y2="1">
+                <stop stop-color="currentColor" stop-opacity=".26"/><stop offset="1" stop-color="currentColor" stop-opacity=".03"/>
+              </linearGradient></defs>
+              <polygon id="hwTrendArea" fill="url(#hwTrendFill)"/>
+              <polyline id="hwTrendLine" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <div class="hw-axis" aria-hidden="true"><span>60 秒前</span><span>现在</span></div>
+        </section>
+        <dl class="hw-panel hw-facts" id="hwFacts" aria-label="设备信息">
+          <div><dt>运行时长</dt><dd id="hw-uptime">—</dd></div>
+          <div><dt>处理器</dt><dd id="hw-cpuinfo">—</dd></div>
+          <div><dt>内存总量</dt><dd id="hw-memtotal">—</dd></div>
+          <div><dt>存储空间</dt><dd id="hw-disktotal">—</dd></div>
+        </dl>
       </div>
     </section>
     <section class="view" id="view-fan" aria-labelledby="fanTitle">
@@ -84,11 +103,18 @@
         <span class="pane-state" id="popupFanState" role="status">正在读取…</span>
       </header>
       <div class="popup-fan" id="popupFan">
+        <div class="popup-fan-temps" id="popupFanTemps" aria-label="芯片温度">
+          <span data-probe="cpu">CPU <b id="pf-temp-cpu">—</b></span>
+          <span data-probe="gpu">GPU <b id="pf-temp-gpu">—</b></span>
+          <span data-probe="soc">SoC <b id="pf-temp-soc">—</b></span>
+          <span data-probe="battery">电池 <b id="pf-temp-battery">—</b></span>
+        </div>
         <div class="popup-fans" id="popupFans"></div>
         <div class="popup-fan-controls hidden" id="popupFanControls">
           <div class="popup-modes" id="popupFanModes" role="group" aria-label="控制策略">
             <button type="button" data-mode="auto">系统自动</button><button type="button" data-mode="manual">手动</button><button type="button" data-mode="curve">智能曲线</button>
           </div>
+          <p class="popup-fan-hint" id="popupFanModeHint"></p>
           <div id="popupFanEditor" class="popup-fan-editor"></div>
           <div class="popup-fan-actions">
             <span id="popupFanMessage" role="status"></span>
@@ -98,6 +124,22 @@
           </div>
         </div>
         <p id="popupFanNotice" role="status"></p>
+        <button type="button" class="pfan-full" id="popupFanFull">
+          <span class="pfan-full-icon"><svg class="icon" aria-hidden="true"><use href="#i-temperature"></use></svg></span>
+          <span class="pfan-full-copy"><strong>完整温控</strong><small>分别调节双风扇曲线，管理温控助手</small></span>
+          <span class="pfan-full-go" aria-hidden="true">›</span>
+        </button>
+        <section class="hw-panel pfan-trend" id="popupFanTrend" aria-label="温度与转速趋势">
+          <header class="hw-panel-head"><span>温度与转速</span><span class="pfan-legend" id="pfanLegend"></span></header>
+          <div class="hw-plot pfan-plot" aria-hidden="true">
+            <svg viewBox="0 0 300 64" preserveAspectRatio="none">
+              <polyline class="pfan-line" data-fan="0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+              <polyline class="pfan-line" data-fan="1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+              <polyline class="pfan-line pfan-temp-line" data-temp="1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+            </svg>
+          </div>
+          <div class="hw-axis" aria-hidden="true"><span>60 秒前</span><span>现在</span></div>
+        </section>
       </div>
     </section>
     <!-- tools -->
@@ -269,7 +311,7 @@
           <div class="settings-hero-icon"><img src="assets/icon.svg" alt="ClipNest 图标"></div>
           <h1 class="settings-hero-title">ClipNest</h1>
           <div class="settings-hero-pills">
-            <span class="version-pill" id="version">v0.15.0</span>
+            <span class="version-pill" id="version">v0.16.0</span>
             <button class="pill-btn" type="button" id="update"><svg class="icon icon-14"><use href="#i-refresh"></use></svg>检查更新</button>
             <a class="pill-btn" id="changelogLink" href="https://github.com/chao-a-chao/clipnest/releases" target="_blank" rel="noopener"><svg class="icon icon-14"><use href="#i-file"></use></svg>更新记录</a>
           </div>

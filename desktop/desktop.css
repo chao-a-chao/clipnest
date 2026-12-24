@@ -439,6 +439,9 @@ html.mac-glass body.quick-popup { background: transparent; }
 
 /* 完整面板 · 硬件与风扇 */
 .mode-full #view-hardware .popup-extra, .mode-full #view-fan .popup-fan { padding: 0 14px 10px; background: transparent; border: 0; }
+/* 硬件与风扇分区占满面板高度，趋势卡吸收剩余空间；风扇页编辑器展开时允许滚动。 */
+.mode-full #view-hardware .popup-extra { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.mode-full #view-fan .popup-fan { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
 .mode-full .hw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .mode-full .hw-tile { background: var(--glass-card); border: 0; border-radius: 9px; padding: 8px 9px 7px; min-width: 0; box-shadow: var(--glass-shadow); }
 .mode-full .hw-tile span { display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 500; color: var(--text-2); }
@@ -456,12 +459,53 @@ html.mac-glass body.quick-popup { background: transparent; }
 [data-theme="dark"] #hw-memory { --tone: #c188ff; }
 [data-theme="dark"] #hw-disk { --tone: #ffab50; }
 [data-theme="dark"] #hw-network { --tone: #4bda85; }
-.mode-full .hw-temps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.mode-full .hw-temps span { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 8px 9px 7px; border-radius: 9px; background: var(--glass-card); border: 0; box-shadow: var(--glass-shadow); font-size: 9.5px; color: var(--text-2); white-space: nowrap; }
-.mode-full .hw-temps b { font-size: 13.5px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
-.mode-full .hw-temps span[data-level="cool"] b { color: var(--accent-strong); }
-.mode-full .hw-temps span[data-level="warm"] b { color: var(--orange); }
-.mode-full .hw-temps span[data-level="hot"] b { color: var(--red); }
+.mode-full .hw-temps, .mode-full .popup-fan-temps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.mode-full .popup-fan-temps { margin: 0 0 8px; }
+.mode-full .hw-temps span, .mode-full .popup-fan-temps span { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 8px 9px 7px; border-radius: 9px; background: var(--glass-card); border: 0; box-shadow: var(--glass-shadow); font-size: 9.5px; color: var(--text-2); white-space: nowrap; }
+.mode-full .hw-temps b, .mode-full .popup-fan-temps b { font-size: 13.5px; font-weight: 650; color: var(--text); font-variant-numeric: tabular-nums; }
+.mode-full .hw-temps span[data-level="cool"] b, .mode-full .popup-fan-temps span[data-level="cool"] b { color: var(--accent-strong); }
+.mode-full .hw-temps span[data-level="warm"] b, .mode-full .popup-fan-temps span[data-level="warm"] b { color: var(--orange); }
+.mode-full .hw-temps span[data-level="hot"] b, .mode-full .popup-fan-temps span[data-level="hot"] b { color: var(--red); }
+/* 趋势卡与设备信息卡沿用温度卡的磨砂底和圆角，图表颜色与硬件页 CPU 卡片一致。 */
+.mode-full .hw-panel { margin-top: 8px; padding: 9px 10px 8px; border-radius: 9px; background: var(--glass-card); box-shadow: var(--glass-shadow); min-width: 0; }
+.mode-full .hw-panel-head { display: flex; align-items: baseline; gap: 5px; font-size: 10px; color: var(--text-2); white-space: nowrap; }
+.mode-full .hw-panel-head small { font-size: 9.5px; color: var(--text-3); }
+.mode-full .hw-panel-stats { margin-left: auto; font-size: 9.5px; color: var(--text-3); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+.mode-full .hw-trend { flex: 1 1 auto; min-height: 88px; display: flex; flex-direction: column; }
+.mode-full .hw-plot { position: relative; flex: 1 1 auto; height: 46px; min-height: 34px; margin-top: 6px; color: #086ada; background: linear-gradient(to top, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 1px) 0 0 / 100% 50%; }
+[data-theme="dark"] .mode-full .hw-plot { color: #59aaff; }
+.mode-full .hw-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mode-full .hw-axis { display: flex; justify-content: space-between; margin-top: 3px; font-size: 9px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.mode-full .hw-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; margin-bottom: 0; }
+.mode-full .hw-facts div { min-width: 0; }
+.mode-full .hw-facts dt { font-size: 9.5px; color: var(--text-3); }
+.mode-full .hw-facts dd { margin: 2px 0 0; font-size: 11.5px; font-weight: 550; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.mode-full .pfan-trend { flex: 1 1 auto; min-height: 78px; max-height: 220px; display: flex; flex-direction: column; }
+.mode-full .pfan-trend.hidden { display: none; }
+.mode-full .pfan-legend { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 9.5px; color: var(--text-3); }
+.mode-full .pfan-legend:empty { display: none; }
+.mode-full .pfan-legend-item { display: inline-flex; align-items: center; gap: 3px; }
+.mode-full .pfan-legend i { width: 6px; height: 6px; border-radius: 50%; background: var(--teal); }
+.mode-full .pfan-legend i[data-fan="1"] { background: var(--accent-strong); }
+.mode-full .pfan-legend i[data-temp] { background: #c35a04; }
+[data-theme="dark"] .mode-full .pfan-legend i[data-temp] { background: #ffab50; }
+.mode-full .pfan-legend + .hw-panel-stats { margin-left: 0; }
+.mode-full .pfan-plot { color: var(--teal); }
+[data-theme="dark"] .mode-full .pfan-plot { color: #40c8e0; }
+.mode-full .pfan-line[data-fan="1"] { color: var(--accent-strong); }
+[data-theme="dark"] .mode-full .pfan-line[data-fan="1"] { color: #4da2ff; }
+.mode-full .pfan-temp-line { color: #c35a04; }
+[data-theme="dark"] .mode-full .pfan-temp-line { color: #ffab50; }
+/* 悬浮窗只做双风扇联动；需要分别调速或管理助手时跳到主界面的硬件温控。 */
+.mode-full .pfan-full { flex: none; display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 8px; padding: 7px 10px; border: 0; border-radius: 9px; background: var(--glass-card); box-shadow: var(--glass-shadow); color: var(--text); text-align: left; cursor: pointer; }
+.mode-full .pfan-full:hover { background: var(--glass-fill-2); }
+.mode-full .pfan-full-icon { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 7px; background: color-mix(in srgb, #c35a04 13%, transparent); color: #c35a04; }
+[data-theme="dark"] .mode-full .pfan-full-icon { background: color-mix(in srgb, #ffab50 16%, transparent); color: #ffab50; }
+.mode-full .pfan-full-icon .icon { width: 14px; height: 14px; }
+.mode-full .pfan-full-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mode-full .pfan-full-copy strong { font-size: 11px; font-weight: 600; }
+.mode-full .pfan-full-copy small { font-size: 9.5px; line-height: 1.35; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode-full .pfan-full-go { flex: none; font-size: 16px; line-height: 1; color: var(--text-3); }
 .mode-full .popup-fans { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; }
 .mode-full .popup-fans:empty { display: none; }
 .mode-full .pfan { background: var(--glass-card); border: 0; border-radius: 9px; padding: 9px 10px; min-width: 0; box-shadow: var(--glass-shadow); }
@@ -470,19 +514,23 @@ html.mac-glass body.quick-popup { background: transparent; }
 .mode-full .pfan-top small { font-size: 9.5px; color: var(--text-2); }
 .mode-full .pfan .monitor-track { height: 4px; margin-top: 6px; background: var(--glass-track); }
 .mode-full .pfan .monitor-track i { background: var(--teal); opacity: .85; }
-.mode-full .popup-fan-controls { margin-top: 8px; padding: 10px; border-radius: 9px; background: var(--glass-card); box-shadow: var(--glass-shadow); }
+.mode-full .pfan-meta { display: flex; justify-content: space-between; gap: 6px; margin-top: 5px; font-size: 9.5px; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mode-full .pfan-meta span { overflow: hidden; text-overflow: ellipsis; }
+.mode-full .popup-fan-controls { margin-top: 8px; padding: 9px 10px; border-radius: 9px; background: var(--glass-card); box-shadow: var(--glass-shadow); }
 .mode-full .popup-modes { display: flex; background: var(--glass-track); padding: 3px; border-radius: 9px; gap: 2px; }
 .mode-full .popup-modes button { flex: 1; border: 0; background: none; border-radius: 7px; padding: 5px 8px; font-size: 11px; color: var(--text-2); cursor: pointer; }
 .mode-full .popup-modes button[aria-pressed="true"] { background: var(--glass-elev); color: var(--text); font-weight: 600; box-shadow: var(--glass-shadow); }
 .mode-full .popup-modes button:disabled { opacity: .5; cursor: default; }
+.mode-full .popup-fan-hint { margin: 7px 1px 0; font-size: 10px; line-height: 1.45; color: var(--text-2); }
+.mode-full .popup-fan-hint:empty { display: none; }
 .mode-full .popup-fan-editor { margin-top: 8px; }
 .mode-full .popup-fan-editor:empty { display: none; }
 .mode-full .pfan-row { display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--text-2); }
-.mode-full .pfan-row + .pfan-row { margin-top: 6px; }
+.mode-full .pfan-row + .pfan-row { margin-top: 4px; }
 .mode-full .pfan-row span { flex: none; width: 56px; }
 .mode-full .pfan-row input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
 .mode-full .pfan-row output { min-width: 36px; text-align: right; color: var(--accent-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
-.mode-full .pfan-curve { display: block; width: 100%; height: 42px; margin-bottom: 6px; color: var(--accent); }
+.mode-full .pfan-curve { display: block; width: 100%; height: 38px; margin-bottom: 4px; color: var(--accent); }
 .mode-full .popup-fan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 9px; min-height: 26px; }
 .mode-full #popupFanMessage { flex: 1 1 100%; font-size: 10px; line-height: 1.45; color: var(--text-2); }
 .mode-full #popupFanMessage:empty { display: none; }

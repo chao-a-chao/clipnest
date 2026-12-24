@@ -49,6 +49,10 @@
     }
 
     // ---- 本机硬件（CPU / 内存 / 磁盘 / 网络） ----
+    /** 每 2 秒采样一次，30 个点正好覆盖近 60 秒。 */
+    const HISTORY = 30;
+    const cpuHistory = [];
+
     /** 根据每秒字节数选用十进制速率单位。 */
     function rate(bytes) {
       const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
@@ -89,12 +93,71 @@
       fill('hw-cpu', cpu);
       fill('hw-memory', memValid ? memUsed / memTotal * 100 : NaN);
       fill('hw-disk', diskValid ? diskUsed / diskTotal * 100 : NaN);
+
+      // CPU 历史只在有效样本时追加；读取失败或重新打开时清空，避免把中断时段连成一条线。
+      if (Number.isFinite(cpu)) {
+        cpuHistory.push(cpu);
+        if (cpuHistory.length > HISTORY) cpuHistory.shift();
+      } else if (error || !data) {
+        cpuHistory.length = 0;
+      }
+      renderCpuTrend();
+
+      const memTotalValid = Number.isFinite(memTotal) && memTotal > 0;
+      const diskTotalValid = Number.isFinite(diskTotal) && diskTotal > 0;
+      text($id('hw-uptime'), formatUptime(data?.uptimeSeconds));
+      const cores = device.cpuCores, threads = device.cpuThreads;
+      const cpuParts = [
+        device.cpuBrand,
+        cores ? cores + ' 核' + (threads && threads > cores ? ' ' + threads + ' 线程' : '') : (threads ? threads + ' 线程' : '')
+      ].filter(Boolean);
+      const cpuInfo = $id('hw-cpuinfo');
+      text(cpuInfo, cpuParts.join(' · ') || pending);
+      cpuInfo.title = cpuParts.join(' · ');
+      text($id('hw-memtotal'), memTotalValid ? decimal(memTotal / 2 ** 30) + ' GiB' : '—');
+      text($id('hw-disktotal'), diskTotalValid ? decimal(diskTotal / 2 ** 30) + ' GiB' : '—');
+    }
+
+    /** 运行时长只保留两级单位，避免在窄卡片里换行。 */
+    function formatUptime(seconds) {
+      if (!Number.isFinite(seconds) || seconds <= 0) return '—';
+      const minutes = Math.floor(seconds / 60);
+      if (minutes < 1) return '不到 1 分钟';
+      const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60);
+      if (days > 0) return days + ' 天 ' + hours + ' 小时';
+      return hours > 0 ? hours + ' 小时 ' + (minutes % 60) + ' 分' : minutes + ' 分钟';
+    }
+
+    /** 把最近 30 个 CPU 样本画成靠右对齐的折线，新数据从右侧进入。 */
+    function renderCpuTrend() {
+      const line = $id('hwTrendLine'), area = $id('hwTrendArea'), stats = $id('hwTrendStats');
+      const count = cpuHistory.length;
+      if (!count) {
+        line.setAttribute('points', '');
+        area.setAttribute('points', '');
+        text(stats, '');
+        return;
+      }
+      const step = 300 / (HISTORY - 1);
+      const coords = cpuHistory.map((value, index) => [
+        300 - (count - 1 - index) * step,
+        62 - Math.max(0, Math.min(100, value)) / 100 * 58
+      ]);
+      const points = coords.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+      line.setAttribute('points', points);
+      area.setAttribute('points', coords[0][0].toFixed(1) + ',64 ' + points + ' ' + coords[count - 1][0].toFixed(1) + ',64');
+      text(stats, '峰值 ' + Math.round(Math.max(...cpuHistory)) + '%');
     }
 
     const hardware = window.toolbox.createSampler(() => native.call('systemSnapshot'), renderHardware);
 
     // ---- 风扇与温度（仅 macOS） ----
     const labels = { auto: '系统自动', manual: '手动', curve: '智能曲线' };
+    const modeHints = {
+      auto: '由系统按负载与温度自动调速，无需设置。',
+      manual: '风扇保持固定目标转速，适合长时间高负载。',
+      curve: '按 45 / 60 / 75 / 90 °C 四个温度点分段调速，升温时转速不能降低。'
+    };
     const serviceHint = {
       unsigned: '应用或助手签名无法验证，请使用完整安装包。',
       available: '首次使用需要管理员授权。',
@@ -103,6 +166,10 @@
     };
     let thermal = null;
     let sample = {}, mode = 'auto', dirty = false, busy = false, signature = '', draft = { manual: [50], curve: [15, 35, 65, 100] };
+    /** 前两个风扇的转速历史、CPU 温度历史与记录中的风扇数量，用于温度与转速趋势。 */
+    const fanHistory = [[], []];
+    const tempHistory = [];
+    let trendFanCount = 0;
 
     /** 只用助手已经确认的策略初始化编辑器；默认节点只是待应用草稿。 */
     function resetDraft(plan) {
@@ -126,6 +193,7 @@
       const editor = $id('popupFanEditor');
       editor.replaceChildren();
       $$('#popupFanModes button').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.mode === mode)));
+      text($id('popupFanModeHint'), modeHints[mode] || '');
       if (mode === 'auto') return;
       let curve = null;
       if (mode === 'curve') {
@@ -203,14 +271,23 @@
     /** 渲染温度、风扇转速与控制状态；定时读数不覆盖正在拖动的滑块。 */
     function renderThermal(data, failure) {
       sample = data || { error: failure?.message || '读取失败' };
+      // 硬件页与风扇页各有一组温度卡，共用同一份温控读数与等级配色。
       for (const key of ['cpu', 'gpu', 'soc', 'battery']) {
-        const node = $id('hw-temp-' + key), value = sample[key], valid = Number.isFinite(value);
-        text(node, valid ? value.toFixed(1) + '°C' : '—');
-        const card = node.closest('span');
-        if (card) {
+        const value = sample[key], valid = Number.isFinite(value);
+        for (const prefix of ['hw-temp-', 'pf-temp-']) {
+          const node = $id(prefix + key);
+          if (!node) continue;
+          text(node, valid ? value.toFixed(1) + '°C' : '—');
+          const card = node.closest('span');
+          if (!card) continue;
           if (valid) card.dataset.level = value < 60 ? 'cool' : value < 80 ? 'warm' : 'hot';
           else delete card.dataset.level;
         }
+      }
+      // CPU 温度与转速共用同一时间轴，便于对照风扇是否随温度升高而提速。
+      if (Number.isFinite(sample.cpu)) {
+        tempHistory.push(sample.cpu);
+        if (tempHistory.length > HISTORY) tempHistory.shift();
       }
       const { fans, plan, error, notice } = sample;
       const next = JSON.stringify([fans?.length, plan]);
@@ -239,17 +316,79 @@
           const meter = document.createElement('div');
           meter.className = 'pfan';
           meter.innerHTML = '<div class="pfan-top"><span>风扇 ' + (index + 1) + '</span><b></b><small>RPM</small></div>' +
-            '<div class="monitor-track"><i></i></div>';
+            '<div class="monitor-track"><i></i></div>' +
+            '<div class="pfan-meta"><span class="pfan-percent"></span><span class="pfan-range"></span></div>';
           meters.append(meter);
         });
       }
       fans?.forEach((fan, index) => {
         const meter = meters.children[index];
         $('b', meter).textContent = fan.rpm ?? '—';
-        $('i', meter).style.width = (fan.max && fan.rpm ? Math.min(100, 100 * fan.rpm / fan.max) : 0) + '%';
+        const percent = fan.max && Number.isFinite(fan.rpm) ? Math.max(0, Math.min(100, 100 * fan.rpm / fan.max)) : NaN;
+        $('i', meter).style.width = (Number.isFinite(percent) ? percent : 0) + '%';
+        $('.pfan-percent', meter).textContent = Number.isFinite(percent) ? Math.round(percent) + '%' : '—';
+        $('.pfan-range', meter).textContent = Number.isFinite(fan.min) && Number.isFinite(fan.max) ? fan.min + '–' + fan.max + ' RPM' : '';
       });
+      recordFanHistory(fans, !data);
+      renderFanTrend();
       text($id('popupFanNotice'), error || notice || (fans?.length > 2 ? '当前机型仅支持读取转速。' : ''));
       actions();
+    }
+
+    /** 只记录前两个风扇的转速；数量变化或读取失败时清空，避免把不同风扇的读数连在一起。 */
+    function recordFanHistory(fans, failed) {
+      const count = !failed && fans ? Math.min(fans.length, 2) : 0;
+      if (count !== trendFanCount || failed) {
+        trendFanCount = count;
+        fanHistory.forEach((values) => { values.length = 0; });
+        tempHistory.length = 0;
+      }
+      for (let index = 0; index < count; index++) {
+        const rpm = fans[index].rpm, values = fanHistory[index];
+        if (!Number.isFinite(rpm)) continue;
+        values.push(rpm);
+        if (values.length > HISTORY) values.shift();
+      }
+    }
+
+    /** 把前两个风扇的转速按各自最高转速归一化，CPU 温度按 30–100 °C 归一化，共用同一时间轴。 */
+    function renderFanTrend() {
+      const card = $id('popupFanTrend'), legend = $id('pfanLegend');
+      const count = trendFanCount;
+      card.classList.toggle('hidden', count === 0);
+      if (!count) { legend.replaceChildren(); return; }
+      const step = 300 / (HISTORY - 1);
+      /** 最新样本靠右，早期样本按 2 秒间隔向左延伸。 */
+      const project = (values, floor, ceiling) => values.map((value, position) => {
+        const ratio = Math.max(0, Math.min(1, (value - floor) / (ceiling - floor)));
+        return (300 - (values.length - 1 - position) * step).toFixed(1) + ',' + (62 - ratio * 58).toFixed(1);
+      }).join(' ');
+      $$('.pfan-line').forEach((line) => {
+        if (line.dataset.temp) {
+          line.setAttribute('points', tempHistory.length ? project(tempHistory, 30, 100) : '');
+          return;
+        }
+        const index = Number(line.dataset.fan), values = fanHistory[index] || [];
+        line.style.display = index < count ? '' : 'none';
+        if (index >= count || !values.length) { line.setAttribute('points', ''); return; }
+        const ceiling = sample.fans?.[index]?.max > 0 ? sample.fans[index].max : 1;
+        line.setAttribute('points', project(values, 0, ceiling));
+      });
+      if (legend.children.length === count + 1) return;
+      legend.replaceChildren();
+      for (let index = 0; index <= count; index++) {
+        const item = document.createElement('span');
+        item.className = 'pfan-legend-item';
+        const dot = document.createElement('i');
+        if (index < count) {
+          dot.dataset.fan = String(index);
+          item.append(dot, '风扇 ' + (index + 1));
+        } else {
+          dot.dataset.temp = '1';
+          item.append(dot, 'CPU 温度');
+        }
+        legend.append(item);
+      }
     }
 
     /** 暂停读数轮询后提交温控请求，期间保持浮窗不因系统验证失焦而收起。 */
@@ -311,6 +450,7 @@
           onConfirm: () => submit({ action: 'register' }, '温控助手已授权')
         });
       };
+      $id('popupFanFull').onclick = () => native.call('openMain', { view: 'thermal' }).catch((error) => showToast(error.message));
     } else {
       $id('view-fan')?.classList.add('hidden');
       $id('popupFan').classList.add('hidden');
@@ -326,6 +466,13 @@
       } else {
         hardware.stop();
         thermal?.stop();
+        // 收起后丢弃趋势历史，重新打开时从当前读数开始画。
+        cpuHistory.length = 0;
+        fanHistory.forEach((values) => { values.length = 0; });
+        tempHistory.length = 0;
+        trendFanCount = 0;
+        renderCpuTrend();
+        renderFanTrend();
       }
     }
 
