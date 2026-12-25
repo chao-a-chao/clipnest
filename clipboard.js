@@ -200,9 +200,9 @@ let hoverPreviewId = null;
 let hoverPreviewToken = 0;
 const previewCache = new Map();
 
-/** 大图预览只在桌面主界面启用：快捷键浮窗尺寸太小，预览会被窗口裁掉。 */
+/** 桌面端主界面、菜单栏面板与快捷键浮窗都启用；预览尺寸随窗口收缩，不会被裁切。 */
 function canHoverPreview() {
-  return Boolean(window.ClipNestNative?.isNative() && !window.toolbox?.quickPaste && !window.clipnestPopupMode);
+  return Boolean(window.ClipNestNative?.isNative());
 }
 
 /** 首次悬停时创建固定定位的预览浮层，挂在 body 下避免被列表滚动容器裁切。 */

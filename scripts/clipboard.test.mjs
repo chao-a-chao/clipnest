@@ -313,7 +313,7 @@ test('非 macOS 桌面继续使用原预览地址', async () => {
   assert.deepEqual(revoked,[]);
 });
 
-test('悬停图片卡片请求大图预览并贴边显示，记录移除后释放缓存', async () => {
+test('菜单栏面板与快捷键浮窗悬停图片卡片同样请求大图预览并贴边显示，记录移除后释放缓存', async () => {
   const calls = [], listeners = {};
   const classes = new Set();
   const previewEl = {
@@ -343,7 +343,8 @@ test('悬停图片卡片请求大图预览并贴边显示，记录移除后释�
     IntersectionObserver:class { observe(){} unobserve(){} },
     window:{
       innerWidth:1200, innerHeight:800,
-      toolbox:{mac:false, quickPaste:false},
+      toolbox:{mac:false, quickPaste:true},
+      clipnestPopupMode:'full',
       ClipNestNative:{ isNative:()=>true, async call(name, args){
         assert.equal(name, 'clipboardPreview');
         calls.push(args.id);

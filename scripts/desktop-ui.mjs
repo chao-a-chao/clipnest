@@ -98,6 +98,8 @@ function bridge(mac) {
             device:{hostName:'Test-Mac',osName:'macOS 15.1',cpuBrand:'Apple M3',cpuCores:10,cpuThreads:10,cpuArch:'arm64'}};
         case 'clipboard_thumbnail':
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#'+args.id;
+        case 'clipboard_preview':
+          return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#preview-'+args.id;
         case 'clipboard_list':
           ++window.fixture.queries;
           if (window.clipnestPopup) {
@@ -204,6 +206,16 @@ async function exercise() {
       check(first.classList.contains('selected'),'完整面板未高亮首条记录');
       check($('#view-clipboard .subtitle').offsetWidth>0 && $('#clipSummary').textContent.includes('条'),'完整面板缺少说明或摘要');
       check(!$('#clipTabs').offsetWidth && !$('.status-bar').offsetWidth,'完整面板仍显示分类或状态栏');
+      // 悬停图片卡片：面板内弹出大图预览且不超出窗口，移开即收起
+      first.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,relatedTarget:null}));
+      await sleep(400);
+      const hoverPop = document.querySelector('.clip-preview-pop');
+      check(hoverPop && hoverPop.classList.contains('show') && hoverPop.querySelector('img').getAttribute('src'),'完整面板悬停图片未显示大图预览');
+      const hoverRect = hoverPop.getBoundingClientRect();
+      check(hoverRect.left>=0 && hoverRect.top>=0 && hoverRect.right<=380.5 && hoverRect.bottom<=660.5,'大图预览超出完整面板');
+      first.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:null}));
+      await sleep(120);
+      check(!hoverPop.classList.contains('show'),'移出卡片后大图预览未收起');
       first.querySelector('[data-action="copy"]').click();
       await sleep(20);
       check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'复制按钮误触发粘贴');
