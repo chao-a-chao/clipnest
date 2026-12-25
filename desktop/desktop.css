@@ -205,6 +205,8 @@ body.quick-popup {
 }
 /* macOS 原生窗口透明，由 NSVisualEffectView 磨砂材质垫底；其他平台保持纯色背景。 */
 html.mac-glass body.quick-popup { background: transparent; }
+/* 深色模式不依赖磨砂材质的明暗：系统处于浅色外观时材质仍是浅灰，透明底会让浅色文字对比度不足，因此自带深色底。 */
+html.mac-glass[data-theme="dark"] body.quick-popup { background: color-mix(in srgb, var(--window-bg) 92%, transparent); }
 [data-theme="dark"] body.quick-popup {
   --glass-line: rgba(255, 255, 255, .11);
   --glass-line-strong: rgba(255, 255, 255, .19);
@@ -329,6 +331,8 @@ html.mac-glass body.quick-popup { background: transparent; }
   transition: background .14s ease, color .14s ease, flex-basis .16s ease;
 }
 .mode-full .popup-tabs button .icon { width: 13px; height: 13px; stroke-width: 1.9; color: var(--tab-tone, var(--accent)); opacity: .6; }
+[data-theme="dark"] .mode-full .popup-tabs button .icon { opacity: .82; }
+[data-theme="dark"] .mode-full .popup-tabs button[data-tab="clipboard"] { --tab-tone: var(--accent-strong); }
 .mode-full .popup-tabs button span { display: none; }
 .mode-full .popup-tabs button[aria-selected="true"] { flex-basis: 108px; background: color-mix(in srgb, var(--tab-tone, var(--accent)) 15%, transparent); color: var(--text); font-weight: 600; }
 .mode-full .popup-tabs button[aria-selected="true"] .icon { opacity: 1; }
@@ -521,6 +525,8 @@ html.mac-glass body.quick-popup { background: transparent; }
 .mode-full .popup-modes button { flex: 1; border: 0; background: none; border-radius: 7px; padding: 5px 8px; font-size: 11px; color: var(--text-2); cursor: pointer; }
 .mode-full .popup-modes button[aria-pressed="true"] { background: var(--glass-elev); color: var(--text); font-weight: 600; box-shadow: var(--glass-shadow); }
 .mode-full .popup-modes button:disabled { opacity: .5; cursor: default; }
+/* 深色底上降低透明度会让禁用项几乎不可读，保留可辨识度同时仍弱于可用项。 */
+[data-theme="dark"] .mode-full .popup-modes button:disabled { opacity: .72; }
 .mode-full .popup-fan-hint { margin: 7px 1px 0; font-size: 10px; line-height: 1.45; color: var(--text-2); }
 .mode-full .popup-fan-hint:empty { display: none; }
 .mode-full .popup-fan-editor { margin-top: 8px; }
