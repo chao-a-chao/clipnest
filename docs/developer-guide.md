@@ -1,6 +1,6 @@
 # ClipNest 开发者指南
 
-技术栈：Tauri 2 + Rust + 原生 JS（无前端框架），目标平台 macOS 13+ 与 Windows x64。版本唯一数据源为根目录 `version.json`（当前 v0.17.0）。用户向说明见 [用户指南](user-guide.md)。
+技术栈：Tauri 2 + Rust + 原生 JS（无前端框架），目标平台 macOS 13+ 与 Windows x64。版本唯一数据源为根目录 `version.json`（当前 v0.17.1）。用户向说明见 [用户指南](user-guide.md)。
 
 ## 1. 架构
 
