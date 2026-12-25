@@ -1,6 +1,6 @@
 # ClipNest 开发者指南
 
-技术栈：Tauri 2 + Rust + 原生 JS（无前端框架），目标平台 macOS 13+ 与 Windows x64。版本唯一数据源为根目录 `version.json`（当前 v0.13.0）。用户向说明见 [用户指南](user-guide.md)。
+技术栈：Tauri 2 + Rust + 原生 JS（无前端框架），目标平台 macOS 13+ 与 Windows x64。版本唯一数据源为根目录 `version.json`（当前 v0.17.0）。用户向说明见 [用户指南](user-guide.md)。
 
 ## 1. 架构
 
@@ -24,7 +24,7 @@
 | `main.rs`、`resident.rs` | 区分常驻/面板进程，管理采集与写库线程，传递状态通知 |
 | `tray.rs`、`macos.rs` | macOS 菜单栏、监听事件、窗口位置、登录项（`SMAppService`） |
 | `windows_tray.rs`、`windows.rs`、`windows_files.rs` | Windows 托盘、登录项（Run 键）、剪贴板通知、归档与文件定位 |
-| `shortcut.rs`、`monitor.rs` | 快捷键注册/持久化（`shortcut.json`）、按需单次系统采样 |
+| `shortcut.rs`、`monitor.rs` | 快捷键注册/持久化（`shortcut.json`）、快照按需采样、常驻端后台 CPU 趋势（每 2 秒、保留 5 分钟，`Signal::Trend` 推送面板） |
 | `panel.rs` | Tauri 窗口、命令注册、更新检查、面板进程回收 |
 | `notes.rs` | 本机密码本 `notes.json` 读写与回填顺序（账号 → 切换密码框 → 密码） |
 | `shot.rs` | 截图流程：临时文件、选区/编辑/固定窗口登记与销毁、贴图二次编辑写回、关闭全部贴图、PNG 解码、复制与另存为 |

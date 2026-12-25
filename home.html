@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.16.0</span> · <span data-released>2026-12-24</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.17.0</span> · <span data-released>2026-12-25</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.16.0</span></span>
+        <span>当前版本 <span data-version>v0.17.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -372,14 +372,14 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.16.0</strong>
-        <span data-released>2026-12-24</span>
+        <strong data-version>v0.17.0</strong>
+        <span data-released>2026-12-25</span>
       </div>
       <ul>
-        <li>菜单栏 / 托盘面板「硬件」分区新增 CPU 近 60 秒趋势图，以及运行时长、处理器与核心数、内存总量、存储空间等设备信息。</li>
-        <li>「风扇」分区新增 CPU / GPU / SoC / 电池温度卡、风扇转速百分比与转速区间、当前策略说明，以及近 60 秒温度与转速趋势（双风扇与 CPU 温度同图对照）。</li>
-        <li>「风扇」分区新增「完整温控」入口，可直接打开主界面的硬件温控页分别调节双风扇曲线、管理温控助手。</li>
-        <li>趋势图在面板收起后清空历史，重新打开时从当前读数开始绘制；版本号与安装包同步升级到 0.16.0。</li>
+        <li>修复桌面贴图：关闭贴图后不再弹回主界面；贴图时同步把图片写入系统剪贴板并记入剪贴板历史，可直接粘贴。</li>
+        <li>剪贴板图片卡片支持鼠标悬停大图预览（等比缩放到 960×720 以内，自动避让窗口边缘），移开或滚动即收起。</li>
+        <li>硬件页 CPU 趋势改由常驻端后台记录（每 2 秒采样、保留最近 5 分钟）：面板未打开或收起期间也持续记录，重新打开即可看到近 60 秒完整曲线；系统休眠后自动清空旧样本，不跨过空缺。</li>
+        <li>主界面「系统监控」页同步使用后台记录的近 5 分钟趋势；版本号与安装包同步升级到 0.17.0。</li>
       </ul>
     </div>
   </div>
