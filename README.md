@@ -13,10 +13,16 @@ ClipNest 是面向 macOS 与 Windows 的本地优先桌面工具箱，把剪贴�
 
 ## 下载
 
-到 [GitHub Releases](https://github.com/chao-a-chao/clipnest/releases/latest) 下载最新版：
+按你的平台点下面链接下载，链接永远指向最新版本：
 
-- **macOS 13+**：`.dmg` 或 `-macos.zip`，通用二进制（arm64 + x86_64）。使用自签名证书，未做 Apple 公证，首次打开可能需要在系统设置中允许。
-- **Windows x64**：`-windows-x64-setup.exe`，NSIS 安装程序，默认安装到当前用户目录。
+| 平台 | 下载 | 说明 |
+| --- | --- | --- |
+| **macOS 13+**（Apple 芯片 / Intel） | [ClipNest-macos.dmg](https://github.com/chao-a-chao/clipnest/releases/latest/download/ClipNest-macos.dmg) | 推荐；打开后把 ClipNest 拖入「应用程序」。自签名、未做 Apple 公证，首次打开请右键 → 打开 |
+| macOS 13+（压缩包） | [ClipNest-macos.zip](https://github.com/chao-a-chao/clipnest/releases/latest/download/ClipNest-macos.zip) | 解压得到 ClipNest.app |
+| **Windows x64** | [ClipNest-windows-x64-setup.exe](https://github.com/chao-a-chao/clipnest/releases/latest/download/ClipNest-windows-x64-setup.exe) | NSIS 安装程序，默认安装到当前用户目录 |
+| 离线网页版 | [ClipNest-web.zip](https://github.com/chao-a-chao/clipnest/releases/latest/download/ClipNest-web.zip) | 解压后打开 `index.html`，仅为演示，请勿输入真实凭据 |
+
+历史版本与校验和见 [GitHub Releases](https://github.com/chao-a-chao/clipnest/releases)。
 
 安装、首次授权与完整用法见 [用户指南](docs/user-guide.md)。
 

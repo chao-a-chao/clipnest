@@ -115,7 +115,7 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 - `release.yml`：汇总网页、macOS、Windows 产物与校验和，按已有标签发行。
 - 发布顺序：验收通过并取得发行授权后，使用现有 remote、正常分支与未占用的新版本标签；同步更新版本信息（见第 6 节清单）；推送与版本一致的 `vX.Y.Z` 标签触发 `release.yml`，手动重跑也要选择对应已有标签；网页与两端安装包都成功后才汇总 `SHA256SUMS.txt` 与 GitHub Release。勿用此前版本标签发布本轮候选。只验证不发布的路径与边界见 [发布前验证](pre-release-checks.md)。
 
-下载/更新入口行为：首页直链 `releases/download/v<版本>/ClipNest-<版本>.dmg` 与离线网页包；网页检查更新读 `version.json` 比较版本；桌面检查更新读 GitHub Release 的 `latest.json`，确认后下载、验签、安装并自动重启。发布链接解析顺序：`config.js` 的 `repo` → `*.github.io` 域名与路径推导 → 未配置提示。
+下载/更新入口行为：首页与 README 直链 `releases/latest/download/ClipNest-macos.dmg` 等稳定文件名，永远指向最新版（发布流水线在带版本号原件之外另传无版本号别名）；网页检查更新读 `version.json` 比较版本；桌面检查更新读 GitHub Release 的 `latest.json`，确认后下载、验签、安装并自动重启。发布链接解析顺序：`config.js` 的 `repo` → `*.github.io` 域名与路径推导 → 未配置提示。
 
 ## 6. 版本升级清单与签名说明
 
