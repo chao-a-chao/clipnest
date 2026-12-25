@@ -1,17 +1,17 @@
 {
   "name": "ClipNest",
-  "version": "0.17.1",
-  "releasedAt": "2026-12-25",
+  "version": "0.17.2",
+  "releasedAt": "2026-12-26",
   "notes": [
-    "菜单栏面板与快捷键悬浮窗的剪贴板图片卡片也支持悬停大图预览：预览尺寸随窗口大小收缩并保持在窗口内，不再只在主界面生效",
-    "悬停预览改为桌面端所有剪贴板视图启用，移开、滚动、点击或列表刷新即收起",
-    "版本号与安装包同步升级到 0.17.1"
+    "修复深色模式下面板与浮窗文字看不清的问题：磨砂浮窗在深色主题下自带深色底，不再受系统浅色外观的磨砂材质影响",
+    "深色模式次级文字、分区图标与禁用模式按钮提亮，浅色模式显示效果保持不变",
+    "版本号与安装包同步升级到 0.17.2"
   ],
   "assets": {
-    "dmg": "ClipNest-0.17.1.dmg",
-    "windows": "ClipNest-0.17.1-windows-x64-setup.exe",
-    "macos": "ClipNest-0.17.1-macos.zip",
-    "web": "ClipNest-web-0.17.1.zip",
-    "icon": "ClipNest-0.17.1.icns"
+    "dmg": "ClipNest-0.17.2.dmg",
+    "windows": "ClipNest-0.17.2-windows-x64-setup.exe",
+    "macos": "ClipNest-0.17.2-macos.zip",
+    "web": "ClipNest-web-0.17.2.zip",
+    "icon": "ClipNest-0.17.2.icns"
   }
 }
