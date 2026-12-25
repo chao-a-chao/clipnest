@@ -280,12 +280,19 @@ jobs:
           test -s "release/ClipNest-${VERSION}-macos.zip"
           test -s "release/ClipNest-${VERSION}.dmg"
           test -s "release/ClipNest-${VERSION}-macos.app.tar.gz"
+          test -s "release/ClipNest-web-${VERSION}.zip"
           # 先逐项与两个打包机上传的清单比对，防止下载后才首次计算哈希而漏掉混包。
           (
             cd release
             sha256sum "ClipNest-${VERSION}.dmg" "ClipNest-${VERSION}-macos.zip" "ClipNest-${VERSION}-macos.app.tar.gz" | cmp - SHA256SUMS-macos.txt
             sha256sum "ClipNest-${VERSION}-windows-x64-setup.exe" | cmp - SHA256SUMS-windows.txt
             rm -f SHA256SUMS-macos.txt SHA256SUMS-windows.txt SHA256SUMS.txt
+          # 稳定文件名别名：让 releases/latest/download/<固定名> 永远指向最新版，
+          # README / 首页 / Release 说明的下载链接不再随版本号变化。
+          cp "ClipNest-${VERSION}.dmg" "ClipNest-macos.dmg"
+          cp "ClipNest-${VERSION}-macos.zip" "ClipNest-macos.zip"
+          cp "ClipNest-${VERSION}-windows-x64-setup.exe" "ClipNest-windows-x64-setup.exe"
+          cp "ClipNest-web-${VERSION}.zip" "ClipNest-web.zip"
             sha256sum ./* > SHA256SUMS.txt
             sha256sum -c SHA256SUMS.txt
           )
@@ -304,7 +311,27 @@ jobs:
             exit 1
           fi
           NOTES=$(node -e "const v=require('./version.json'); console.log((v.notes||[]).map(n=>'- '+n).join('\n'))")
-          BODY=$(printf '## ClipNest %s\n\n%s\n\n### 下载\n- `ClipNest-%s.dmg`：macOS 安装包（通用二进制，支持 Apple 芯片与 Intel；拖入「应用程序」即可，首次打开请右键 → 打开）\n- `ClipNest-%s-macos.zip`：macOS 应用压缩包（解压得到 ClipNest.app）\n- `ClipNest-%s-windows-x64-setup.exe` Windows x64 当前用户安装包\n- `ClipNest-web-%s.zip` 离线网页原型（解压后打开 `index.html`）\n- `ClipNest-%s.icns`：macOS 图标资源\n- `SHA256SUMS.txt`：校验和\n\n> macOS 使用固定签名证书（升级后保留辅助功能 / 录屏授权，首次打开请右键 → 打开；未做 Apple 公证），Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。' "$TAG" "$NOTES" "$VERSION" "$VERSION" "$VERSION" "$VERSION" "$VERSION")
+          # Release 说明最上方先放按平台区分的下载表，链接固定指向最新版稳定文件名。
+          LATEST="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          BODY=$(cat <<EOF
+          ## 下载（最新版 ${TAG}）
+
+                    | 平台 | 下载 | 说明 |
+          | --- | --- | --- |
+          | **macOS 13+**（Apple 芯片 / Intel） | [ClipNest-macos.dmg](${LATEST}/ClipNest-macos.dmg) | 推荐；打开后把 ClipNest 拖入「应用程序」，首次打开请右键 → 打开 |
+          | macOS 13+（压缩包） | [ClipNest-macos.zip](${LATEST}/ClipNest-macos.zip) | 解压得到 ClipNest.app |
+          | **Windows x64** | [ClipNest-windows-x64-setup.exe](${LATEST}/ClipNest-windows-x64-setup.exe) | 当前用户安装包，无需管理员权限 |
+          | 离线网页版 | [ClipNest-web.zip](${LATEST}/ClipNest-web.zip) | 解压后打开 index.html，仅为演示，请勿输入真实凭据 |
+
+                    > 上面链接永远指向最新版本。带版本号的原件（ClipNest-${VERSION}.dmg 等）、图标与 SHA256SUMS.txt 校验和在本页下方附件中。
+
+                    ## 更新内容
+
+                    ${NOTES}
+
+                    > macOS 使用固定签名证书（升级后保留辅助功能 / 录屏授权；未做 Apple 公证），Windows 安装包未签名。桌面版不含账号保险箱，请勿向网页原型输入真实凭据。
+          EOF
+          )
           if gh release view "$TAG" >/dev/null 2>&1; then
             # 更新清单最后上传，避免客户端看见指向尚未上传的更新包。
             assets=()
