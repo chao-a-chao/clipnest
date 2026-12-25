@@ -172,6 +172,9 @@ function observeClipImages() {
   for (const id of thumbnailCache.keys()) {
     if (!CLIP_ITEMS.some((item) => item.id === id)) thumbnailCache.delete(id);
   }
+  for (const id of previewCache.keys()) {
+    if (!CLIP_ITEMS.some((item) => item.id === id)) previewCache.delete(id);
+  }
   let viewport;
   $$('#clipList [data-thumbnail]').forEach((img) => {
     if (watchedImages.has(img)) return;
@@ -186,6 +189,107 @@ function observeClipImages() {
     }
   });
   if (visibleImages.size) loadVisibleImages();
+}
+
+let hoverPreviewEl = null;
+let hoverPreviewImg = null;
+let hoverPreviewMeta = null;
+let hoverPreviewTimer = 0;
+let hoverPreviewHideTimer = 0;
+let hoverPreviewId = null;
+let hoverPreviewToken = 0;
+const previewCache = new Map();
+
+/** 大图预览只在桌面主界面启用：快捷键浮窗尺寸太小，预览会被窗口裁掉。 */
+function canHoverPreview() {
+  return Boolean(window.ClipNestNative?.isNative() && !window.toolbox?.quickPaste && !window.clipnestPopupMode);
+}
+
+/** 首次悬停时创建固定定位的预览浮层，挂在 body 下避免被列表滚动容器裁切。 */
+function ensureHoverPreview() {
+  if (hoverPreviewEl) return;
+  hoverPreviewEl = document.createElement('div');
+  hoverPreviewEl.className = 'clip-preview-pop';
+  hoverPreviewEl.setAttribute('aria-hidden', 'true');
+  hoverPreviewImg = document.createElement('img');
+  hoverPreviewImg.alt = '剪贴板图片大图预览';
+  hoverPreviewMeta = document.createElement('div');
+  hoverPreviewMeta.className = 'clip-preview-meta';
+  hoverPreviewEl.append(hoverPreviewImg, hoverPreviewMeta);
+  document.body.appendChild(hoverPreviewEl);
+}
+
+/** 隐藏预览并取消等待中的悬停计时；已加载的预览缓存保留供再次悬停复用。 */
+function hideHoverPreview() {
+  clearTimeout(hoverPreviewTimer);
+  clearTimeout(hoverPreviewHideTimer);
+  hoverPreviewId = null;
+  ++hoverPreviewToken;
+  hoverPreviewEl?.classList.remove('show');
+}
+
+/** 把预览浮层贴在缩略图右侧，空间不足改到左侧，并在视口内夹紧。 */
+function placeHoverPreview(card) {
+  const anchor = card.querySelector?.('.clip-thumb') || card;
+  const rect = anchor.getBoundingClientRect();
+  const gap = 12, margin = 12;
+  const width = hoverPreviewEl.offsetWidth, height = hoverPreviewEl.offsetHeight;
+  let left = rect.right + gap;
+  if (left + width > window.innerWidth - margin) left = rect.left - gap - width;
+  left = Math.max(margin, Math.min(left, window.innerWidth - margin - width));
+  let top = rect.top + (rect.height - height) / 2;
+  top = Math.max(margin, Math.min(top, window.innerHeight - margin - height));
+  hoverPreviewEl.style.left = Math.round(left) + 'px';
+  hoverPreviewEl.style.top = Math.round(top) + 'px';
+}
+
+/** 悬停图片卡片时请求并显示大图预览，离开、滚动或列表刷新都会取消。 */
+async function showHoverPreview(card) {
+  const id = Number(card.dataset.id);
+  const item = CLIP_ITEMS.find((entry) => entry.id === id);
+  if (!item || item.kind !== 'image') return;
+  const token = ++hoverPreviewToken;
+  hoverPreviewId = id;
+  try {
+    let src = previewCache.get(id);
+    if (!src) {
+      src = await window.ClipNestNative.call('clipboardPreview', { id });
+      if (!src) return;
+      previewCache.set(id, src);
+      if (previewCache.size > 4) previewCache.delete(previewCache.keys().next().value);
+    }
+    if (token !== hoverPreviewToken || hoverPreviewId !== id || !card.isConnected) return;
+    ensureHoverPreview();
+    releaseClipPreview(hoverPreviewImg);
+    hoverPreviewImg.onload = () => {
+      if (token !== hoverPreviewToken || hoverPreviewId !== id) return;
+      hoverPreviewMeta.textContent = item.meta || '';
+      hoverPreviewMeta.hidden = !item.meta;
+      placeHoverPreview(card);
+      hoverPreviewEl.classList.add('show');
+    };
+    showClipPreview(hoverPreviewImg, src);
+  } catch {
+    // 单张图片预览失败不影响列表使用，卡片缩略图仍可正常查看。
+  }
+}
+
+/** 鼠标移入图片卡片后稍等再显示，避免快速划过时连续请求大图。 */
+function scheduleHoverPreview(event) {
+  const card = event.target.closest?.('.clip-card[data-kind="image"]');
+  if (!card || card.contains(event.relatedTarget)) return;
+  clearTimeout(hoverPreviewTimer);
+  clearTimeout(hoverPreviewHideTimer);
+  hoverPreviewTimer = setTimeout(() => showHoverPreview(card), 180);
+}
+
+/** 鼠标离开卡片后短暂保留，再隐藏预览。 */
+function scheduleHoverPreviewHide(event) {
+  const card = event.target.closest?.('.clip-card[data-kind="image"]');
+  if (!card || card.contains(event.relatedTarget)) return;
+  clearTimeout(hoverPreviewTimer);
+  clearTimeout(hoverPreviewHideTimer);
+  hoverPreviewHideTimer = setTimeout(hideHoverPreview, 60);
 }
 
 /** 先订阅再获取初始历史，防止启动期间漏掉刚复制的记录，网页版不申请剪贴板权限。 */
@@ -297,6 +401,7 @@ function reuseClipCard(card, item) {
 
 /** 刷新真实历史计数及卡片，区分首次使用、网页不支持及无匹配结果。 */
 function renderClipboard() {
+  hideHoverPreview();
   const counts = {
     all: CLIP_ITEMS.length,
     text: CLIP_ITEMS.filter((item) => item.kind === 'text').length,
@@ -516,5 +621,13 @@ function bindClipboard() {
     renderClipboard();
   });
   $('#clearUnpinned').addEventListener('click', clearUnpinned);
-
+  if (canHoverPreview()) {
+    const list = $('#clipList');
+    list.addEventListener('pointerover', scheduleHoverPreview);
+    list.addEventListener('pointerout', scheduleHoverPreviewHide);
+    list.addEventListener('scroll', hideHoverPreview, {passive: true});
+    list.addEventListener('pointerdown', hideHoverPreview);
+    window.addEventListener('blur', hideHoverPreview);
+    window.addEventListener('resize', hideHoverPreview);
+  }
 }

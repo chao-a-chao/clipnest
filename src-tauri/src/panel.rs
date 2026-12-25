@@ -611,6 +611,7 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
                 .unwrap() = status.clone();
             let _ = app.emit_to("main", "shortcut-changed", status);
         }
+        Signal::Trend(samples) => app.state::<crate::monitor::Monitor>().set_trend(samples),
         Signal::QuickPaste(id) => {
             if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
                 if let Err(error) = open_popup(app, id, true) {
@@ -898,6 +899,7 @@ pub fn run() {
             tools::cancel_file_tool,
             clipboard::clipboard_list,
             clipboard::clipboard_thumbnail,
+            clipboard::clipboard_preview,
             clipboard::clipboard_pin,
             clipboard::clipboard_remove,
             clipboard::clipboard_copy,

@@ -263,6 +263,23 @@ impl History {
 
     /// 仅为面板当前能看到的图片生成小图。先复制原始字节并结束读取事务，再解码以免阻塞后台写入。
     pub fn thumbnail(&self, id: i64) -> Result<String, String> {
+        self.image_data_url(id, 160, 128, true, "无法生成剪贴板缩略图")
+    }
+
+    /// 鼠标悬停时的大图预览：按最长边等比缩小到上限内，不放大原本较小的图片。
+    pub fn preview(&self, id: i64) -> Result<String, String> {
+        self.image_data_url(id, 960, 720, false, "无法生成剪贴板预览")
+    }
+
+    /// 读取原图并按上限缩放为 PNG 数据地址；原图仍保留在历史库中，供复制和导出使用。
+    fn image_data_url(
+        &self,
+        id: i64,
+        max_w: u32,
+        max_h: u32,
+        upscale: bool,
+        failure: &str,
+    ) -> Result<String, String> {
         let bytes: Vec<u8> = self
             .conn
             .query_row(
@@ -279,11 +296,15 @@ impl History {
         limits.max_alloc = Some(96 * 1024 * 1024);
         reader.limits(limits);
         let image = reader.decode().map_err(|_| "无法预览，仍可复制原图")?;
+        let image = if upscale || image.width() > max_w || image.height() > max_h {
+            image.thumbnail(max_w, max_h)
+        } else {
+            image
+        };
         let mut preview = Cursor::new(Vec::new());
         image
-            .thumbnail(160, 128)
             .write_to(&mut preview, image::ImageFormat::Png)
-            .map_err(|_| "无法生成剪贴板缩略图")?;
+            .map_err(|_| failure.to_string())?;
         Ok(format!(
             "data:image/png;base64,{}",
             STANDARD.encode(preview.into_inner())

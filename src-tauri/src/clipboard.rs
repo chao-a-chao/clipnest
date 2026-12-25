@@ -52,6 +52,12 @@ pub async fn clipboard_thumbnail(state: State<'_, Clipboard>, id: i64) -> Result
     state.use_db(|db| db.thumbnail(id))
 }
 
+/// 鼠标悬停在图片卡片上时按需生成大图预览，仍只返回缩放后的数据地址，不回传原图。
+#[tauri::command]
+pub async fn clipboard_preview(state: State<'_, Clipboard>, id: i64) -> Result<String, String> {
+    state.use_db(|db| db.preview(id))
+}
+
 /// 按查询词和页面已知的最大编号返回最新状态。紧凑模式只传旧记录的编号、固定与匹配状态。
 #[tauri::command]
 pub async fn clipboard_list(

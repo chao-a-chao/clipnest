@@ -69,6 +69,12 @@ fn previews_preserve_originals() {
     assert!(rows[0].thumbnail.is_empty());
     assert!(db.thumbnail(2).unwrap().starts_with("data:image/png"));
     assert!(db.thumbnail(1).is_err());
+    // 悬停大图预览只返回缩放后的数据地址，文本记录同样拒绝。
+    let preview = db.preview(2).unwrap();
+    assert!(preview.starts_with("data:image/png"));
+    assert!(preview.len() > db.thumbnail(2).unwrap().len());
+    assert!(db.preview(1).is_err());
+    assert_eq!(db.get(2).unwrap(), image);
     assert!(rows[1].matched && rows[1].text.chars().count() < 8000);
     assert_eq!(db.get(1).unwrap(), text);
     assert_eq!(db.get(2).unwrap(), image);

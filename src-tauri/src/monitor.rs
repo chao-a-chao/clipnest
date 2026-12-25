@@ -1,13 +1,40 @@
-// 监控对象延迟到第一次打开时创建，只处理单次请求，没有后台采样线程。
-use serde::Serialize;
+// 面板按需读取快照；常驻端在后台持续记录 CPU 趋势，面板隐藏或退出期间也不中断。
+use serde::{Deserialize, Serialize};
 use std::{
+    collections::VecDeque,
     sync::Mutex,
-    time::{Duration, Instant},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use sysinfo::{CpuRefreshKind, DiskRefreshKind, Disks, Networks, System};
 
+/// 常驻端趋势采样间隔与保留窗口：每 2 秒一点，覆盖近 5 分钟（面板趋势图取最近 60 秒）。
+pub const TREND_INTERVAL: Duration = Duration::from_secs(2);
+const TREND_WINDOW_MS: u64 = 5 * 60 * 1000;
+const TREND_CAPACITY: usize = 150;
+
+/// 一次有效 CPU 采样。时间使用 Unix 毫秒，面板重启后仍能按真实时间跨度绘制。
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub struct CpuSample {
+    pub time: u64,
+    pub value: f32,
+}
+
+/// 面板进程内的监控状态：快照按需采样，趋势历史由常驻端推送并缓存。
 #[derive(Default)]
-pub struct Monitor(Mutex<Option<Sampler>>);
+pub struct Monitor {
+    sampler: Mutex<Option<Sampler>>,
+    trend: Mutex<Vec<CpuSample>>,
+}
+
+impl Monitor {
+    /// 保存常驻端推送的趋势历史，首次快照即可带出面板启动前记录的数据。
+    pub fn set_trend(&self, samples: Vec<CpuSample>) {
+        if let Ok(mut slot) = self.trend.lock() {
+            *slot = samples;
+        }
+    }
+}
 struct Sampler {
     system: System,
     disks: Disks,
@@ -61,6 +88,8 @@ pub struct Snapshot {
     /// 系统已运行秒数，由系统接口在每次采样时计算，不缓存开机时间。
     uptime_seconds: u64,
     device: Device,
+    /// 常驻端记录的趋势样本，面板首次打开即可绘制完整曲线。
+    cpu_trend: Vec<CpuSample>,
 }
 
 impl Sampler {
@@ -152,7 +181,62 @@ impl Sampler {
             network,
             uptime_seconds: System::uptime().unwrap_or(0),
             device: self.device.clone(),
+            cpu_trend: Vec::new(),
         }
+    }
+}
+
+/// 在常驻端线程中持续采样 CPU，保留近 5 分钟样本并交给回调推送。
+/// 首次刷新和长时间暂停后只建立差分基线；休眠恢复后清空旧样本，避免趋势跨过空缺。
+pub fn record_trend(mut publish: impl FnMut(Vec<CpuSample>) + Send + 'static) {
+    let _ = thread::Builder::new()
+        .name("monitor-trend".into())
+        .spawn(move || {
+            let Ok(mut system) = System::new() else {
+                return;
+            };
+            let mut last: Option<Instant> = None;
+            let mut history: VecDeque<CpuSample> = VecDeque::new();
+            loop {
+                let now = Instant::now();
+                let elapsed = last.replace(now).map(|last| now.duration_since(last));
+                system.refresh_cpu_usage();
+                let valid = elapsed.is_some_and(|d| {
+                    d >= sysinfo::MINIMUM_CPU_UPDATE_INTERVAL && d < Duration::from_secs(6)
+                });
+                if valid {
+                    let time = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    push_sample(
+                        &mut history,
+                        CpuSample {
+                            time,
+                            value: system.global_cpu_usage().clamp(0., 100.),
+                        },
+                    );
+                    publish(history.iter().copied().collect());
+                } else if elapsed.is_some_and(|d| d >= Duration::from_secs(6))
+                    && !history.is_empty()
+                {
+                    history.clear();
+                    publish(Vec::new());
+                }
+                thread::sleep(TREND_INTERVAL);
+            }
+        });
+}
+
+/// 追加样本并按真实时间窗与数量裁剪，只保留最近 5 分钟。
+fn push_sample(history: &mut VecDeque<CpuSample>, sample: CpuSample) {
+    history.push_back(sample);
+    while history.len() > TREND_CAPACITY
+        || history
+            .front()
+            .is_some_and(|first| sample.time.saturating_sub(first.time) > TREND_WINDOW_MS)
+    {
+        history.pop_front();
     }
 }
 
@@ -162,11 +246,19 @@ pub async fn system_snapshot(app: tauri::AppHandle) -> Result<Snapshot, String> 
     use tauri::Manager;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Monitor>();
-        let mut slot = state.0.lock().map_err(|_| "无法获取监控状态")?;
-        if slot.is_none() {
-            *slot = Some(Sampler::new()?);
-        }
-        Ok(slot.as_mut().unwrap().read())
+        let mut snapshot = {
+            let mut slot = state.sampler.lock().map_err(|_| "无法获取监控状态")?;
+            if slot.is_none() {
+                *slot = Some(Sampler::new()?);
+            }
+            slot.as_mut().unwrap().read()
+        };
+        snapshot.cpu_trend = state
+            .trend
+            .lock()
+            .map(|samples| samples.clone())
+            .unwrap_or_default();
+        Ok(snapshot)
     })
     .await
     .map_err(|_| "读取系统信息失败")?
@@ -188,6 +280,32 @@ mod tests {
             serde_json::to_value(rate).unwrap()["downloadBytesPerSecond"],
             1000.
         );
+    }
+    /// 趋势缓冲只保留最近 5 分钟且不超过 150 个样本；时间跳跃后旧样本全部淘汰。
+    #[test]
+    fn trend_buffer_keeps_recent_window() {
+        let mut history = VecDeque::new();
+        for i in 0..200u64 {
+            push_sample(
+                &mut history,
+                CpuSample {
+                    time: i * 2000,
+                    value: i as f32,
+                },
+            );
+        }
+        assert_eq!(history.len(), TREND_CAPACITY);
+        let last = history.back().unwrap().time;
+        assert!(last - history.front().unwrap().time <= TREND_WINDOW_MS);
+        assert_eq!(last, 199 * 2000);
+        push_sample(
+            &mut history,
+            CpuSample {
+                time: last + 10 * 60 * 1000,
+                value: 1.0,
+            },
+        );
+        assert_eq!(history.len(), 1);
     }
     /// 校验系统总量和差分范围，空闲不采样，恢复后重新预热。
     #[test]

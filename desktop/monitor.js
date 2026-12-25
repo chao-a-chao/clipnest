@@ -97,7 +97,8 @@
 
   /** 渲染单个原生快照。网络不可用时保留其余卡片，首轮差分等待基线。 */
   function render(data, error) {
-    const now = performance.now();
+    // 与常驻端样本使用同一时间基准（Unix 毫秒），面板重开后历史仍按真实时间跨度绘制。
+    const now = Date.now();
     const message = error ? error.message || String(error) : data ? '每 2 秒更新' : '正在采样…';
     text(status, message);
     status.classList.toggle('failed', Boolean(error));
@@ -106,9 +107,18 @@
     capacity('disk', data, data ? '无法读取磁盘容量' : pending);
 
     const usage = data?.cpu;
-    record(cpuHistory, usage, now, 5);
+    const trend = Array.isArray(data?.cpuTrend)
+      ? data.cpuTrend.filter(sample => Number.isFinite(sample?.time) && Number.isFinite(sample?.value)) : [];
+    // 常驻端历史覆盖页面关闭期间；缺失时退回本页采样，非有限值清空有限历史。
+    if (trend.length) {
+      cpuHistory.length = 0;
+      for (const sample of trend) cpuHistory.push({time: sample.time, value: sample.value});
+    } else {
+      record(cpuHistory, usage, now, 5);
+    }
     const recent = cpuHistory.slice(-30).filter(sample => now - sample.time <= minute);
-    reading(cpu, recent.length ? decimal(usage) : null, '%');
+    const current = Number.isFinite(usage) ? usage : recent.at(-1)?.value;
+    reading(cpu, recent.length && Number.isFinite(current) ? decimal(current) : null, '%');
     text($('small', cpu), summary(recent) || pending);
     drawBars(cpu, recent, 100);
     drawTrend();

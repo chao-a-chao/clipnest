@@ -67,7 +67,10 @@
       const device = data?.device || {};
       text($id('popupDevice'), [device.hostName, device.osName].filter(Boolean).join(' · ') ||
         (error ? '无法读取设备信息' : ''));
-      const cpu = data?.cpu;
+      // 趋势由常驻端持续采样，面板未打开的时间段也有记录；首个快照用它兜底当前值。
+      const trend = Array.isArray(data?.cpuTrend)
+        ? data.cpuTrend.filter(sample => Number.isFinite(sample?.value)) : [];
+      const cpu = Number.isFinite(data?.cpu) ? data.cpu : trend.at(-1)?.value;
       text($('#hw-cpu strong'), Number.isFinite(cpu) ? Math.round(cpu) + '%' : '—');
       text($('#hw-cpu small'), device.cpuBrand || (device.cpuCores ? device.cpuCores + ' 核' : pending));
 
@@ -94,8 +97,11 @@
       fill('hw-memory', memValid ? memUsed / memTotal * 100 : NaN);
       fill('hw-disk', diskValid ? diskUsed / diskTotal * 100 : NaN);
 
-      // CPU 历史只在有效样本时追加；读取失败或重新打开时清空，避免把中断时段连成一条线。
-      if (Number.isFinite(cpu)) {
+      // 常驻端历史覆盖面板隐藏期间，直接替换本地缓存；缺失时退回本页采样，读取失败则清空。
+      if (trend.length) {
+        cpuHistory.length = 0;
+        for (const sample of trend.slice(-HISTORY)) cpuHistory.push(sample.value);
+      } else if (Number.isFinite(cpu)) {
         cpuHistory.push(cpu);
         if (cpuHistory.length > HISTORY) cpuHistory.shift();
       } else if (error || !data) {

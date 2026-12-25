@@ -312,3 +312,72 @@ test('非 macOS 桌面继续使用原预览地址', async () => {
   assert.deepEqual(created,[]);
   assert.deepEqual(revoked,[]);
 });
+
+test('悬停图片卡片请求大图预览并贴边显示，记录移除后释放缓存', async () => {
+  const calls = [], listeners = {};
+  const classes = new Set();
+  const previewEl = {
+    className:'', style:{}, children:[],
+    classList:{ add(name){ classes.add(name); }, remove(name){ classes.delete(name); } },
+    append(...nodes){ this.children.push(...nodes); },
+    setAttribute(){},
+    offsetWidth:300, offsetHeight:220
+  };
+  const metaEl = { textContent:'', hidden:false };
+  const imgEl = {
+    alt:'', src:null, onload:null, onerror:null,
+    getAttribute(name){ return this[name] ?? null; },
+    removeAttribute(name){ delete this[name]; }
+  };
+  const card = {
+    dataset:{id:'7'}, isConnected:true,
+    contains(){ return false; },
+    getBoundingClientRect(){ return {left:300, right:500, top:200, height:100, width:200}; }
+  };
+  const list = { addEventListener(type, fn){ listeners[type] = fn; } };
+  const stub = { addEventListener(){} };
+  const created = [previewEl, metaEl];
+  const ctx = {
+    setTimeout, clearTimeout,
+    URL:{ createObjectURL(){ return 'blob:preview'; }, revokeObjectURL(){} },
+    IntersectionObserver:class { observe(){} unobserve(){} },
+    window:{
+      innerWidth:1200, innerHeight:800,
+      toolbox:{mac:false, quickPaste:false},
+      ClipNestNative:{ isNative:()=>true, async call(name, args){
+        assert.equal(name, 'clipboardPreview');
+        calls.push(args.id);
+        return 'data:image/png;base64,AAAA';
+      }},
+      addEventListener(){}
+    },
+    document:{
+      addEventListener(){},
+      createElement(tag){ return tag === 'img' ? imgEl : created.shift(); },
+      body:{ appendChild(){} },
+      querySelector(sel){ return sel === '#clipList' ? list : stub; },
+      querySelectorAll(){ return []; }
+    }
+  };
+  runInNewContext(source + `
+    CLIP_ITEMS = [{id:7, kind:'image', meta:'320 × 240 · 12 KB'}];
+    this.bind = bindClipboard;
+    this.observe = observeClipImages;
+    this.setItems = (items) => { CLIP_ITEMS = items; };
+    this.cacheKeys = () => [...previewCache.keys()];`, ctx);
+  ctx.bind();
+  listeners.pointerover({ target:{ closest:() => card }, relatedTarget:null });
+  await new Promise(resolve => setTimeout(resolve, 230));
+  imgEl.onload();
+  assert.deepEqual(calls, [7]);
+  assert.ok(classes.has('show'));
+  assert.equal(metaEl.textContent, '320 × 240 · 12 KB');
+  assert.equal(previewEl.style.left, '512px');
+  assert.equal(previewEl.style.top, '140px');
+  listeners.pointerout({ target:{ closest:() => card }, relatedTarget:null });
+  await new Promise(resolve => setTimeout(resolve, 90));
+  assert.ok(!classes.has('show'));
+  ctx.setItems([]);
+  ctx.observe();
+  assert.equal(ctx.cacheKeys().length, 0);
+});

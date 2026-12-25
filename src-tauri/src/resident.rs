@@ -1,6 +1,7 @@
 // 常驻端只保存采集状态和一条面板控制通道，不创建 WebView，不在管道里传输历史正文。
 use crate::{
     history::{Content, History},
+    monitor::CpuSample,
     platform, SystemClipboard,
 };
 use serde::{Deserialize, Serialize};
@@ -36,11 +37,14 @@ pub enum Signal {
     ClosePins,
     Shortcut(crate::shortcut::Status),
     Changed(Option<String>),
+    /// 常驻端持续采样的 CPU 趋势，面板只缓存最新一份用于绘图。
+    Trend(Vec<CpuSample>),
 }
 
 #[derive(Default)]
 struct State {
     panel: Option<mpsc::SyncSender<Signal>>,
+    trend: Vec<CpuSample>,
     visible: bool,
     main_visible: bool,
     #[cfg(target_os = "macos")]
@@ -108,6 +112,19 @@ impl Host {
         if let Some(panel) = &state.panel {
             let _ = panel.try_send(Signal::Shortcut(status));
         }
+    }
+
+    /// 保存最新 CPU 趋势并推给当前面板；面板未打开时只保留，下次启动时随初始信号带出。
+    pub fn trend(&self, samples: Vec<CpuSample>) {
+        let mut state = self.0.lock().unwrap();
+        if state.quitting {
+            return;
+        }
+        // 先发给面板再保存，无面板时省去一次整段历史的克隆。
+        if let Some(panel) = &state.panel {
+            let _ = panel.try_send(Signal::Trend(samples.clone()));
+        }
+        state.trend = samples;
     }
 
     /// 更新最后一次监听状态，面板未打开时只保留错误提示，不累积任何变更消息。
@@ -186,6 +203,8 @@ impl Host {
         let (sender, receiver) = mpsc::sync_channel(8);
         let _ = sender.try_send(Signal::Changed(state.notice.clone()));
         let _ = sender.try_send(Signal::Shortcut(state.shortcut.clone()));
+        // 面板启动前常驻端已记录的趋势随初始信号送达，首次快照即可绘制曲线。
+        let _ = sender.try_send(Signal::Trend(state.trend.clone()));
         state.panel = Some(sender);
         state.visible = true;
         // 面板或系统对话框短时无响应时，管道写入绝不能堵塞菜单事件或剪贴板采集。
@@ -256,6 +275,9 @@ impl Host {
 
     /// 后台串行写库，队列仅容纳一条等待记录。即便面板退出，监听和淘汰仍连续运行。
     pub fn listen<C: SystemClipboard>(&self) -> std::io::Result<()> {
+        // CPU 趋势独立于面板进程持续采样，面板隐藏或退出期间仍保留最近 5 分钟。
+        let trend_host = self.clone();
+        crate::monitor::record_trend(move |samples| trend_host.trend(samples));
         let mut db = match History::local() {
             Ok(db) => db,
             Err(error) => {
@@ -382,6 +404,26 @@ mod tests {
         host.changed(None);
         host.control(Signal::Show).unwrap();
         assert!(!host.has_panel());
+    }
+
+    /// 常驻端趋势在面板未打开时只保存最新一份，面板存在时立即转发。
+    #[test]
+    fn trend_is_cached_and_forwarded_to_panel() {
+        let host = Host::default();
+        let samples = vec![CpuSample {
+            time: 1_700_000_000_000,
+            value: 12.5,
+        }];
+        host.trend(samples.clone());
+        assert_eq!(host.0.lock().unwrap().trend, samples);
+        let (sender, receiver) = mpsc::sync_channel(2);
+        host.0.lock().unwrap().panel = Some(sender);
+        host.trend(samples.clone());
+        assert!(matches!(
+            receiver.try_recv().unwrap(),
+            Signal::Trend(list) if list == samples
+        ));
+        assert_eq!(host.0.lock().unwrap().trend, samples);
     }
 
     /// 长时间空闲时无需启动面板或排队积压多次刷新，最终以最新监听状态为准。

@@ -314,6 +314,14 @@ pub fn shot_pin(
     let _ = window.show();
     let _ = window.set_focus();
     platform::activate_app();
+    // 贴图后关闭贴图不再弹回主界面：截图前的窗口状态不恢复。
+    shots.origin_main.store(false, Ordering::SeqCst);
+    // 贴图同时写入系统剪贴板并记入历史，方便直接粘贴到其他应用。
+    if let Err(error) =
+        platform::Clipboard::write(Content::Image(bytes), crate::WriteMode::Record)
+    {
+        eprintln!("贴图写入剪贴板失败：{error}");
+    }
     if let Some(capture) = app.get_webview_window("capture") {
         let _ = capture.destroy();
     }

@@ -154,4 +154,8 @@ test('原生层提供贴图编辑、关闭全部贴图与托盘兜底', async ()
   const macos=await readFile(new URL('../src-tauri/src/macos.rs',import.meta.url),'utf8');
   assert.ok(macos.includes('pub fn activate_app'),'macos.rs missing activate_app');
   assert.ok(/if !has_overlays\(app\) \{\r?\n\s+restore_origin\(app\);/.test(shot),'shot.rs should restore main window only after all overlays close');
+  // 贴图同时写入剪贴板并取消主界面恢复，关闭贴图后不再弹回主窗口。
+  const pinFn=shot.match(/pub fn shot_pin[\s\S]*?\n\}/)?.[0]||'';
+  assert.ok(pinFn.includes('origin_main.store(false'),'shot_pin should cancel main window restore');
+  assert.ok(pinFn.includes('Clipboard::write(Content::Image(bytes), crate::WriteMode::Record)'),'shot_pin should copy the pinned image to clipboard');
 });
