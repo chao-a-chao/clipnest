@@ -177,7 +177,7 @@ function releaseApi() { return window.ClipNestRelease || null; }
 
 function initReleaseUI() {
   const api = releaseApi();
-  const current = api ? api.currentVersion : '0.17.2';
+  const current = api ? api.currentVersion : '0.17.3';
   const versionEl = $('#appVersion');
   if (versionEl) versionEl.textContent = `v${current}`;
   const aboutVersion = $('#aboutVersion');

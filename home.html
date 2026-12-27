@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.17.2</span> · <span data-released>2026-12-26</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.17.3</span> · <span data-released>2026-12-27</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.17.2</span></span>
+        <span>当前版本 <span data-version>v0.17.3</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -372,13 +372,14 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.17.2</strong>
-        <span data-released>2026-12-26</span>
+        <strong data-version>v0.17.3</strong>
+        <span data-released>2026-12-27</span>
       </div>
       <ul>
-        <li>修复深色模式下面板与浮窗文字看不清的问题：磨砂浮窗在深色主题下自带深色底，不再受系统浅色外观的磨砂材质影响。</li>
-        <li>深色模式次级文字、分区图标与禁用模式按钮提亮，浅色模式显示效果保持不变。</li>
-        <li>版本号与安装包同步升级到 0.17.2。</li>
+        <li>修复智能曲线运行一段时间后自动把风扇交还系统的问题：不再把苹果芯片 95–110 °C 的 CPU 热点判为过热，热压力严重时保持接管并强制满转。</li>
+        <li>仅在热压力临界、温度读数连续 3 次异常、风扇连续 5 次停转或写入失败时才恢复系统自动，单次采样抖动不再交还控制。</li>
+        <li>交还系统风扇控制的原因会写入系统日志，便于排查。</li>
+        <li>版本号与安装包同步升级到 0.17.3。</li>
       </ul>
     </div>
   </div>
