@@ -207,7 +207,7 @@ button { font: inherit; cursor: pointer; }
 <header class="hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="pill"><i></i>ClipNest <span data-version>v0.17.3</span> · <span data-released>2026-12-27</span> 发布</span>
+      <span class="pill"><i></i>ClipNest <span data-version>v0.18.0</span> · <span data-released>2026-12-27</span> 发布</span>
       <h1>剪贴板、账号保险箱、常用工具，<br>和一次<em>安静的回填</em>。</h1>
       <p class="lede">ClipNest 把剪贴板历史、多系统多权限账号、快捷填充、验证码助手与常用小工具收进一个安静的小面板。无需登录，打开即用；数据只保存在本机。</p>
       <div class="hero-actions">
@@ -217,7 +217,7 @@ button { font: inherit; cursor: pointer; }
       </div>
       <div class="update-line">
         <span class="status" id="updateStatus" data-state="idle"><span class="dot"></span>点击「检查更新」获取最新版本信息</span>
-        <span>当前版本 <span data-version>v0.17.3</span></span>
+        <span>当前版本 <span data-version>v0.18.0</span></span>
       </div>
     </div>
     <div class="hero-art" aria-hidden="true">
@@ -372,14 +372,15 @@ button { font: inherit; cursor: pointer; }
     </div>
     <div class="changelog">
       <div class="ver">
-        <strong data-version>v0.17.3</strong>
+        <strong data-version>v0.18.0</strong>
         <span data-released>2026-12-27</span>
       </div>
       <ul>
-        <li>修复智能曲线运行一段时间后自动把风扇交还系统的问题：不再把苹果芯片 95–110 °C 的 CPU 热点判为过热，热压力严重时保持接管并强制满转。</li>
-        <li>仅在热压力临界、温度读数连续 3 次异常、风扇连续 5 次停转或写入失败时才恢复系统自动，单次采样抖动不再交还控制。</li>
-        <li>交还系统风扇控制的原因会写入系统日志，便于排查。</li>
-        <li>版本号与安装包同步升级到 0.17.3。</li>
+        <li>温控助手版本识别：应用更新后自动比较包内与已安装助手的代码哈希，旧助手会提示「重新授权」以同步新策略，不再出现界面显示已授权但仍在运行旧助手。</li>
+        <li>转速平滑与回差：高温下限 75/85/90 °C 分别对应 50%/80%/100%，降档带 3 °C 回差并逐档回落；降速每轮最多下降风扇量程的 10%，升温与热压力升高仍立即生效。</li>
+        <li>新增风扇低速检测：目标高于最低转速时，回读连续 5 次低于最低值或不足上一轮目标的 75% 会交还系统并记录原因。</li>
+        <li>界面：悬浮窗曲线模式提示与主界面一致；温控助手把策略交还系统时自动丢弃未应用的草稿并复位到系统自动。</li>
+        <li>版本号与安装包同步升级到 0.18.0。</li>
       </ul>
     </div>
   </div>
