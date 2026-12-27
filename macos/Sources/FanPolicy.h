@@ -9,7 +9,7 @@
 - (instancetype)initWithDevice:(CNHardware *)device;
 /// 验证各风扇百分比或四个温度节点，非法请求不得改变正在执行的策略。
 - (BOOL)apply:(NSDictionary *)plan;
-/// 根据温度和热压力更新目标转速，发生异常时停止接管。
+/// 根据温度和热压力更新目标转速，单调采样抖动可容忍，持续异常时停止接管。
 - (void)tick:(NSProcessInfoThermalState)pressure;
 /// 停止当前策略并回读系统模式。释放失败须保留重试状态。
 - (void)releaseWithReason:(NSString *)reason;

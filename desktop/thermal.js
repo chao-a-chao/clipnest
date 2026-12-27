@@ -35,8 +35,8 @@
     const dual = sample.fans?.length === 2;
     $('#linkFans').classList.toggle('hidden', !dual || mode === 'auto');
     $('#fanHint').textContent = mode === 'auto' ? (sample.plan ? '点「交还系统」可恢复自动。' : '') : mode === 'curve'
-      ? '按 CPU、GPU、SoC 中的最高温度调节转速。高温时系统保护优先。'
-      : '百分比对应风扇的最低至最高转速。高温时系统保护优先。';
+      ? '按 CPU、GPU、SoC 中的最高温度调节转速。高温时提高转速下限，热压力临界时交还系统。'
+      : '百分比对应风扇的最低至最高转速。高温时提高转速下限，热压力临界时交还系统。';
     if (mode === 'auto') return;
     const count = dual && !link.checked ? 2 : 1;
     for (let i=0; i<count; i++) {

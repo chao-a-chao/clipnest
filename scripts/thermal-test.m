@@ -31,7 +31,7 @@
 - (BOOL)restore { _restores++; return !_rejectRestore; }
 @end
 
-/// 验证策略边界、联动与独立控制、温升保护以及退出和休眠共用的恢复路径。
+/// 验证策略边界、联动与独立控制、热点温度与热压力保护、采样抖动容忍以及退出和休眠共用的恢复路径。
 int main(void) {
     @autoreleasepool {
         NSDictionary *left = @{@"min":@1000,@"max":@5000,@"rpm":@1500,@"manual":@NO};
@@ -62,8 +62,18 @@ int main(void) {
         d.sample = @{@"fans":@[left,right],@"cpu":@90,@"gpu":@60};
         [control tick:NSProcessInfoThermalStateNominal];
         assert([d.targets.lastObject intValue] == 4200);
+        // 苹果芯片 CPU 裸片热点在标称热压力下可超过 100 °C：曲线应保持接管并满转，不能交还系统。
+        d.sample = @{@"fans":@[left,right],@"cpu":@92,@"gpu":@60,@"soc":@101};
+        [control tick:NSProcessInfoThermalStateNominal];
+        assert(control.plan && d.restores == 0 && [d.targets.lastObject intValue] == 4200);
+        // 热压力严重时仍保持接管并强制满转，只有临界时才交还系统。
+        [d.targets removeAllObjects];
+        d.sample = @{@"fans":@[left,right],@"cpu":@55,@"gpu":@60,@"soc":@70};
         [control tick:NSProcessInfoThermalStateSerious];
+        assert(control.plan && d.restores == 0 && ([d.targets isEqual:@[@5000,@4200]]));
+        [control tick:NSProcessInfoThermalStateCritical];
         assert(!control.plan && d.restores == 1);
+        // 写入失败后保留恢复重试状态，恢复成功前拒绝任何新策略。
         d.rejectSecond = d.rejectRestore = YES;
         assert(![control apply:linked] && control.restoring && !control.plan);
         assert(![control apply:independent]);
@@ -71,9 +81,21 @@ int main(void) {
         [control tick:NSProcessInfoThermalStateNominal];
         assert(!control.restoring && d.restores == 3);
         assert([control apply:linked]);
-        d.sample = @{@"fans":@[left,right],@"cpu":@55};
+        // 单次探头缺失或 SMC 漏读只跳过这一轮，连续三次异常才恢复系统控制。
+        d.sample = @{@"fans":@[left,right],@"cpu":@55,@"soc":@70};
         [control tick:NSProcessInfoThermalStateNominal];
-        assert(!control.plan && d.restores == 4);
+        [control tick:NSProcessInfoThermalStateNominal];
+        assert(control.plan && d.restores == 3);
+        d.sample = @{@"fans":@[left,right],@"cpu":@55,@"gpu":@60,@"soc":@70};
+        [control tick:NSProcessInfoThermalStateNominal];
+        assert(control.plan && !control.error && d.restores == 3);
+        for (int i = 0; i < 3; i++) {
+            d.sample = @{@"fans":@[left,right],@"cpu":@55,@"soc":@70};
+            [control tick:NSProcessInfoThermalStateNominal];
+            assert((i < 2) == (control.plan != nil));
+        }
+        assert(d.restores == 4);
+        // 策略与实际风扇数量不符时应用即失败，不等待轮询。
         d.sample = @{@"fans":@[left],@"cpu":@58};
         assert(![control apply:independent]);
         assert([control apply:linked]);
@@ -81,10 +103,22 @@ int main(void) {
         NSUInteger afterRelease = d.targets.count;
         [control tick:NSProcessInfoThermalStateNominal];
         assert(d.targets.count == afterRelease && !control.plan);
-        for (NSDictionary *sample in @[@{@"fans":@[],@"cpu":@58}, @{@"fans":@[left]}, @{@"fans":@[left],@"cpu":@96}, @{}]) {
+        // 异常读数不会启用策略。
+        for (NSDictionary *sample in @[@{@"fans":@[],@"cpu":@58}, @{@"fans":@[left]}, @{@"fans":@[left],@"cpu":@120}, @{}]) {
             d.sample = sample;
             assert(![control apply:linked] && d.targets.count == afterRelease);
         }
-        puts("通过：虚构双风扇、曲线、越界、热保护、部分失败、释放与重试");
+        // 风扇从静止起转允许短暂零转速，连续五次才判定停转。
+        NSDictionary *stopped = @{@"min":@1000,@"max":@5000,@"rpm":@0,@"manual":@YES};
+        d.sample = @{@"fans":@[stopped],@"cpu":@58};
+        [d.targets removeAllObjects];
+        assert([control apply:linked]);
+        for (int i = 0; i < 3; i++) {
+            [control tick:NSProcessInfoThermalStateNominal];
+            assert(control.plan);
+        }
+        [control tick:NSProcessInfoThermalStateNominal];
+        assert(!control.plan && d.targets.count == 4);
+        puts("通过：虚构双风扇、曲线、越界、热点温度、热压力、采样抖动、部分失败、释放与重试");
     }
 }
