@@ -309,6 +309,7 @@ async function exercise() {
         check(!fixture.plan && $('#popupFanState').textContent==='系统自动','交还系统自动');
         $('#popupFanModes [data-mode="curve"]').click();
         check($$('#popupFanEditor input').length===4,'曲线节点数量');
+        check($('#popupFanModeHint').textContent.includes('高温时提高转速下限') && $('#popupFanModeHint').textContent.includes('热压力临界时交还系统'),'曲线模式说明未与主界面同步');
         const firstKnot=$('#popupFanEditor input');
         firstKnot.value='80'; firstKnot.dispatchEvent(new Event('input'));
         check($('#popupFanApply').disabled,'非法曲线不能写入');
@@ -544,6 +545,20 @@ async function exercise() {
       check(fixture.plan?.mode==='manual' && fixture.plan.rows.length===1,'联动手动');
       $('#fanAuto').click(); await sleep(80);
       check(!fixture.plan && $('#fanState').textContent==='系统自动','恢复系统自动');
+      // 草稿已修改但尚未应用时，若助手把策略交还系统（临界热压力、停转等），编辑区必须复位到系统自动。
+      $('#fanModes [data-mode="manual"]').click();
+      $('#fanApply').click(); await sleep(80);
+      check(fixture.plan?.mode==='manual','重新应用手动');
+      $('#fanModes [data-mode="curve"]').click();
+      const draftPoint=$('#fanEditor input');
+      draftPoint.value='35'; draftPoint.dispatchEvent(new Event('input'));
+      check(!$('#fanApply').classList.contains('hidden'),'修改草稿后未显示应用按钮');
+      fixture.plan=undefined;
+      fixture.listeners['panel-active']({payload:false});
+      fixture.listeners['panel-active']({payload:true}); await sleep(50);
+      check($('#fanState').textContent==='系统自动' && !$('#fanEditor').children.length &&
+        $('#fanModes [data-mode="auto"]').getAttribute('aria-pressed')==='true' && $('#fanApply').classList.contains('hidden'),
+        '策略交还系统后草稿未复位');
       fixture.service='available';
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);

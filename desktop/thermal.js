@@ -4,10 +4,10 @@
   const serviceHint = {
     unsigned:'应用或助手签名无法验证，请使用完整安装包。',
     available:'首次使用需要管理员授权。',
-    update:'应用版本已更新或位置已变化，请重新授权助手。',
+    update:'应用版本已更新或位置已变化，请重新授权以同步温控助手。',
     repair:'温控助手未响应，可重新授权修复。'
   };
-  let sample = {}, mode = 'auto', dirty = false, busy = false, signature = '', draft;
+  let sample = {}, mode = 'auto', dirty = false, busy = false, signature = '', draft, hadPlan = false;
   const active = () => window.toolbox.active('thermal');
   const send = request => ClipNestNative.call('thermalControl', {request});
   const sampler = window.toolbox.createSampler(() => send({action:'read'}), render);
@@ -124,7 +124,9 @@
     const {fans,plan,error,notice} = sample;
     const next = JSON.stringify([fans?.length,plan]);
     if (signature !== next) {
-      if (!dirty || !draft || signature === '') resetDraft(plan);
+      // 助手把策略交还系统（如临界热压力、停转）时，草稿已失效，即使改过滑块也必须复位。
+      if (!dirty || !draft || signature === '' || (hadPlan && !plan)) resetDraft(plan);
+      hadPlan = Boolean(plan);
       signature = next;
       buildEditor();
     }

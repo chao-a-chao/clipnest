@@ -31,6 +31,28 @@ NSString *CNCodeRequirement(NSURL *url, NSString *identifier) {
     return CNValidRequirement(result) ? result : nil;
 }
 
+/// 先校验签名与标识，再返回代码哈希的十六进制文本；固定证书签名下证书不变，哈希仍随二进制内容变化。
+NSString *CNCodeHash(NSURL *url, NSString *identifier) {
+    if (!url || ![identifier isKindOfClass:NSString.class] || !identifier.length) return nil;
+    SecStaticCodeRef code = NULL;
+    CFDictionaryRef raw = NULL;
+    NSString *result = nil;
+    OSStatus status = SecStaticCodeCreateWithPath((__bridge CFURLRef)url, 0, &code);
+    if (status == errSecSuccess) status = SecStaticCodeCheckValidity(code, kSecCSStrictValidate, NULL);
+    if (status == errSecSuccess) status = SecCodeCopySigningInformation(code, kSecCSSigningInformation, &raw);
+    NSDictionary *info = CFBridgingRelease(raw);
+    NSData *unique = status == errSecSuccess && [identifier isEqual:info[(__bridge NSString *)kSecCodeInfoIdentifier]] ?
+        info[(__bridge NSString *)kSecCodeInfoUnique] : nil;
+    if ([unique isKindOfClass:NSData.class] && unique.length) {
+        const unsigned char *bytes = unique.bytes;
+        NSMutableString *hex = [NSMutableString stringWithCapacity:unique.length * 2];
+        for (NSUInteger i = 0; i < unique.length; i++) [hex appendFormat:@"%02x", bytes[i]];
+        result = hex;
+    }
+    if (code) CFRelease(code);
+    return result;
+}
+
 /// 解析签名要求后立即释放 Security 对象。
 BOOL CNValidRequirement(NSString *requirement) {
     if (![requirement isKindOfClass:NSString.class] || !requirement.length || requirement.length > 512) return NO;

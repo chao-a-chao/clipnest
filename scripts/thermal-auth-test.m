@@ -47,6 +47,11 @@ int main(int argc, const char **argv) {
         assert(requirement && [requirement containsString:@" or "] && CNValidRequirement(requirement));
         assert(CNMatchesProcess(getpid(), selfURL.path, requirement));
         assert(!CNMatchesProcess(getpid(), @"/wrong/path", requirement));
+        // 代码哈希随二进制内容变化且可重复读取；标识不符或文件不存在时不返回哈希。
+        NSString *hash = CNCodeHash(selfURL, @"app.clipnest.thermal.test");
+        assert(hash.length == 40 && [hash isEqual:CNCodeHash(selfURL, @"app.clipnest.thermal.test")]);
+        assert(!CNCodeHash(selfURL, @"app.clipnest.thermal.denied") && !CNCodeHash(selfURL, nil));
+        assert(!CNCodeHash([NSURL fileURLWithPath:@"/nonexistent/ClipNestThermal"], @"app.clipnest.thermal.test"));
         NSString *wrong = @"identifier \"app.clipnest.thermal.denied\"";
         assert(!CNMatchesProcess(getpid(), selfURL.path, wrong));
         NSXPCListener *listener = NSXPCListener.anonymousListener;

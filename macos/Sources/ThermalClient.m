@@ -40,6 +40,16 @@ static NSDictionary *localAuthorization(void) {
     return authorization;
 }
 
+/// 包内助手与已安装助手的代码哈希一致，才视为当前版本。固定证书签名下应用更新后指定要求不变，
+/// 但旧助手会缺少新策略，需在界面提示重新授权以同步。
+static BOOL helperCurrent(void) {
+    NSURL *bundled = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:
+        @"Contents/Library/LaunchServices/ClipNestThermal"];
+    NSString *localHash = CNCodeHash(bundled, CNHelper);
+    NSString *installedHash = CNCodeHash([NSURL fileURLWithPath:CNInstalledHelper], CNHelper);
+    return localHash && installedHash && [localHash isEqual:installedHash];
+}
+
 /// 用户首次授权或版本变更后，由管理员安装一次。正常采样不触发授权，也不重装助手。
 static NSDictionary *perform(NSDictionary *command) {
     NSString *action = command[@"action"];
@@ -61,7 +71,8 @@ static NSDictionary *perform(NSDictionary *command) {
         if (!error) error = CNAuthorizeInstallation(nil, nil, YES);
         installed = CNInstalledAuthorization();
     }
-    BOOL matches = installed && [installed isEqual:local];
+    // 授权记录相同还不够：应用更新后包内助手可能已变，旧助手需重新授权同步。
+    BOOL matches = installed && [installed isEqual:local] && helperCurrent();
     NSString *state = !local ? @"unsigned" : matches ? @"enabled" : installed ? @"update" : @"available";
     NSMutableDictionary *output = [NSMutableDictionary dictionaryWithObject:state forKey:@"service"];
     if (installed) output[@"installed"] = @YES;

@@ -162,16 +162,16 @@
     const modeHints = {
       auto: '由系统按负载与温度自动调速，无需设置。',
       manual: '风扇保持固定目标转速，适合长时间高负载。',
-      curve: '按 45 / 60 / 75 / 90 °C 四个温度点分段调速，升温时转速不能降低。'
+      curve: '按 CPU、GPU、SoC 中的最高温度调节转速。高温时提高转速下限，热压力临界时交还系统。'
     };
     const serviceHint = {
       unsigned: '应用或助手签名无法验证，请使用完整安装包。',
       available: '首次使用需要管理员授权。',
-      update: '应用版本已更新或位置已变化，请重新授权助手。',
+      update: '应用版本已更新或位置已变化，请重新授权以同步温控助手。',
       repair: '温控助手未响应，可重新授权修复。'
     };
     let thermal = null;
-    let sample = {}, mode = 'auto', dirty = false, busy = false, signature = '', draft = { manual: [50], curve: [15, 35, 65, 100] };
+    let sample = {}, mode = 'auto', dirty = false, busy = false, signature = '', hadPlan = false, draft = { manual: [50], curve: [15, 35, 65, 100] };
     /** 前两个风扇的转速历史、CPU 温度历史与记录中的风扇数量，用于温度与转速趋势。 */
     const fanHistory = [[], []];
     const tempHistory = [];
@@ -298,7 +298,9 @@
       const { fans, plan, error, notice } = sample;
       const next = JSON.stringify([fans?.length, plan]);
       if (signature !== next) {
-        if (!dirty || signature === '') resetDraft(plan);
+        // 策略被助手交还系统后草稿已失效，即使改过滑块或链接开关也必须复位到系统自动。
+        if (!dirty || signature === '' || (hadPlan && !plan)) resetDraft(plan);
+        hadPlan = Boolean(plan);
         signature = next;
         buildEditor();
       }

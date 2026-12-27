@@ -10,6 +10,8 @@
 
 /// 读取有效签名：证书签名时绑定证书与标识，ad-hoc 签名时绑定各架构的代码哈希。
 NSString *CNCodeRequirement(NSURL *url, NSString *identifier);
+/// 读取已校验二进制的代码哈希（cdhash），随二进制内容变化，用于识别已安装的旧助手。
+NSString *CNCodeHash(NSURL *url, NSString *identifier);
 /// 只接受 root 所有且普通用户不可写的安装目录和授权记录。
 NSDictionary *CNInstalledAuthorization(void);
 /// 校验配置中的要求，供 XPC 连接在消息层验证身份。
