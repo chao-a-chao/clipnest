@@ -58,6 +58,18 @@ pub async fn clipboard_preview(state: State<'_, Clipboard>, id: i64) -> Result<S
     state.use_db(|db| db.preview(id))
 }
 
+/// 离线识别历史图片中的文字。先读取图片并释放数据库锁，再在后台线程执行 OCR。
+#[tauri::command]
+pub async fn clipboard_ocr(state: State<'_, Clipboard>, id: i64) -> Result<String, String> {
+    let content = state.use_db(|db| db.get(id))?;
+    let Content::Image(bytes) = content else {
+        return Err("仅支持识别图片中的文字".into());
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::platform_ocr::recognize(&bytes))
+        .await
+        .map_err(|_| "文字识别任务异常中止".to_string())?
+}
+
 /// 按查询词和页面已知的最大编号返回最新状态。紧凑模式只传旧记录的编号、固定与匹配状态。
 #[tauri::command]
 pub async fn clipboard_list(

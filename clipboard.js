@@ -361,6 +361,7 @@ function clipCardHTML(item) {
       <span class="clip-meta">${esc(item.meta)}</span>
       <div class="clip-actions">
         <button class="btn primary small" type="button" data-action="copy" data-id="${item.id}">${icon('copy', 'icon-14')}复制</button>
+        ${window.toolbox && item.kind === 'image' ? `<button class="btn secondary small" type="button" data-action="ocr" data-id="${item.id}">识别文字</button>` : ''}
         ${window.toolbox ? '' : `<button class="btn secondary small" type="button" data-action="translate" data-id="${item.id}">${icon('translate', 'icon-14')}翻译</button>`}
         <button class="icon-button subtle small" type="button" data-action="delete" data-id="${item.id}" title="删除" aria-label="删除这条记录">${icon('trash', 'icon-14')}</button>
       </div>
@@ -395,6 +396,22 @@ function reuseClipCard(card, item) {
     image.dataset.thumbnail = item.id;
     image.alt = '剪贴板图片';
     $('.clip-body',card).prepend(image);
+  }
+  // 复用卡片时同步增删桌面端的「识别文字」按钮，避免文本/图片互转时按钮缺失或残留。
+  const existingOcr = $('[data-action="ocr"]', card);
+  if (window.toolbox && item.kind === 'image') {
+    if (existingOcr) existingOcr.dataset.id = item.id;
+    else {
+      const btn = document.createElement('button');
+      btn.className = 'btn secondary small';
+      btn.type = 'button';
+      btn.dataset.action = 'ocr';
+      btn.dataset.id = item.id;
+      btn.textContent = '识别文字';
+      $('[data-action="copy"]', card)?.after(btn);
+    }
+  } else {
+    existingOcr?.remove();
   }
   return card;
 }
@@ -466,6 +483,49 @@ function renderClipboard() {
  * @param {object} item 被选中的历史记录。
  * @param {boolean} paste 快捷键唤起后是否返回原窗口粘贴。
  */
+/**
+ * 调用系统离线 OCR 识别图片中的文字，弹出结果并支持一键复制。
+ * @param {object} item 图片历史记录。
+ * @param {HTMLButtonElement} button 触发识别的按钮。
+ */
+async function recognizeClipImage(item, button) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = '识别中…';
+  try {
+    const text = await window.ClipNestNative.call('clipboardOcr', { id: item.id });
+    if (!text || !text.trim()) {
+      showToast('未在图片中识别到文字');
+      return;
+    }
+    const preview = text.length > 600 ? text.slice(0, 600) + '…' : text;
+    openConfirm({
+      title: `识别结果（${text.length} 字符）`,
+      message: preview,
+      confirmText: '复制文字',
+      onConfirm: async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('已复制识别出的文字');
+        } catch {
+          const area = document.createElement('textarea');
+          area.value = text;
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+          showToast('已复制识别出的文字');
+        }
+      }
+    });
+  } catch (error) {
+    showToast(error.message || '文字识别失败');
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 async function copyClipItem(item, paste = false) {
   try {
     await window.ClipNestNative.call('clipboardCopy', { id: item.id });
@@ -606,6 +666,7 @@ function bindClipboard() {
       if (!item) return;
       if (action === 'pin') togglePin(id);
       else if (action === 'copy') copyClipItem(item);
+      else if (action === 'ocr') recognizeClipImage(item, actionButton);
       else if (action === 'translate') showToast('翻译完成（演示）：已生成译文预览');
       else if (action === 'delete') deleteClipItems([id]);
       return;

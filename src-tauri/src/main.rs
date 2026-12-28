@@ -24,6 +24,9 @@ mod platform;
 #[path = "macos_files.rs"]
 mod platform_files;
 #[cfg(target_os = "macos")]
+#[path = "macos_ocr.rs"]
+mod platform_ocr;
+#[cfg(target_os = "macos")]
 mod tray;
 
 #[cfg(windows)]
@@ -32,6 +35,9 @@ mod platform;
 #[cfg(windows)]
 #[path = "windows_files.rs"]
 mod platform_files;
+#[cfg(windows)]
+#[path = "windows_ocr.rs"]
+mod platform_ocr;
 #[cfg(windows)]
 #[path = "windows_tray.rs"]
 mod tray;

@@ -8,7 +8,8 @@ fn thermal_client() {
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-changed=../macos/Sources/Thermal.h");
     println!("cargo:rerun-if-changed=../macos/Sources/ThermalAuthorization.h");
-    for name in ["Thermal", "ThermalClient", "ThermalAuthorization"] {
+    println!("cargo:rerun-if-changed=../macos/Sources/Ocr.h");
+    for name in ["Thermal", "ThermalClient", "ThermalAuthorization", "Ocr"] {
         let source = format!("../macos/Sources/{name}.m");
         println!("cargo:rerun-if-changed={source}");
         let object = out.join(format!("{name}.o"));
@@ -30,7 +31,7 @@ fn thermal_client() {
         assert!(status.success(), "温控客户端编译失败");
         println!("cargo:rustc-link-arg={}", object.display());
     }
-    for framework in ["IOKit", "Security", "Foundation", "ServiceManagement"] {
+    for framework in ["IOKit", "Security", "Foundation", "ServiceManagement", "Vision"] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

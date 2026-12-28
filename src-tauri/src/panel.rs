@@ -900,6 +900,7 @@ pub fn run() {
             clipboard::clipboard_list,
             clipboard::clipboard_thumbnail,
             clipboard::clipboard_preview,
+            clipboard::clipboard_ocr,
             clipboard::clipboard_pin,
             clipboard::clipboard_remove,
             clipboard::clipboard_copy,
