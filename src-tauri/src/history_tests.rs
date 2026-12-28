@@ -279,3 +279,85 @@ fn legacy_database_migrates_and_dedupes() {
         .unwrap();
     assert_eq!(db.list("", 0).unwrap().len(), 2);
 }
+
+/// 图片 OCR 结果写入后随列表返回、支持搜索，并在重复复制同一图片时保留。
+#[test]
+fn ocr_results_are_stored_searched_and_kept_on_duplicate() {
+    let mut db = History::open(Path::new(":memory:")).unwrap();
+    let image = Content::Image(include_bytes!("../../assets/icon-256.png").to_vec());
+    db.insert("截图", image.clone()).unwrap();
+    db.insert("终端", Content::Text("普通文本".into())).unwrap();
+    let rows = db.list("", 0).unwrap();
+    let image_row = rows.iter().find(|row| row.kind == "image").unwrap();
+    assert!(!image_row.ocr_done && image_row.ocr.is_empty());
+    assert!(rows.iter().find(|row| row.kind == "text").unwrap().ocr_done);
+    let image_id = image_row.id;
+    // 未识别前搜索不到 OCR 文字。
+    assert!(!db
+        .list("发票", 0)
+        .unwrap()
+        .iter()
+        .any(|row| row.id == image_id && row.matched));
+    db.set_ocr(image_id, "发票号码 12345\n金额 99.00").unwrap();
+    let row = db
+        .list("发票", 0)
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == image_id)
+        .unwrap();
+    assert!(row.matched && row.ocr_done);
+    assert!(row.ocr.contains("12345"));
+    let (text, done) = db.ocr_state(image_id).unwrap();
+    assert!(done && text.contains("金额"));
+    // 重复复制同一张图片：旧记录被新编号替换，但 OCR 结果和完成状态保留。
+    db.insert("截图", image).unwrap();
+    let rows = db.list("", 0).unwrap();
+    let moved = rows.iter().find(|row| row.kind == "image").unwrap();
+    assert_ne!(moved.id, image_id);
+    assert!(moved.ocr_done && moved.ocr.contains("12345"));
+    assert!(db.ocr_state(image_id).is_err());
+    assert!(!rows.iter().any(|row| row.kind == "image" && row.id != moved.id));
+    // 非图片记录拒绝写入 OCR。
+    let text_id = rows.iter().find(|row| row.kind == "text").unwrap().id;
+    assert!(db.set_ocr(text_id, "不应写入").is_err());
+    // 空结果也标记完成，避免自动队列反复识别。
+    db.set_ocr(moved.id, "").unwrap();
+    let (text, done) = db.ocr_state(moved.id).unwrap();
+    assert!(done && text.is_empty());
+    assert!(!db.list("发票", 0).unwrap()[0].matched);
+}
+
+/// 旧库缺少 OCR 列时自动补齐：文本记录直接完成，历史图片保持待识别。
+#[test]
+fn legacy_database_adds_ocr_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("legacy-ocr.sqlite3");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE clips (
+               id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
+               source TEXT NOT NULL, created_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
+               text TEXT NOT NULL, meta TEXT NOT NULL, thumbnail TEXT NOT NULL, payload BLOB,
+               content_hash TEXT, byte_size INTEGER NOT NULL DEFAULT 0
+             );
+             INSERT INTO clips(kind,source,created_at,pinned,text,meta,thumbnail)
+               VALUES('text','旧应用',1,0,'旧文本','3 字符','');
+             INSERT INTO clips(kind,source,created_at,pinned,text,meta,thumbnail,payload)
+               VALUES('image','旧截图',2,0,'1 KB','1 × 1 像素','',X'00');",
+        )
+        .unwrap();
+    }
+    let db = History::open(&path).unwrap();
+    let rows = db.list("", 0).unwrap();
+    let text = rows.iter().find(|row| row.kind == "text").unwrap();
+    let image = rows.iter().find(|row| row.kind == "image").unwrap();
+    assert!(text.ocr_done && text.ocr.is_empty());
+    assert!(!image.ocr_done && image.ocr.is_empty());
+    db.set_ocr(image.id, "旧截图文字").unwrap();
+    assert!(db
+        .list("旧截图文字", 0)
+        .unwrap()
+        .iter()
+        .any(|row| row.id == image.id && row.matched));
+}

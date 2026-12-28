@@ -16,7 +16,7 @@ pub struct Clipboard {
 pub struct Snapshot {
     items: Vec<Clip>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    retained: Vec<(i64, bool, bool)>,
+    retained: Vec<(i64, bool, bool, String, bool)>,
     notice: Option<String>,
 }
 
@@ -58,16 +58,29 @@ pub async fn clipboard_preview(state: State<'_, Clipboard>, id: i64) -> Result<S
     state.use_db(|db| db.preview(id))
 }
 
-/// 离线识别历史图片中的文字。先读取图片并释放数据库锁，再在后台线程执行 OCR。
+/// 离线识别历史图片中的文字。已完成且未强制重试时直接返回缓存；
+/// 先读取图片并释放数据库锁，再在后台线程执行 OCR，成功后写入历史供后续搜索与展示。
 #[tauri::command]
-pub async fn clipboard_ocr(state: State<'_, Clipboard>, id: i64) -> Result<String, String> {
+pub async fn clipboard_ocr(
+    state: State<'_, Clipboard>,
+    id: i64,
+    force: Option<bool>,
+) -> Result<String, String> {
+    if force != Some(true) {
+        let (text, done) = state.use_db(|db| db.ocr_state(id))?;
+        if done {
+            return Ok(text);
+        }
+    }
     let content = state.use_db(|db| db.get(id))?;
     let Content::Image(bytes) = content else {
         return Err("仅支持识别图片中的文字".into());
     };
-    tauri::async_runtime::spawn_blocking(move || crate::platform_ocr::recognize(&bytes))
+    let text = tauri::async_runtime::spawn_blocking(move || crate::platform_ocr::recognize(&bytes))
         .await
-        .map_err(|_| "文字识别任务异常中止".to_string())?
+        .map_err(|_| "文字识别任务异常中止".to_string())??;
+    state.use_db(|db| db.set_ocr(id, &text))?;
+    Ok(text)
 }
 
 /// 按查询词和页面已知的最大编号返回最新状态。紧凑模式只传旧记录的编号、固定与匹配状态。
@@ -86,7 +99,7 @@ pub async fn clipboard_list(
             if item.id > after_id {
                 return true;
             }
-            retained.push((item.id, item.pinned, item.matched));
+            retained.push((item.id, item.pinned, item.matched, item.ocr.clone(), item.ocr_done));
             false
         });
     }

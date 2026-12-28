@@ -23,12 +23,13 @@ function bridge(mac) {
   const binding = mac ? 'Alt+KeyV' : 'Control+Alt+Space';
   const shot = mac ? 'Meta+Shift+KeyA' : 'Control+Alt+KeyA';
   window.fixture = {mac,listeners,binding,shot,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
-    pins:[],mainViews:[],closed:0,takeViews:0,launchView:null,
+    pins:[],mainViews:[],closed:0,takeViews:0,launchView:null,ocr:[],
     items:Array.from({length:24},(_,i)=>({
       kind:i%7===2?'image':i%7===4?'link':'text',
       text:i%7===2?'截屏 2026-12-24 15.38.41':i%7===4?'https://github.com/chao-eng/CalmBar':'虚构内容 '+i,
       source:i%3===0?'Safari':i%3===1?'终端':'备忘录',meta:'文本',
-      createdAt:1700000000000+i*1000,id:i+1,pinned:false,matched:true})),
+      createdAt:1700000000000+i*1000,id:i+1,pinned:false,matched:true,
+      ocr:'',ocrDone:i%7!==2})),
     notes:[
       {id:'n1',title:'商家后台（测试）',username:'merchant@test.local',password:'Test@123456',note:'测试环境',mode:'auto',submit:false,updatedAt:2000,lastUsedAt:0},
       {id:'n2',title:'微信开发者工具',username:'dev@test.local',password:'Dev#2026',note:'',mode:'both',submit:true,updatedAt:1000,lastUsedAt:0}
@@ -100,12 +101,20 @@ function bridge(mac) {
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#'+args.id;
         case 'clipboard_preview':
           return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=#preview-'+args.id;
+        case 'clipboard_ocr': {
+          fixture.ocr.push({id:args.id,force:Boolean(args.force)});
+          const item = fixture.items.find(entry=>entry.id===args.id);
+          if (!item || item.kind!=='image') throw Error('仅支持识别图片中的文字');
+          item.ocr = '示例识别文字 '+args.id;
+          item.ocrDone = true;
+          return item.ocr;
+        }
         case 'clipboard_list':
           ++window.fixture.queries;
           if (window.clipnestPopup) {
             const query = String(args.query || '').trim().toLowerCase();
             return {items:window.fixture.items.filter(item=>!query ||
-              [item.text,item.source,item.meta].join(' ').toLowerCase().includes(query)).map(item=>({...item})),retained:[]};
+              [item.text,item.source,item.meta,item.ocr].join(' ').toLowerCase().includes(query)).map(item=>({...item})),retained:[]};
           }
           if (args.afterId === 100) return {items:[{kind:'text',text:'<img onerror=evil()>',source:'新来源',meta:'新内容',
             createdAt:1700000001000,id:101,pinned:false,matched:true}],retained:Array.from({length:99},(_,i)=>[i+2,false,true])};
@@ -165,6 +174,13 @@ async function exercise() {
         check(first.classList.contains('selected'),'快捷键剪贴板未高亮首条记录');
         check(first.querySelector('.clip-time').offsetWidth>0,'快捷键剪贴板缺少时间');
         check(first.querySelector('.source-avatar').offsetWidth>0,'快捷键剪贴板缺少来源头像');
+        // 图片记录自动识别出的文字内嵌显示在图片后面；底部操作栏虽隐藏，文字区仍可复制
+        for (let i=0;i<40 && !first.querySelector('.clip-ocr[data-state="done"]');i++) await sleep(25);
+        const quickOcr = first.querySelector('.clip-ocr');
+        check(quickOcr && quickOcr.dataset.state==='done' &&
+          quickOcr.querySelector('.clip-ocr-text').textContent==='示例识别文字 '+first.dataset.id,'快捷键剪贴板未内嵌显示识别文字');
+        check(!first.querySelector('.clip-bottom').offsetWidth,'快捷键剪贴板不应显示底部操作栏');
+        check(quickOcr.querySelector('[data-action="copy-ocr"]').offsetWidth>0,'快捷键剪贴板缺少复制识别文字按钮');
         for (const [direction,index] of [['Down',1],['Right',2],['Down',3],['Left',2],['Up',1]]) {
           key('Arrow'+direction);
           check(list.children[index].classList.contains('selected'),'快捷键剪贴板选中位置错误 '+direction);
@@ -206,16 +222,37 @@ async function exercise() {
       check(first.classList.contains('selected'),'完整面板未高亮首条记录');
       check($('#view-clipboard .subtitle').offsetWidth>0 && $('#clipSummary').textContent.includes('条'),'完整面板缺少说明或摘要');
       check(!$('#clipTabs').offsetWidth && !$('.status-bar').offsetWidth,'完整面板仍显示分类或状态栏');
-      // 悬停图片卡片：面板内弹出大图预览且不超出窗口，移开即收起
+      // 图片记录自动识别文字并内嵌显示在图片与操作按钮之间
+      for (let i=0;i<40 && !first.querySelector('.clip-ocr[data-state="done"]');i++) await sleep(25);
+      const ocrBox = first.querySelector('.clip-ocr');
+      check(ocrBox && ocrBox.dataset.state==='done' &&
+        ocrBox.querySelector('.clip-ocr-text').textContent==='示例识别文字 '+first.dataset.id,'完整面板图片卡片未内嵌显示识别文字');
+      const cardParts = [...first.children];
+      check(cardParts.indexOf(first.querySelector('.clip-body'))<cardParts.indexOf(ocrBox) &&
+        cardParts.indexOf(ocrBox)<cardParts.indexOf(first.querySelector('.clip-bottom')),'识别文字未显示在图片与操作按钮之间');
+      check(fixture.ocr.some(call=>call.id===Number(first.dataset.id) && call.force===false),'新图片未自动开始识别');
+      // 悬停卡片正文或按钮区域不弹出大图预览；只有悬停缩略图才触发，且不超出窗口
+      let hoverPop = document.querySelector('.clip-preview-pop');
       first.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,relatedTarget:null}));
+      await sleep(260);
+      check(!hoverPop || !hoverPop.classList.contains('show'),'悬停卡片空白处不应弹出大图预览');
+      const thumb = first.querySelector('.clip-thumb');
+      check(thumb && thumb.offsetWidth>0 && thumb.offsetHeight>0,'完整面板缺少图片缩略图');
+      thumb.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,relatedTarget:null}));
       await sleep(400);
-      const hoverPop = document.querySelector('.clip-preview-pop');
-      check(hoverPop && hoverPop.classList.contains('show') && hoverPop.querySelector('img').getAttribute('src'),'完整面板悬停图片未显示大图预览');
+      hoverPop = document.querySelector('.clip-preview-pop');
+      check(hoverPop && hoverPop.classList.contains('show') && hoverPop.querySelector('img').getAttribute('src'),'完整面板悬停缩略图未显示大图预览');
       const hoverRect = hoverPop.getBoundingClientRect();
       check(hoverRect.left>=0 && hoverRect.top>=0 && hoverRect.right<=380.5 && hoverRect.bottom<=660.5,'大图预览超出完整面板');
-      first.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:null}));
+      // 预览浮层不能盖住卡片下方的复制/重新识别按钮
+      const copyRect = first.querySelector('[data-action="copy"]').getBoundingClientRect();
+      const actionRect = first.querySelector('[data-action="ocr"]').getBoundingClientRect();
+      check(!(hoverRect.left<actionRect.right && hoverRect.right>actionRect.left && hoverRect.top<actionRect.bottom && hoverRect.bottom>actionRect.top),
+        '大图预览遮挡了图片卡片下方的识别按钮');
+      thumb.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:null}));
       await sleep(120);
-      check(!hoverPop.classList.contains('show'),'移出卡片后大图预览未收起');
+      check(!hoverPop.classList.contains('show'),'移出缩略图后大图预览未收起');
+      check(first.querySelector('[data-action="ocr"]').textContent.includes('重新识别'),'识别完成后按钮未变为重新识别');
       first.querySelector('[data-action="copy"]').click();
       await sleep(20);
       check(fixture.copied===Number(first.dataset.id) && !fixture.pastes,'复制按钮误触发粘贴');

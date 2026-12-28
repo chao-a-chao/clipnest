@@ -82,6 +82,10 @@ pub struct Clip {
     pub thumbnail: String,
     pub bytes: i64,
     pub matched: bool,
+    /// 图片的离线文字识别结果；非图片记录始终为空。
+    pub ocr: String,
+    /// 图片是否已完成识别（包括识别结果为空的情况），避免重复识别。
+    pub ocr_done: bool,
 }
 
 pub struct History {
@@ -128,7 +132,8 @@ impl History {
                id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL,
                source TEXT NOT NULL, created_at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0,
                text TEXT NOT NULL, meta TEXT NOT NULL, thumbnail TEXT NOT NULL, payload BLOB,
-               content_hash TEXT, byte_size INTEGER NOT NULL DEFAULT 0
+               content_hash TEXT, byte_size INTEGER NOT NULL DEFAULT 0,
+               ocr_text TEXT NOT NULL DEFAULT '', ocr_done INTEGER NOT NULL DEFAULT 0
              );",
         )
         .map_err(db_error)?;
@@ -213,23 +218,31 @@ impl History {
         let tx = self.conn.transaction().map_err(db_error)?;
         // 重复复制同一内容时不新增：删掉旧记录后以新编号重新插入，等于置顶；
         // 固定状态随之保留，来源与时间更新为本次复制。面板靠新编号拿到完整预览。
-        let pinned: i64 = tx
+        // 重复复制同一内容时保留固定状态与已完成的 OCR 结果，避免重新识别同一张图片。
+        let (pinned, previous_ocr, previous_ocr_done): (i64, String, i64) = tx
             .query_row(
-                "SELECT coalesce(max(pinned),0) FROM clips WHERE content_hash=?1",
+                "SELECT coalesce(max(pinned),0),
+                        coalesce(max(CASE WHEN ocr_done=1 THEN ocr_text END),''),
+                        coalesce(max(ocr_done),0)
+                 FROM clips WHERE content_hash=?1",
                 params![&hash],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .map_err(db_error)?;
         tx.execute("DELETE FROM clips WHERE content_hash=?1", params![&hash])
             .map_err(db_error)?;
+        // 非图片记录无需识别，直接视为已完成；图片沿用旧记录的识别状态。
+        let is_image = kind == "image";
+        let ocr_text = if is_image { previous_ocr } else { String::new() };
+        let ocr_done = if is_image { previous_ocr_done } else { 1 };
         // 先分配定长 BLOB，再直接写入已有缓冲区，避免 SQLite 绑定时复制整份截图。
         let size = payload
             .as_ref()
             .map(|p| rusqlite::blob::ZeroBlob(p.len() as u64));
         tx.execute(
-            "INSERT INTO clips(kind, source, created_at, text, meta, thumbnail, payload, content_hash, byte_size, pinned)
-                    VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![kind, source, created_at, text, meta, "", size, hash, byte_size, pinned],
+            "INSERT INTO clips(kind, source, created_at, text, meta, thumbnail, payload, content_hash, byte_size, pinned, ocr_text, ocr_done)
+                    VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            params![kind, source, created_at, text, meta, "", size, hash, byte_size, pinned, ocr_text, ocr_done],
         )
         .map_err(db_error)?;
         let new_id = tx.last_insert_rowid();
@@ -316,7 +329,8 @@ impl History {
         let mut stmt = self.conn.prepare(
             "SELECT id,kind,source,created_at,pinned,CASE WHEN ?2 THEN text WHEN id<=?3 THEN '' ELSE substr(text,1,1024) END,meta,
                     CASE WHEN byte_size>0 THEN byte_size ELSE octet_length(text) + coalesce(length(payload),0) END,
-                    CASE WHEN ?1 = '' THEN 1 ELSE instr(lower(text), lower(?1)) > 0 END
+                    CASE WHEN ?1 = '' THEN 1 ELSE instr(lower(text || char(10) || ocr_text), lower(?1)) > 0 END,
+                    ocr_text, ocr_done
              FROM clips ORDER BY pinned DESC, id DESC"
         ).map_err(db_error)?;
         let rows = stmt
@@ -332,6 +346,8 @@ impl History {
                     thumbnail: String::new(),
                     bytes: row.get(7)?,
                     matched: row.get(8)?,
+                    ocr: row.get(9)?,
+                    ocr_done: row.get(10)?,
                 })
             })
             .map_err(db_error)?;
@@ -356,6 +372,32 @@ impl History {
                 },
             )
             .map_err(db_error)
+    }
+
+    /// 读取记录已保存的文字识别结果与完成标记，不加载原图。
+    pub fn ocr_state(&self, id: i64) -> Result<(String, bool), String> {
+        self.conn
+            .query_row(
+                "SELECT ocr_text, ocr_done FROM clips WHERE id=?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
+            )
+            .map_err(db_error)
+    }
+
+    /// 保存图片的文字识别结果；无文字时保存空串并同样标记完成，失败时不会调用此方法。
+    pub fn set_ocr(&self, id: i64, text: &str) -> Result<(), String> {
+        match self
+            .conn
+            .execute(
+                "UPDATE clips SET ocr_text=?1, ocr_done=1 WHERE id=?2 AND kind='image'",
+                params![text, id],
+            )
+            .map_err(db_error)?
+        {
+            0 => Err("记录已不存在，请刷新历史".into()),
+            _ => Ok(()),
+        }
     }
 
     /// 按记录编号设置目标固定状态，避免重发同一请求时重复翻转。
@@ -409,6 +451,28 @@ fn migrate(conn: &mut Connection) -> Result<(), String> {
             [],
         )
         .map_err(db_error)?;
+    }
+    let mut added_ocr = false;
+    if !columns.iter().any(|name| name == "ocr_text") {
+        conn.execute(
+            "ALTER TABLE clips ADD COLUMN ocr_text TEXT NOT NULL DEFAULT ''",
+            [],
+        )
+        .map_err(db_error)?;
+        added_ocr = true;
+    }
+    if !columns.iter().any(|name| name == "ocr_done") {
+        conn.execute(
+            "ALTER TABLE clips ADD COLUMN ocr_done INTEGER NOT NULL DEFAULT 0",
+            [],
+        )
+        .map_err(db_error)?;
+        added_ocr = true;
+    }
+    if added_ocr {
+        // 旧库里的文本、链接与文件无需识别；历史图片等待前端打开时自动补做 OCR。
+        conn.execute("UPDATE clips SET ocr_done=1 WHERE kind<>'image'", [])
+            .map_err(db_error)?;
     }
     let pending: Vec<(i64, String, String, Option<Vec<u8>>)> = {
         let mut stmt = conn

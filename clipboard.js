@@ -42,15 +42,33 @@ async function refreshClipboard() {
         if (query !== state.clipSearch) continue;
         CLIP_ITEMS = result.items;
         for (const item of CLIP_ITEMS) {
-          if (previews.has(item.id)) item.text = previews.get(item.id).text;
+          const previous = previews.get(item.id);
+          if (!previous) continue;
+          item.text = previous.text;
+          // 识别结果只增不减，避免较早发出的列表快照把刚写入的 OCR 状态覆盖回未识别。
+          if (previous.ocrDone && !item.ocrDone) {
+            item.ocr = previous.ocr || '';
+            item.ocrDone = true;
+          }
         }
-        // 旧记录只回传编号与可变标记，未返回的记录已被删除或淘汰。
-        for (const [id, pinned, matched] of result.retained || []) {
+        // 旧记录只回传编号与可变标记；新版本额外带上 OCR 结果与完成状态，保持旧格式兼容。
+        for (const row of result.retained || []) {
+          const [id, pinned, matched, ocr, ocrDone] = row;
           const existing = previews.get(id);
           if (!existing) continue;
           existing.pinned = pinned;
           existing.matched = matched;
+          if (row.length >= 5) {
+            if (typeof ocr === 'string') existing.ocr = ocr;
+            if (ocrDone) existing.ocrDone = true;
+          }
           CLIP_ITEMS.push(existing);
+        }
+        // 新到达的图片即使被当前搜索/筛选暂时隐藏，也先排队识别，结果写入历史后即可被搜索到。
+        if (clipOcrEnabled()) {
+          for (const item of CLIP_ITEMS) {
+            if (item.kind === 'image' && !previews.has(item.id)) queueClipOcr(item);
+          }
         }
         setClipStatus(result.notice);
         // 桌面版的存储状态只有下方渲染的条数，网页版还需单独显示字节数。
@@ -175,6 +193,9 @@ function observeClipImages() {
   for (const id of previewCache.keys()) {
     if (!CLIP_ITEMS.some((item) => item.id === id)) previewCache.delete(id);
   }
+  for (const id of ocrErrors.keys()) {
+    if (!CLIP_ITEMS.some((item) => item.id === id)) ocrErrors.delete(id);
+  }
   let viewport;
   $$('#clipList [data-thumbnail]').forEach((img) => {
     if (watchedImages.has(img)) return;
@@ -274,22 +295,199 @@ async function showHoverPreview(card) {
   }
 }
 
-/** 鼠标移入图片卡片后稍等再显示，避免快速划过时连续请求大图。 */
-function scheduleHoverPreview(event) {
-  const card = event.target.closest?.('.clip-card[data-kind="image"]');
-  if (!card || card.contains(event.relatedTarget)) return;
-  clearTimeout(hoverPreviewTimer);
-  clearTimeout(hoverPreviewHideTimer);
-  hoverPreviewTimer = setTimeout(() => showHoverPreview(card), 180);
+/** 只有鼠标落在图片缩略图上才返回对应卡片；卡片空白和下方按钮区域不触发大图预览。 */
+function hoverPreviewTarget(event) {
+  const thumb = event.target.closest?.('.clip-thumb');
+  if (!thumb) return null;
+  const card = thumb.closest?.('.clip-card[data-kind="image"]');
+  return card ? {thumb, card} : null;
 }
 
-/** 鼠标离开卡片后短暂保留，再隐藏预览。 */
+/** 鼠标移入缩略图后稍等再显示，避免快速划过时连续请求大图，也不遮挡卡片下方按钮。 */
+function scheduleHoverPreview(event) {
+  const target = hoverPreviewTarget(event);
+  if (!target || target.thumb.contains(event.relatedTarget)) return;
+  clearTimeout(hoverPreviewTimer);
+  clearTimeout(hoverPreviewHideTimer);
+  hoverPreviewTimer = setTimeout(() => showHoverPreview(target.card), 180);
+}
+
+/** 鼠标离开缩略图后短暂保留，再隐藏预览。 */
 function scheduleHoverPreviewHide(event) {
-  const card = event.target.closest?.('.clip-card[data-kind="image"]');
-  if (!card || card.contains(event.relatedTarget)) return;
+  const target = hoverPreviewTarget(event);
+  if (!target || target.thumb.contains(event.relatedTarget)) return;
   clearTimeout(hoverPreviewTimer);
   clearTimeout(hoverPreviewHideTimer);
   hoverPreviewHideTimer = setTimeout(hideHoverPreview, 60);
+}
+
+/* ---------- 离线 OCR：自动排队识别图片文字并内嵌显示 ---------- */
+const ocrQueue = [];
+const ocrQueued = new Set();
+const ocrErrors = new Map();
+let ocrRunning = false;
+
+/** 桌面端启用自动 OCR；网页版没有本机识别能力。 */
+function clipOcrEnabled() {
+  return Boolean(window.toolbox && window.ClipNestNative?.isNative?.());
+}
+
+/** 当前记录应展示的 OCR 区域状态。 */
+function clipOcrState(item) {
+  if (!clipOcrEnabled() || item.kind !== 'image') return 'off';
+  if (ocrQueued.has(item.id)) return item.ocrDone ? 'rerun' : 'pending';
+  if (ocrErrors.has(item.id)) return 'error';
+  if (!item.ocrDone) return 'pending';
+  return item.ocr ? 'done' : 'empty';
+}
+
+/** 用于判断卡片内的 OCR 区域是否需要重绘，避免刷新列表时重置用户展开状态。 */
+function clipOcrKey(item) {
+  const text = item.ocr || '';
+  return [clipOcrState(item), text.length, text.slice(0, 24), ocrErrors.get(item.id) || ''].join('|');
+}
+
+/** 生成图片卡片内嵌的 OCR 文本、识别中、空结果或失败重试提示。 */
+function clipOcrInnerHTML(item) {
+  const state = clipOcrState(item);
+  if (state === 'off') return '';
+  const error = ocrErrors.get(item.id);
+  if (state === 'error' && error) {
+    return `<div class="clip-ocr-head"><span class="clip-ocr-label">识别文字</span><button class="text-btn" type="button" data-action="ocr" data-id="${item.id}">重试</button></div>
+      <div class="clip-ocr-status">识别失败：${esc(error)}</div>`;
+  }
+  if (state === 'pending' || (state === 'rerun' && !item.ocr)) {
+    return `<div class="clip-ocr-head"><span class="clip-ocr-label">识别文字</span></div>
+      <div class="clip-ocr-status">正在识别图片中的文字…</div>`;
+  }
+  if (state === 'empty') {
+    return `<div class="clip-ocr-head"><span class="clip-ocr-label">识别文字</span></div>
+      <div class="clip-ocr-status">未在图片中识别到文字</div>`;
+  }
+  const text = item.ocr || '';
+  const long = text.length > 140 || text.includes('\n');
+  return `<div class="clip-ocr-head">
+      <span class="clip-ocr-label">识别文字</span>
+      <button class="text-btn" type="button" data-action="copy-ocr" data-id="${item.id}">复制文字</button>
+    </div>
+    <div class="clip-ocr-text">${esc(text)}</div>
+    ${long ? `<button class="text-btn clip-ocr-more" type="button" data-action="ocr-more" data-id="${item.id}">展开全文</button>` : ''}`;
+}
+
+/** 生成完整的 OCR 区域节点，供卡片初次构建使用。 */
+function clipOcrHTML(item) {
+  const state = clipOcrState(item);
+  if (state === 'off') return '';
+  return `<div class="clip-ocr" data-state="${state}" data-key="${esc(clipOcrKey(item))}">${clipOcrInnerHTML(item)}</div>`;
+}
+
+/** 把记录最新的 OCR 状态同步到已有卡片，并更新卡片底部按钮文字与禁用状态。 */
+function syncClipOcr(card, item) {
+  const state = clipOcrState(item);
+  let block = $('.clip-ocr', card);
+  if (state === 'off') block?.remove();
+  else {
+    const key = clipOcrKey(item);
+    if (!block) {
+      $('.clip-body', card)?.insertAdjacentHTML('afterend', clipOcrHTML(item));
+    } else if (block.dataset.key !== key || block.dataset.state !== state) {
+      block.dataset.state = state;
+      block.dataset.key = key;
+      block.innerHTML = clipOcrInnerHTML(item);
+    }
+  }
+  const button = $('.clip-actions [data-action="ocr"]', card);
+  if (button && item.kind === 'image' && clipOcrEnabled()) {
+    const pending = ocrQueued.has(item.id);
+    button.disabled = pending;
+    setClipText(button, pending ? '识别中…' : item.ocrDone ? '重新识别' : '识别文字');
+  }
+}
+
+/** 把卡片对应的 OCR 状态变化刷新到页面；卡片已被移除或隐藏时忽略。 */
+function refreshClipOcrCard(id) {
+  const item = CLIP_ITEMS.find((entry) => entry.id === id);
+  if (!item) return;
+  const card = $('#clipList')?.querySelector?.(`.clip-card[data-id="${id}"]`);
+  if (card) syncClipOcr(card, item);
+}
+
+/** 执行一次 OCR：可选强制重跑；成功后写回记录，失败时记录错误并保留重试入口。 */
+async function runClipOcr(id, force = false) {
+  ocrQueued.add(id);
+  ocrErrors.delete(id);
+  refreshClipOcrCard(id);
+  try {
+    const text = await window.ClipNestNative.call('clipboardOcr', { id, force: Boolean(force) });
+    const item = CLIP_ITEMS.find((entry) => entry.id === id);
+    if (item) {
+      item.ocr = typeof text === 'string' ? text : '';
+      item.ocrDone = true;
+    }
+    ocrErrors.delete(id);
+    return item?.ocr || '';
+  } catch (error) {
+    const message = error && error.message ? String(error.message) : '文字识别失败';
+    ocrErrors.set(id, message);
+    throw new Error(message);
+  } finally {
+    ocrQueued.delete(id);
+    refreshClipOcrCard(id);
+  }
+}
+
+/** 自动 OCR 串行队列：一次只识别一张图片，避免多张截图同时解码占满内存。 */
+async function pumpClipOcr() {
+  if (ocrRunning) return;
+  ocrRunning = true;
+  try {
+    while (ocrQueue.length) {
+      const id = ocrQueue.shift();
+      const item = CLIP_ITEMS.find((entry) => entry.id === id);
+      if (!item || item.kind !== 'image' || item.ocrDone) {
+        ocrQueued.delete(id);
+        continue;
+      }
+      if (window.toolbox && !window.toolbox.active?.('clipboard')) {
+        // 离开剪贴页时暂停自动识别，重新进入并渲染后再次排队，已完成的结果仍从历史读取。
+        ocrQueued.delete(id);
+        continue;
+      }
+      try {
+        await runClipOcr(id, false);
+      } catch {
+        // 错误已记录在对应卡片上，自动队列不反复重试，等待用户点击重试或重新识别。
+      }
+    }
+  } finally {
+    ocrRunning = false;
+  }
+}
+
+/** 将尚未识别的图片排入自动识别队列；已排队、已完成或已失败等待手动重试的不会重复入队。 */
+function queueClipOcr(item) {
+  if (!clipOcrEnabled() || !item || item.kind !== 'image' || item.ocrDone) return;
+  if (ocrQueued.has(item.id) || ocrErrors.has(item.id) || ocrQueue.includes(item.id)) return;
+  ocrQueued.add(item.id);
+  ocrQueue.push(item.id);
+  refreshClipOcrCard(item.id);
+  pumpClipOcr();
+}
+
+/** 复制识别出的文字并提示；剪贴板异步接口不可用时退回选区复制。 */
+async function copyRecognizedText(text) {
+  if (!text) { showToast('没有可复制的识别文字'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  showToast('已复制识别出的文字');
 }
 
 /** 先订阅再获取初始历史，防止启动期间漏掉刚复制的记录，网页版不申请剪贴板权限。 */
@@ -312,7 +510,7 @@ function filteredClipItems() {
   else if (state.clipFilter !== 'all') items = items.filter((item) => item.kind === state.clipFilter);
   const query = state.clipSearch.trim().toLowerCase();
   if (query) {
-    items = items.filter((item) => item.matched || [item.text, item.source, item.meta].join(' ').toLowerCase().includes(query));
+    items = items.filter((item) => item.matched || [item.text, item.source, item.meta, item.ocr].join(' ').toLowerCase().includes(query));
   }
   items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.id - a.id);
   return items;
@@ -357,11 +555,12 @@ function clipCardHTML(item) {
         <div class="${textClass}">${esc(item.text)}</div>
       </div>
     </div>
+    ${clipOcrHTML(item)}
     <div class="clip-bottom">
       <span class="clip-meta">${esc(item.meta)}</span>
       <div class="clip-actions">
         <button class="btn primary small" type="button" data-action="copy" data-id="${item.id}">${icon('copy', 'icon-14')}复制</button>
-        ${window.toolbox && item.kind === 'image' ? `<button class="btn secondary small" type="button" data-action="ocr" data-id="${item.id}">识别文字</button>` : ''}
+        ${window.toolbox && item.kind === 'image' ? `<button class="btn secondary small" type="button" data-action="ocr" data-id="${item.id}"${ocrQueued.has(item.id) ? ' disabled' : ''}>${ocrQueued.has(item.id) ? '识别中…' : item.ocrDone ? '重新识别' : '识别文字'}</button>` : ''}
         ${window.toolbox ? '' : `<button class="btn secondary small" type="button" data-action="translate" data-id="${item.id}">${icon('translate', 'icon-14')}翻译</button>`}
         <button class="icon-button subtle small" type="button" data-action="delete" data-id="${item.id}" title="删除" aria-label="删除这条记录">${icon('trash', 'icon-14')}</button>
       </div>
@@ -398,7 +597,7 @@ function reuseClipCard(card, item) {
     $('.clip-body',card).prepend(image);
   }
   // 复用卡片时同步增删桌面端的「识别文字」按钮，避免文本/图片互转时按钮缺失或残留。
-  const existingOcr = $('[data-action="ocr"]', card);
+  const existingOcr = $('.clip-actions [data-action="ocr"]', card);
   if (window.toolbox && item.kind === 'image') {
     if (existingOcr) existingOcr.dataset.id = item.id;
     else {
@@ -408,11 +607,12 @@ function reuseClipCard(card, item) {
       btn.dataset.action = 'ocr';
       btn.dataset.id = item.id;
       btn.textContent = '识别文字';
-      $('[data-action="copy"]', card)?.after(btn);
+      $('.clip-actions [data-action="copy"]', card)?.after(btn);
     }
   } else {
     existingOcr?.remove();
   }
+  syncClipOcr(card, item);
   return card;
 }
 
@@ -474,7 +674,9 @@ function renderClipboard() {
     }
     card.classList.toggle('selected', item.id === state.selectedClipId);
     if (list.children[index] !== card) list.insertBefore(card, list.children[index] || null);
+    syncClipOcr(card, item);
   });
+  for (const item of items) queueClipOcr(item);
   observeClipImages();
 }
 
@@ -484,45 +686,20 @@ function renderClipboard() {
  * @param {boolean} paste 快捷键唤起后是否返回原窗口粘贴。
  */
 /**
- * 调用系统离线 OCR 识别图片中的文字，弹出结果并支持一键复制。
+ * 手动识别或重新识别图片文字。结果直接写回卡片内嵌的 OCR 区域，不再依赖弹窗展示。
  * @param {object} item 图片历史记录。
  * @param {HTMLButtonElement} button 触发识别的按钮。
  */
 async function recognizeClipImage(item, button) {
-  const original = button.textContent;
+  if (!clipOcrEnabled()) { showToast('此功能需要在桌面版中使用'); return; }
+  if (ocrQueued.has(item.id)) { showToast('正在识别图片中的文字…'); return; }
   button.disabled = true;
   button.textContent = '识别中…';
   try {
-    const text = await window.ClipNestNative.call('clipboardOcr', { id: item.id });
-    if (!text || !text.trim()) {
-      showToast('未在图片中识别到文字');
-      return;
-    }
-    const preview = text.length > 600 ? text.slice(0, 600) + '…' : text;
-    openConfirm({
-      title: `识别结果（${text.length} 字符）`,
-      message: preview,
-      confirmText: '复制文字',
-      onConfirm: async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          showToast('已复制识别出的文字');
-        } catch {
-          const area = document.createElement('textarea');
-          area.value = text;
-          document.body.appendChild(area);
-          area.select();
-          document.execCommand('copy');
-          area.remove();
-          showToast('已复制识别出的文字');
-        }
-      }
-    });
+    const text = await runClipOcr(item.id, true);
+    showToast(text.trim() ? `识别完成，共 ${text.length} 个字符` : '未在图片中识别到文字');
   } catch (error) {
     showToast(error.message || '文字识别失败');
-  } finally {
-    button.disabled = false;
-    button.textContent = original;
   }
 }
 
@@ -667,10 +844,18 @@ function bindClipboard() {
       if (action === 'pin') togglePin(id);
       else if (action === 'copy') copyClipItem(item);
       else if (action === 'ocr') recognizeClipImage(item, actionButton);
+      else if (action === 'copy-ocr') copyRecognizedText(item.ocr || '');
+      else if (action === 'ocr-more') {
+        const textEl = actionButton.closest('.clip-ocr')?.querySelector('.clip-ocr-text');
+        const expanded = textEl?.classList.toggle('expanded');
+        setClipText(actionButton, expanded ? '收起' : '展开全文');
+      }
       else if (action === 'translate') showToast('翻译完成（演示）：已生成译文预览');
       else if (action === 'delete') deleteClipItems([id]);
       return;
     }
+    // 允许选中或点击内嵌的识别文字，不触发整行复制/粘贴。
+    if (event.target.closest('.clip-ocr')) return;
     if (window.clipnestPopupMode === 'clipboard') {
       const item = CLIP_ITEMS.find(entry => entry.id === id);
       if (!item) return;

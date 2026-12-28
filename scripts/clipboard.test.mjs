@@ -313,7 +313,7 @@ test('非 macOS 桌面继续使用原预览地址', async () => {
   assert.deepEqual(revoked,[]);
 });
 
-test('菜单栏面板与快捷键浮窗悬停图片卡片同样请求大图预览并贴边显示，记录移除后释放缓存', async () => {
+test('仅在鼠标悬停图片缩略图时显示大图预览，悬停卡片空白处不触发并保持下方按钮可用', async () => {
   const calls = [], listeners = {};
   const classes = new Set();
   const previewEl = {
@@ -331,8 +331,23 @@ test('菜单栏面板与快捷键浮窗悬停图片卡片同样请求大图预�
   };
   const card = {
     dataset:{id:'7'}, isConnected:true,
-    contains(){ return false; },
-    getBoundingClientRect(){ return {left:300, right:500, top:200, height:100, width:200}; }
+    querySelector(selector){ return selector === '.clip-thumb' ? thumb : null; },
+    contains(node){ return node === thumb; },
+    getBoundingClientRect(){ return {left:300, right:520, top:200, height:120, width:220}; }
+  };
+  const thumb = {
+    dataset:{thumbnail:'7'},
+    closest(selector){
+      if (selector === '.clip-thumb') return thumb;
+      if (selector === '.clip-card[data-kind="image"]') return card;
+      return null;
+    },
+    contains(node){ return node === thumb; },
+    getBoundingClientRect(){ return {left:310, right:408, top:240, height:78, width:98}; }
+  };
+  const body = {
+    closest(){ return null; },
+    contains(){ return false; }
   };
   const list = { addEventListener(type, fn){ listeners[type] = fn; } };
   const stub = { addEventListener(){} };
@@ -367,18 +382,172 @@ test('菜单栏面板与快捷键浮窗悬停图片卡片同样请求大图预�
     this.setItems = (items) => { CLIP_ITEMS = items; };
     this.cacheKeys = () => [...previewCache.keys()];`, ctx);
   ctx.bind();
-  listeners.pointerover({ target:{ closest:() => card }, relatedTarget:null });
+  // 悬停卡片正文/按钮区域（不在缩略图上）不显示预览，也不请求大图。
+  listeners.pointerover({ target: body, relatedTarget:null });
+  await new Promise(resolve => setTimeout(resolve, 230));
+  assert.deepEqual(calls, []);
+  assert.ok(!classes.has('show'));
+  // 悬停缩略图后才请求大图，并贴缩略图右侧显示。
+  listeners.pointerover({ target: thumb, relatedTarget:null });
   await new Promise(resolve => setTimeout(resolve, 230));
   imgEl.onload();
   assert.deepEqual(calls, [7]);
   assert.ok(classes.has('show'));
   assert.equal(metaEl.textContent, '320 × 240 · 12 KB');
-  assert.equal(previewEl.style.left, '512px');
-  assert.equal(previewEl.style.top, '140px');
-  listeners.pointerout({ target:{ closest:() => card }, relatedTarget:null });
+  assert.equal(previewEl.style.left, '420px');
+  assert.equal(previewEl.style.top, '169px');
+  // 鼠标从缩略图移到卡片正文时收起预览。
+  listeners.pointerout({ target: thumb, relatedTarget: body });
   await new Promise(resolve => setTimeout(resolve, 90));
+  assert.ok(!classes.has('show'));
+  // 再次悬停卡片正文仍然不会弹出预览。
+  listeners.pointerover({ target: body, relatedTarget:null });
+  await new Promise(resolve => setTimeout(resolve, 230));
+  assert.deepEqual(calls, [7]);
   assert.ok(!classes.has('show'));
   ctx.setItems([]);
   ctx.observe();
   assert.equal(ctx.cacheKeys().length, 0);
+});
+
+test('图片卡片内嵌 OCR 文本、识别中、空结果与失败重试状态，并转义识别内容', () => {
+  const item = { id: 3, kind: 'image', source: '<b>截图</b>', text: '12 KB', meta: '100 × 50 像素',
+    createdAt: 1000, thumbnail: 'data:image/png;base64,AA==' };
+  const desktop = 'window.toolbox={mac:true};window.ClipNestNative={isNative:()=>true};';
+  const done = readState(null, desktop + 'clipCardHTML(' + JSON.stringify({...item, ocr: '发票 <script> 12345', ocrDone: true}) + ')');
+  assert.ok(done.includes('data-state="done"'));
+  assert.ok(done.includes('发票 &lt;script&gt; 12345'));
+  assert.ok(done.includes('data-action="copy-ocr"'));
+  assert.ok(done.includes('重新识别'));
+  assert.ok(done.indexOf('class="clip-body"') < done.indexOf('class="clip-ocr"'));
+  assert.ok(done.indexOf('class="clip-ocr"') < done.indexOf('class="clip-bottom"'));
+  const pending = readState(null, desktop + 'clipCardHTML(' + JSON.stringify({...item, ocr: '', ocrDone: false}) + ')');
+  assert.ok(pending.includes('data-state="pending"'));
+  assert.ok(pending.includes('正在识别图片中的文字'));
+  assert.ok(pending.includes('data-action="ocr"') && !pending.includes('重新识别'));
+  const empty = readState(null, desktop + 'clipCardHTML(' + JSON.stringify({...item, ocr: '', ocrDone: true}) + ')');
+  assert.ok(empty.includes('data-state="empty"'));
+  assert.ok(empty.includes('未在图片中识别到文字'));
+  const failed = readState(null, desktop + 'ocrErrors.set(3, "系统<失败>");clipCardHTML(' + JSON.stringify({...item, ocr: '', ocrDone: false}) + ')');
+  assert.ok(failed.includes('data-state="error"'));
+  assert.ok(failed.includes('识别失败：系统&lt;失败&gt;'));
+  assert.ok(failed.includes('data-action="ocr"') && failed.includes('重试'));
+  const web = readState(null, 'clipCardHTML(' + JSON.stringify({...item, ocr: '网页不显示', ocrDone: true}) + ')');
+  assert.ok(!web.includes('clip-ocr') && !web.includes('data-action="ocr"'));
+});
+
+test('自动 OCR 串行识别图片并写回记录，失败保留重试入口且不反复自动重试', async () => {
+  const calls = [];
+  let releaseFirst;
+  const flush = async () => { for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve)); };
+  const ctx = {
+    window: {
+      toolbox: {mac: true, active: () => true},
+      ClipNestNative: {
+        isNative: () => true,
+        call(name, args) {
+          assert.equal(name, 'clipboardOcr');
+          calls.push(args);
+          if (args.id === 11) return new Promise((resolve) => { releaseFirst = () => resolve('图片十一的文字'); });
+          if (args.id === 10 && !args.force) return Promise.reject(new Error('无法解码图片'));
+          return Promise.resolve('图片' + args.id + '的文字');
+        }
+      }
+    },
+    document: {addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }}
+  };
+  runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [
+      {id:11, kind:'image', ocr:'', ocrDone:false},
+      {id:12, kind:'image', ocr:'', ocrDone:false},
+      {id:10, kind:'image', ocr:'', ocrDone:false},
+      {id:13, kind:'text', ocr:'', ocrDone:true}
+    ];
+    this.items = () => CLIP_ITEMS;
+    this.errors = () => [...ocrErrors.entries()];
+    this.run = runClipOcr;
+    this.queued = () => [...ocrQueued];
+    this.running = () => ocrRunning;
+    this.retry = (id) => queueClipOcr(CLIP_ITEMS.find(item => item.id === id));
+    for (const item of CLIP_ITEMS) queueClipOcr(item);`, ctx);
+  // 同一时刻只发出一个 OCR 请求，其余排队等待。
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].id, 11);
+  assert.equal(calls[0].force, false);
+  assert.equal(ctx.items().find(item => item.id === 11).ocrDone, false);
+  releaseFirst();
+  await flush();
+  assert.deepEqual(calls.map(call => call.id), [11, 12, 10]);
+  assert.ok(calls.every(call => call.force === false));
+  const items = ctx.items();
+  assert.equal(items.find(item => item.id === 11).ocr, '图片十一的文字');
+  assert.equal(items.find(item => item.id === 11).ocrDone, true);
+  assert.equal(items.find(item => item.id === 12).ocr, '图片12的文字');
+  assert.equal(items.find(item => item.id === 12).ocrDone, true);
+  assert.equal(items.find(item => item.id === 10).ocrDone, false);
+  assert.equal(JSON.stringify(ctx.errors()), JSON.stringify([[10, '无法解码图片']]));
+  assert.equal(ctx.running(), false);
+  assert.equal(JSON.stringify(ctx.queued()), '[]');
+  // 已失败的图片不会自动再次排队，避免每次刷新重复请求。
+  ctx.retry(10);
+  assert.equal(calls.length, 3);
+  // 手动强制重试成功后写入结果并清除错误。
+  await ctx.run(10, true);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].id, 10);
+  assert.equal(calls[3].force, true);
+  assert.equal(items.find(item => item.id === 10).ocr, '图片10的文字');
+  assert.equal(items.find(item => item.id === 10).ocrDone, true);
+  assert.equal(JSON.stringify(ctx.errors()), '[]');
+  // 已完成的图片不会被自动队列再次处理。
+  ctx.retry(10);
+  ctx.retry(11);
+  assert.equal(calls.length, 4);
+});
+
+test('紧凑刷新从保留元组同步 OCR 结果', async () => {
+  const ctx = {
+    window: {toolbox: {active: () => true}, ClipNestNative: {isNative: () => true, async call(name) {
+      assert.equal(name, 'clipboardList');
+      return {items: [{id: 9, kind: 'text', text: '', pinned: false, matched: false, ocr: '', ocrDone: true}],
+        retained: [[8, false, false, '旧图识别文字', true]]};
+    }}},
+    document: {addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }}
+  };
+  await runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [{id:8, kind:'image', text:'旧图', matched:false, ocr:'', ocrDone:false}];
+    this.items = () => CLIP_ITEMS;
+    refreshClipboard();`, ctx);
+  const items = ctx.items();
+  assert.equal(items.find(item => item.id === 8).ocr, '旧图识别文字');
+  assert.equal(items.find(item => item.id === 8).ocrDone, true);
+  assert.equal(items.find(item => item.id === 9).ocr, '');
+});
+
+test('较早返回的列表快照不会把已完成的 OCR 状态覆盖回未识别', async () => {
+  const ctx = {
+    window: {ClipNestNative: {isNative: () => true, async call() {
+      return {items: [{id: 8, kind: 'image', text: '', pinned: false, matched: false, ocr: '', ocrDone: false}]};
+    }}},
+    document: {addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }}
+  };
+  await runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [{id:8, kind:'image', text:'旧图', matched:false, ocr:'已有识别', ocrDone:true}];
+    this.items = () => CLIP_ITEMS;
+    refreshClipboard();`, ctx);
+  const item = ctx.items()[0];
+  assert.equal(item.text, '旧图');
+  assert.equal(item.ocr, '已有识别');
+  assert.equal(item.ocrDone, true);
+});
+
+test('本地筛选支持按图片 OCR 文字搜索', () => {
+  const saved = { version: 1, systems: [] };
+  const rows = [{ id: 1, kind: 'image', pinned: false, text: '12 KB', source: '截图', meta: '100 × 50 像素', ocr: '发票号码 888', ocrDone: true }];
+  const init = 'CLIP_ITEMS = ' + JSON.stringify(rows) + ';';
+  assert.equal(readState(saved, init + 'state.clipSearch="发票";filteredClipItems().map(item => item.id).join(",")'), '1');
+  assert.equal(readState(saved, init + 'state.clipSearch="不存在";filteredClipItems().length'), 0);
 });
