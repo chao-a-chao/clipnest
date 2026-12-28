@@ -383,6 +383,21 @@ kbd {
 .clip-ocr-text.expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .clip-ocr-more { margin-top: 2px; padding-left: 0; }
 .clip-ocr .text-btn { font-size: 11px; }
+/* 图片卡片内嵌译文：位于识别文字下方，可复制、重新翻译、展开或关闭。 */
+.clip-tr { margin-top: 6px; padding-top: 6px; border-top: 1px dashed color-mix(in srgb, var(--border) 85%, transparent); }
+.clip-tr-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 3px; }
+.clip-tr[data-state="idle"] .clip-tr-head { margin-bottom: 0; }
+.clip-tr-label { font-size: 11px; font-weight: 600; color: var(--accent-strong); letter-spacing: .01em; }
+.clip-tr-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.clip-tr .text-btn { font-size: 11px; }
+.clip-tr-run { display: inline-flex; align-items: center; gap: 3px; color: var(--accent-strong); font-weight: 600; }
+.clip-tr-status { font-size: 12px; color: var(--text-3); word-break: break-word; }
+.clip-tr[data-state="error"] .clip-tr-status { color: var(--red); }
+.clip-tr-text {
+  white-space: pre-wrap; word-break: break-word; user-select: text;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.clip-tr-text.expanded { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .clip-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .clip-meta { font-size: 11.5px; color: var(--text-3); }
 .clip-actions { display: flex; align-items: center; gap: 6px; }

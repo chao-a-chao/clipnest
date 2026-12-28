@@ -502,10 +502,11 @@ fn notes_fill(
 }
 
 /// 在隐藏主界面与悬浮窗后捕获屏幕并打开选区，避免把面板自身截进画面。
-pub fn start_capture(app: AppHandle) {
+pub fn start_capture(app: AppHandle, translate: bool) {
     if app.get_webview_window("capture").is_some() {
         return;
     }
+    crate::shot::set_translate_mode(&app, translate);
     let main_visible = app
         .get_webview_window("main")
         .is_some_and(|w| w.is_visible().unwrap_or(false));
@@ -600,7 +601,12 @@ fn handle_signal(app: &AppHandle, signal: Signal) {
         Signal::Hide => dismiss(app, 0),
         Signal::Screenshot => {
             if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
-                start_capture(app.clone());
+                start_capture(app.clone(), false);
+            }
+        }
+        Signal::ScreenshotTranslate => {
+            if app.state::<Mutex<Jobs>>().lock().unwrap().reopen() {
+                start_capture(app.clone(), true);
             }
         }
         Signal::RestorePins => crate::shot::restore_pins(app),
@@ -759,10 +765,14 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if let Signal::QuickPaste(id) = launch {
         let anchor_input = std::env::var_os("CLIPNEST_POPUP_MOUSE").is_none();
         open_popup(app.handle(), id, anchor_input)?;
+    } else if std::env::var_os("CLIPNEST_SCREENSHOT_TRANSLATE").is_some() {
+        // 截图翻译冷启动：同样先建立隐藏主窗口，再以翻译模式进入选区。
+        build_panel(app.handle())?;
+        start_capture(app.handle().clone(), true);
     } else if std::env::var_os("CLIPNEST_SCREENSHOT").is_some() {
         // 截图冷启动先建立隐藏主窗口（Windows 剪贴板写入需要所有者窗口），再进入选区。
         build_panel(app.handle())?;
-        start_capture(app.handle().clone());
+        start_capture(app.handle().clone(), false);
     } else {
         build_panel(app.handle())?;
         handle_signal(app.handle(), launch);
@@ -890,6 +900,13 @@ pub fn run() {
             crate::shortcut::get_shortcut,
             crate::shortcut::set_shortcut,
             crate::shortcut::set_shot_shortcut,
+            crate::shortcut::set_translate_shortcut,
+            crate::translate::translate_config_get,
+            crate::translate::translate_config_set,
+            crate::translate::translate_secret_set,
+            crate::translate::translate_secret_clear,
+            crate::translate::translate_text,
+            crate::translate::translate_test,
             crate::monitor::system_snapshot,
             #[cfg(target_os = "macos")]
             crate::thermal::thermal_control,
@@ -944,6 +961,9 @@ pub fn run() {
             crate::shot::shot_save,
             crate::shot::shot_permission,
             crate::shot::screenshot_capture,
+            crate::shot::shot_translate_mode,
+            crate::shot::shot_ocr,
+            crate::shot::shot_translate,
         ])
         .build(tauri::generate_context!())
         .expect("无法启动 ClipNest");

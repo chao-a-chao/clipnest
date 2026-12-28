@@ -41,6 +41,7 @@ pub fn run() {
             let menu = MenuBuilder::new(app)
                 .text("open", "打开主界面")
                 .text("screenshot", "截图")
+                .text("screenshot-translate", "截图翻译")
                 .text("restore-pins", "恢复鼠标穿透的截图")
                 .text("close-pins", "关闭全部贴图")
                 .item(&login)
@@ -84,6 +85,9 @@ pub fn run() {
             }
             "screenshot" => {
                 let _ = host.control(Signal::Screenshot);
+            }
+            "screenshot-translate" => {
+                let _ = host.control(Signal::ScreenshotTranslate);
             }
             "restore-pins" => {
                 let _ = host.control(Signal::RestorePins);

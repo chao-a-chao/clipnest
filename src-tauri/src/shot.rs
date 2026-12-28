@@ -35,6 +35,8 @@ pub struct Shots {
     seq: AtomicU64,
     /// 截图前主界面是否可见，完成或取消后恢复。
     origin_main: AtomicBool,
+    /// 本次截图是否以翻译模式打开：工具栏翻译按钮点亮，取消选区后不再自动弹出卡片。
+    translate_mode: AtomicBool,
 }
 
 fn shot_dir() -> PathBuf {
@@ -796,10 +798,41 @@ pub fn shot_permission(request: bool) -> bool {
     platform::screen_permission(request)
 }
 
-/// 主界面侧栏按钮触发截图。
+/// 主界面侧栏按钮触发截图；传入 translate 可直接以翻译模式打开。
 #[tauri::command]
-pub fn screenshot_capture(app: AppHandle) {
-    panel::start_capture(app);
+pub fn screenshot_capture(app: AppHandle, translate: Option<bool>) {
+    panel::start_capture(app, translate.unwrap_or(false));
+}
+
+/// 面板在抓屏前写入本次是否为翻译模式，截图页面就绪后读取。
+pub fn set_translate_mode(app: &AppHandle, translate: bool) {
+    app.state::<Shots>()
+        .translate_mode
+        .store(translate, Ordering::SeqCst);
+}
+
+#[tauri::command]
+pub fn shot_translate_mode(shots: tauri::State<'_, Shots>) -> bool {
+    shots.translate_mode.load(Ordering::SeqCst)
+}
+
+/// 对截取出的 PNG 在本机做离线文字识别，不上传图片。
+#[tauri::command]
+pub async fn shot_ocr(data_url: String) -> Result<String, String> {
+    let bytes = decode_png(&data_url)?;
+    tauri::async_runtime::spawn_blocking(move || crate::platform_ocr::recognize(&bytes))
+        .await
+        .map_err(|_| "文字识别任务异常中止".to_string())?
+}
+
+/// 翻译截图选区中识别出的文字片段，在线请求只发送文字。
+#[tauri::command]
+pub async fn shot_translate(
+    segments: Vec<String>,
+    source: Option<String>,
+    target: Option<String>,
+) -> Result<crate::translate::TranslateOutput, String> {
+    crate::translate::translate_text(segments, source, target).await
 }
 
 #[cfg(test)]

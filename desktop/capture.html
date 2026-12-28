@@ -53,6 +53,7 @@
     <button type="button" id="shotUndo" title="撤销 (Ctrl+Z)" aria-label="撤销"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></button>
     <button type="button" id="shotRedo" title="重做 (Ctrl+Shift+Z)" aria-label="重做"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></button>
     <span class="sb-sep"></span>
+    <button type="button" id="shotTranslate" class="accent" title="翻译选区文字 (Ctrl+T)" aria-label="翻译选区文字" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M8.5 4v2M6 6c.6 3.5 2.7 6 5.5 7.5M11 6c-.7 3.4-2.7 6-5.8 7.8"/><path d="M13 20l3.5-9 3.5 9M14.2 17h4.6"/></svg></button>
     <button type="button" id="shotPin" class="accent" title="贴图到桌面 (F3)" aria-label="贴图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/><path d="M12 14v7"/></svg></button>
     <button type="button" id="shotSave" title="保存 PNG (Ctrl+S)" aria-label="保存"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg></button>
     <button type="button" id="shotCopy" class="primary" title="复制并完成 (Enter)" aria-label="复制并完成"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></button>
@@ -76,6 +77,25 @@
         <button type="button" data-width="2" title="细"><i style="width:4px;height:4px"></i></button>
         <button type="button" data-width="4" title="中"><i style="width:7px;height:7px"></i></button>
         <button type="button" data-width="7" title="粗"><i style="width:11px;height:11px"></i></button>
+      </div>
+    </div>
+  </div>
+  <div id="trCard" class="tr-card hidden" role="region" aria-label="截图翻译" aria-live="polite" data-state="idle" data-mode="compare">
+    <div class="tr-head">
+      <span class="tr-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M8.5 4v2M6 6c.6 3.5 2.7 6 5.5 7.5M11 6c-.7 3.4-2.7 6-5.8 7.8"/><path d="M13 20l3.5-9 3.5 9M14.2 17h4.6"/></svg>截图翻译</span>
+      <div class="tr-modes" role="group" aria-label="显示模式">
+        <button type="button" id="trModeCompare" data-tr-mode="compare" aria-pressed="true" title="同时显示原文和译文">对照</button>
+        <button type="button" id="trModeTranslated" data-tr-mode="translated" aria-pressed="false" title="只显示译文">仅译文</button>
+      </div>
+      <button type="button" id="trClose" class="tr-close" title="关闭翻译 (Esc)" aria-label="关闭翻译"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div id="trBody" class="tr-body"></div>
+    <div class="tr-foot">
+      <span id="trStatus" class="tr-status" role="status"></span>
+      <div class="tr-actions">
+        <button type="button" id="trCopySource" title="复制识别出的原文">复制原文</button>
+        <button type="button" id="trCopy" title="复制译文">复制译文</button>
+        <button type="button" id="trRetry" title="重新识别并翻译选区文字">重新翻译</button>
       </div>
     </div>
   </div>

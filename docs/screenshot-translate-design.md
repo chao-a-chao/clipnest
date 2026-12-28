@@ -1,8 +1,13 @@
 # 截图翻译（OCR + 翻译）方案设计
 
-> 状态：方案评审稿，未实施，排期待定。
-> 基线：当前代码库 v0.15.0（`capture.html/js`、`pin.html/js`、`shot.rs`、`shortcut.rs`、`notes.rs`）。
+> 状态：**已实施**（v0.18.0 基线上完成，分支 `ocr-on-main`）。本文保留原始评审稿，文末「14. 实施结果」记录与评审稿不一致的最终取舍。
 > 适用平台：macOS 13+ / Windows x64。网页演示不启用。
+>
+> 与评审稿相比的主要落地差异（以代码为准）：
+> - **默认免密钥通道**：翻译服务默认 `free`（Google 优先，失败整体回退 MyMemory），装上即用；OpenAI 兼容 / DeepL / 百度为可选自备密钥通道。
+> - **密钥存储**：因离线环境缺少 `keyring` crate 缓存，密钥改存独立私有文件 `translate-secrets.json`（0600、`NamedTempFile + persist` 原子写），不写系统钥匙串；`translate.json` 与前端状态仍不出现明文。
+> - **OCR 返回纯文本**：`shot_ocr` 走现有 `platform_ocr::recognize`（macOS `macos_ocr.rs` / Windows `windows_ocr.rs`），返回按行合并后的文本；`shot_translate` 接收 `segments: string[]`，返回 `{ segments, detectedSource, provider }`。
+> - **复制译文 / 原文**走截图窗口的 `navigator.clipboard.writeText`（失败回退 `execCommand('copy')`），不调用 `copyPrivate`，也不进剪贴板历史。
 
 ## 1. 现状：已有截图工具，翻译直接挂在它上面
 
@@ -35,15 +40,13 @@ capture 窗口（capture.html / capture.js / shot.css）
   ├─ #bar 工具条：新增「翻译」按钮（icon: 文/A）
   ├─ #trCard 结果卡片：状态机 off → ocr → translating → done / error
   └─ 调用 window.ClipNestNative.call(...)
-        ├─ shotOcr      { dataUrl, session }        → 本地 OCR（Rust）
-        ├─ shotTranslate{ dataUrl, session, source, target, segments? } → 翻译（Rust）
-        └─ copyPrivate  { text }（现有，复制译文不污染历史）
+        ├─ shotOcr      { dataUrl }                → 本地 OCR（Rust），返回识别文本
+        ├─ shotTranslate{ segments, source, target } → 翻译（Rust），仅发送识别出的文字
+        └─ navigator.clipboard.writeText（复制译文 / 原文，不进剪贴板历史）
 Rust
-  ├─ ocr.rs        macOS: macos/Sources/Ocr.m（Vision，经 build.rs 编译）
-  │                Windows: windows crate WinRT Windows.Media.Ocr
-  ├─ translate.rs  translate.json 配置 + Provider 适配（ureq，沿用 fetch_version 写法）
-  ├─ secret.rs     Keychain / Credential Manager
-  └─ panel.rs / shot.rs / shortcut.rs / resident.rs：命令注册、翻译模式入口、快捷键
+  ├─ macos_ocr.rs / windows_ocr.rs（platform_ocr）  macOS Vision / Windows WinRT OCR
+  ├─ translate.rs  translate.json 配置 + translate-secrets.json 密钥（0600）+ Provider 适配（ureq）
+  └─ panel.rs / shot.rs / shortcut.rs / resident.rs / tray.rs / windows_tray.rs：命令注册、翻译模式入口、快捷键、托盘
 ```
 
 ### 3.1 文件落点
@@ -56,15 +59,16 @@ Rust
 | `desktop/shot-geom.mjs` | 新增 `cardPlacement(rect, winW, winH, cardW, cardH, barBox, gap)`，与 `toolbarPlacement` 同风格 |
 | `desktop/index.html`、`desktop/desktop.mjs` | 设置页新增「截图翻译」分组、快捷键录入（`translate` 动作）、权限行复用；「截图」卡片加「框选后自动翻译」开关 |
 | `desktop/registry.mjs` | 无需新增工具（截图是侧栏固定入口）；可选把「截图翻译」加进工具箱搜索项（P1） |
-| `src-tauri/src/ocr.rs`、`translate.rs`、`secret.rs` | 新模块 |
+| `src-tauri/src/macos_ocr.rs`、`windows_ocr.rs`、`translate.rs` | OCR 复用已有平台模块；新增 `translate.rs`（配置、密钥文件、Provider、命令） |
 | `src-tauri/src/shot.rs` | 新增 `shot_ocr`、`shot_translate` 命令；`screenshot_capture` 增加 `translate: Option<bool>` 参数并注入翻译模式标志 |
 | `src-tauri/src/panel.rs` | `generate_handler!` 注册新命令；`start_capture(app, translate: bool)`；`open_main` 允许 `translate` 视图（设置页定位） |
-| `src-tauri/src/shortcut.rs` | 新增 `shortcut-translate.json`、`setTranslateShortcut`、`Status.translate`；与剪贴板 / 截图快捷键互斥 |
+| `src-tauri/src/shortcut.rs` | 新增 `shortcut-translate.json`、`set_translate_shortcut`、`Status.translate` / `translate_error`；与剪贴板 / 截图快捷键互斥 |
 | `src-tauri/src/resident.rs`、`tray.rs`、`windows_tray.rs` | 新增 `Signal::ScreenshotTranslate`；托盘菜单加「截图翻译」 |
-| `macos/Sources/Ocr.m`、`src-tauri/build.rs` | Vision 封装；`cc` 编译 `.m` 并链接 `Vision/CoreGraphics/ImageIO/Foundation` |
-| `src-tauri/Cargo.toml` | `windows`（WinRT OCR features）；`keyring`（或手写平台代码）；`[build-dependencies] cc`；macOS 追加 `objc2-core-graphics` |
-| `scripts/shot-ui.mjs`、`scripts/shot.test.mjs` | 扩展：卡片定位、翻译状态机桩、复制译文 |
-| `scripts/translate.test.mjs`（新） | Provider 请求构造 / 响应解析 / 错误映射 / 配置脱敏（Node 侧纯函数或 Rust 侧覆盖） |
+| `macos/Sources/Ocr.m`、`src-tauri/build.rs` | 已有（v0.18.0 OCR 基线），翻译直接复用，无需改动 |
+| `src-tauri/Cargo.toml` | 无需新增依赖：`ureq`、`md-5`、`tempfile`、`serde` 均已在依赖中；不引入 `keyring` |
+| `scripts/shot-ui.mjs`、`scripts/shot.test.mjs` | 扩展：卡片定位、翻译状态机桩、复制译文；新增 `translate` / `translateauto` / `translatemode` 场景 |
+| `scripts/desktop-ui.mjs`、`scripts/desktop.test.mjs` | 设置页翻译分组断言、剪贴板图片卡片翻译断言、后端符号接线检查 |
+| `src-tauri/src/translate.rs` 内 `#[cfg(test)]` | 语言码映射、百度签名、分批、上限、配置清洗、脱敏、错误映射；含 `#[ignore]` 联网冒烟测试 |
 | `docs/user-guide.md`、`docs/developer-guide.md`、`README.md` | 补充截图翻译说明与模块表 |
 
 ### 3.2 入口
@@ -140,9 +144,10 @@ pub enum TranslateError {
 
 | 类型 | 默认接口地址 | 鉴权 | 额外字段 | 阶段 |
 | --- | --- | --- | --- | --- |
-| OpenAI 兼容 | 预设 DeepSeek `https://api.deepseek.com/v1`、通义 `https://dashscope.aliyuncs.com/compatible-mode/v1`、Kimi `https://api.moonshot.cn/v1`、硅基流动 `https://api.siliconflow.cn/v1`、OpenAI `https://api.openai.com/v1`，均可改 | `Authorization: Bearer <key>` | 模型名（必填） | P0 |
-| DeepL | `https://api-free.deepl.com/v2/translate`（Free，密钥 `:fx` 后缀）/ `https://api.deepl.com/v2/translate`（Pro） | `Authorization: DeepL-Auth-Key <key>` | 无 | P0 |
-| 百度翻译 | `https://fanyi-api.baidu.com/api/trans/vip/translate` | `sign = md5(appid + q + salt + key)`（`md-5` 已有） | AppID | P0 |
+| OpenAI 兼容（`openai`） | 填根地址（后端自动追加 `/chat/completions`），如 DeepSeek `https://api.deepseek.com/v1`、通义 `https://dashscope.aliyuncs.com/compatible-mode/v1`、Kimi `https://api.moonshot.cn/v1`、硅基流动 `https://api.siliconflow.cn/v1`、OpenAI `https://api.openai.com/v1` | `Authorization: Bearer <key>` | 模型名（必填） | 已实施 |
+| 免密钥通道（默认，`free`） | 先请求 `https://translate.googleapis.com/translate_a/single`，失败整体回退 `https://api.mymemory.translated.net/get` | 无 | 无 | 已实施 |
+| DeepL | `https://api-free.deepl.com/v2/translate`（Free，密钥 `:fx` 后缀）/ `https://api.deepl.com/v2/translate`（Pro），可在设置填写自定义地址 | `Authorization: DeepL-Auth-Key <key>` | 无 | 已实施 |
+| 百度翻译 | `https://fanyi-api.baidu.com/api/trans/vip/translate` | `sign = md5(appid + q + salt + key)`（`md-5` 已有） | AppID | 已实施 |
 | 微软 Translator | `https://api.cognitive.microsofttranslator.com/translate?api-version=3.0` | `Ocp-Apim-Subscription-Key` | Region | P1 |
 | 有道智云 | `https://openapi.youdao.com/api` | `sign = sha256(appKey + truncate(q) + salt + curtime + appSecret)` | AppKey | P1 |
 | 腾讯云 TMT | `https://tmt.tencentcloudapi.com` | TC3-HMAC-SHA256 | SecretId / SecretKey / Region | P2 |
@@ -171,34 +176,34 @@ pub enum TranslateError {
 
 ### 7.1 设置页 UI（`desktop/index.html`「设置」）
 
-在现有「截图」设置卡片之后新增「截图翻译」卡片（沿用 `settings-card` / `setting-row` / `btn secondary` / `switch`）：
+最终实现放在设置页「通用」与「剪贴板」之间的 **「截图翻译」** 分组（`#translateSettings` 卡片），字段与交互如下：
 
 ```
 截图翻译
-┌────────────────────────────────────────────────────────────┐
-│ 框选后自动翻译                                [ 开关 ]      │
-│ 截图翻译快捷键     [ ⌥⇧A ]  (点按录入)                     │
-│ 服务类型           [ OpenAI 兼容 ▾ ]                       │
-│ 接口地址           [ https://api.deepseek.com/v1 ]         │
-│ 模型               [ deepseek-chat ]      (仅 OpenAI 兼容)  │
-│ AppID              [            ]         (按类型显示)      │
-│ 区域               [            ]         (微软)           │
-│ API 密钥           [ 已保存 ••••3f9a ] [清除]              │
-│ 源语言             [ 自动检测 ▾ ]                          │
-│ 目标语言           [ 自动（中↔英）▾ ]                      │
-│ 超时（秒）         [ 15 ]                                  │
-│ 默认展示           [ 对照 ▾ ]                              │
-│ [测试连接] [保存]                       状态 / 结果提示     │
-│ 截图与识别在本机完成；点击翻译时，仅识别出的文字会发送到    │
-│ 你配置的翻译服务。                                         │
-└────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ 截图翻译快捷键     [ ⌥⇧A ]  (点按录入)                       │
+│ 框选后自动翻译                                [ 开关 ]        │
+│ 目标语言           [ 自动（中↔英）▾ ]                        │
+│ 默认显示方式       [ 对照 ▾ ]                                │
+│ 翻译服务           [ 免密钥通道（默认）▾ ]                   │
+│   ── 仅自备密钥通道显示 ──                                   │
+│   接口地址         [ https://api.deepseek.com/v1 ]           │
+│   模型             [ deepseek-chat ]      (仅 OpenAI 兼容)    │
+│   APP ID           [            ]         (仅百度)           │
+│   API 密钥         [ •••••••• ] [保存密钥] [清除密钥]         │
+│                    已保存 ••••5678（只显示末四位）            │
+│ [保存设置] [测试翻译]            保存状态 / 测试结果          │
+│ 截图与识别在本机离线完成；翻译时只发送识别出的文字。          │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-- 切换「服务类型」自动填入默认接口地址与字段可见性；用户改过地址后不再覆盖。
-- 密钥框：未配置时可输入（`type=password`）；已配置时 placeholder 显示 `已保存 ••••3f9a`，留空表示不修改，只有点「清除」才删除。
-- 「测试连接」用当前未保存表单值发 `translateTest`（翻译 `Hello` → 目标语言），返回耗时与样例；失败显示第 6.3 节文案。
-- 快捷键录入复用 `desktop.mjs` 现有 `recording = 'shot'` 机制，新增 `recording = 'translate'`，调 `setTranslateShortcut`。
-- 权限行：截图翻译复用现有 `shotPermission`（屏幕录制）授权状态，不新增权限项。
+- 翻译服务选项：`free` 免密钥通道（默认，Google 优先、失败回退 MyMemory）、`openai`（OpenAI 兼容：DeepSeek / 通义 / OpenAI 等）、`deepl`、`baidu`。切换时按 `data-translate-provider` 显隐对应行（`.setting-row[hidden]{display:none}`）。
+- **自动翻译开关点按即保存**（`saveTranslateConfig({quiet:true})`），保存失败恢复开关；目标语言、默认显示方式、翻译服务与各输入框点「保存设置」才写入 `translate.json`。
+- 校验（后端 `validate_config`）：OpenAI 兼容必填模型与接口地址；接口地址仅允许 `https://` 或 `http://localhost|127.0.0.1|::1`；百度必填 APP ID；自备密钥通道未保存密钥时翻译报「尚未配置翻译密钥，请在设置中填写，或改用免密钥通道」。
+- **保存密钥**会先保存当前表单配置，再调 `translate_secret_set`；**清除密钥**仅在已保存配置的 provider 与当前表单一致且 `hasKey` 时可用；**测试翻译**先保存当前表单再调 `translate_test`（翻译固定样例）。
+- 快捷键录入复用 `recording = 'shot'` 机制，新增 `recording = 'translate'`，调 `set_translate_shortcut`，失败显示 `translateError`。
+- 默认快捷键：截图翻译 macOS `⌥⇧A`（`Alt+Shift+KeyA`）/ Windows `Ctrl+Alt+T`，各有备选回退；普通截图仍为 `⇧⌘A` / `Ctrl+Alt+A`，三组快捷键互斥。
+- 截图翻译复用现有 `shotPermission`（屏幕录制）授权状态，不新增权限项。
 
 ### 7.2 存储位置与结构
 
@@ -207,36 +212,34 @@ pub enum TranslateError {
 ```json
 {
   "version": 1,
-  "autoTranslate": true,
-  "provider": "openai",
-  "endpoint": "https://api.deepseek.com/v1",
-  "model": "deepseek-chat",
+  "autoTranslate": false,
+  "provider": "free",
+  "endpoint": "",
+  "model": "",
   "appId": "",
-  "region": "",
   "source": "auto",
   "target": "auto",
   "timeoutSec": 15,
-  "defaultMode": "compare",
-  "closeAfterCopy": false
+  "defaultMode": "compare"
 }
 ```
 
-- 文件损坏 / 字段缺失：回退默认值，原文件改名 `translate.json.bak`，不阻塞截图。
-- 新增字段必须带默认值，`version` 用于迁移。
+- 目录取 `dirs::data_dir()/env!("CLIPNEST_IDENTIFIER")/`（macOS `app.clipnest.mac`，Windows `app.clipnest.windows`），与 `notes.json`、`shortcut*.json` 同目录；`persist_atomic` 用 `tempfile::NamedTempFile::new_in` + Unix 0600 + `persist` 原子写。
+- 读取时字段缺失用 `#[serde(default)]` 回退默认值；未知 provider 回退 `free`，`timeoutSec` 夹在 5–60，`defaultMode` 仅接受 `compare` / `translated`（`sanitize_config`）。
+- `autoTranslate` 默认 `false`、`defaultMode` 默认 `compare`；「截图翻译」快捷键进入截图窗口时始终自动翻译，不受该开关影响。
 - 截图翻译快捷键存 `shortcut-translate.json`，不放进 `translate.json`。
 
 ### 7.3 密钥存储
 
 密钥不写入 `translate.json`、不写 localStorage、不写日志、不回传前端明文。
 
-| 平台 | 存储 | 标识 |
+| 平台 | 存储 | 说明 |
 | --- | --- | --- |
-| macOS | Keychain（`kSecClassGenericPassword`） | service `app.clipnest.translate`，account = provider id |
-| Windows | Credential Manager（`CredWriteW` / `CredReadW`） | target `ClipNest/translate/<provider>`，Generic |
+| macOS / Windows | `translate-secrets.json`（与 `translate.json` 同目录） | JSON 对象 `{ "openai": "...", "deepl": "...", "baidu": "..." }`，只保存已配置的通道 |
 
-- 实现首选 `keyring = "3"`（`apple-native`、`windows-native`），封装约 40 行；也可按 `macos.rs` / `windows.rs` 现有风格手写（Security.framework / `windows-sys` Cred*）。
-- 保存顺序：先写钥匙串成功，再写 `translate.json`；钥匙串失败则整次保存失败并提示，不降级明文。
-- 读取配置返回 `{ hasKey, keyHint: "••••3f9a" }`；按 provider 分别保存，切换服务不用重填。
+- **最终实现未使用系统钥匙串**：离线环境没有 `keyring` crate 缓存，改用独立密钥文件：`persist_atomic` 原子写，Unix 下临时文件与结果文件均为 0600（仅当前用户可读），Windows 放在用户数据目录 `app.clipnest.windows` 下。这是有意的取舍：不引入新依赖，但密钥保护强度低于系统钥匙串，设置页说明中应如实告知。
+- 只接受 `openai` / `deepl` / `baidu` 三个通道的密钥；`free` 不需要密钥，保存时报「该翻译通道不需要密钥」；空密钥报错不落盘；`translate_secret_clear` 删除对应键后重写文件。
+- `translate_config_get/set` 返回 `ConfigView { ...配置, hasKey, keyHint }`，`keyHint` 只显示末四位（`••••3f9a`，长度 ≤ 4 时仅显示 `••••`）；按 provider 分别保存，切换服务不用重填。
 
 ### 7.4 命令清单（`panel.rs` 注册）
 
@@ -244,11 +247,12 @@ pub enum TranslateError {
 | --- | --- | --- | --- |
 | `translateConfigGet` | — | 脱敏配置 + `hasKey/keyHint` | 设置页打开时调用 |
 | `translateConfigSet` | 非敏感字段 | 校验结果 | 不接收密钥 |
-| `translateSecretSet` | `{provider, secret}` | `{hasKey, keyHint}` | 写钥匙串 |
-| `translateSecretClear` | `{provider}` | `{hasKey:false}` | 删钥匙串条目 |
-| `translateTest` | 完整表单（含临时密钥） | `{latencyMs, sample, detectedSource}` | 仅内存，不保存 |
-| `shotOcr` | `{dataUrl, session}` | `{blocks, lang, width, height}` | 本地 OCR + 分段；不落盘 |
-| `shotTranslate` | `{session, segments, source, target}` | `{segments, detectedSource, provider}` | 调翻译服务 |
+| `translateSecretSet` | `{provider, secret}` | 更新后的 `ConfigView` | 写 `translate-secrets.json`（0600 原子写） |
+| `translateSecretClear` | `{provider}` | 更新后的 `ConfigView` | 删对应通道密钥 |
+| `translateTest` | —（读取已保存配置） | `{segments, detectedSource, provider}` | 用已保存配置翻译固定样例；设置页会先保存表单再调用 |
+| `translateText` | `{segments, source?, target?}` | `{segments, detectedSource, provider}` | 剪贴板图片卡片翻译入口；上限 80 段 / 8000 字 |
+| `shotOcr` | `{dataUrl}` | 识别文本（`String`） | 复用 `platform_ocr::recognize` 离线 OCR；不落盘 |
+| `shotTranslate` | `{segments, source?, target?}` | `{segments, detectedSource, provider}` | 仅把识别出的文字发给翻译服务 |
 | `screenshotCapture`（现有） | 增加可选 `translate` | — | `true` 时为翻译模式 |
 | `openMain`（现有） | `view: "settings"` | — | 卡片「去设置」先 `shotCancel` 再打开设置；新增 `translate` 视图定位到截图翻译分组 |
 
@@ -315,7 +319,7 @@ session: 自增整数；任何新请求、选区变更、关闭卡片、完成�
 | 15 | 不支持的语言对 | 提示并回退默认目标语言（中↔英）一次 |
 | 16 | 用户重新框选 / 调整选区 / 关闭时请求在途 | `session` 失效，结果丢弃，不弹错误 |
 | 17 | 复制译文触发自身剪贴板监听 | `copyPrivate` 带排除标记，不产生重复历史 |
-| 18 | 配置损坏 / 钥匙串不可用 | 配置回退默认并备份 `.bak`；钥匙串失败保存报错，不写明文 |
+| 18 | 配置损坏 / 密钥文件不可写 | 配置或密钥文件读取失败回退默认值 / 空密钥；密钥写入失败整次保存报错，不写进 `translate.json`；密钥文件权限设为 0600（Windows 为用户数据目录） |
 | 19 | 快捷键冲突（剪贴板 / 截图 / 翻译三者互斥） | 沿用 `shortcut.rs` 的 `SAME` / `BUSY` 校验，保留旧值并提示 |
 | 20 | 翻译卡片打开时按 Esc / Enter / 双击 | Esc 只关卡片；Enter / 双击保持现有「复制并完成」，卡片按钮点击优先 |
 | 21 | 服务返回内容含 HTML / 脚本 | 一律 `textContent` 纯文本渲染 |
@@ -333,7 +337,7 @@ session: 自增整数；任何新请求、选区变更、关闭卡片、完成�
 
 **P0（首版）**
 
-1. `translate.rs`：配置读写（`translate.json`）、钥匙串、OpenAI 兼容 / DeepL / 百度三个 Provider、错误映射、`translateTest`。
+1. `translate.rs`：配置读写（`translate.json`）、密钥文件（`translate-secrets.json`）、免密钥通道 + OpenAI 兼容 / DeepL / 百度、错误映射、`translateTest`。
 2. `ocr.rs`：macOS `Ocr.m`（Vision）+ Windows WinRT OCR；段落合并、语言检测；单测。
 3. `shot.rs` / `panel.rs`：`shotOcr`、`shotTranslate`、`screenshot_capture(translate)`；`openMain` 支持 `translate` 视图。
 4. `capture.html/js/css`：工具条「翻译」按钮、`#trCard`、状态机与防抖、卡片定位（`cardPlacement`）。
@@ -370,5 +374,42 @@ session: 自增整数；任何新请求、选区变更、关闭卡片、完成�
 | 现有截图仅覆盖主显示器 | 多屏用户需在主屏截图 | 与现有截图行为一致，不在本次范围 |
 | Windows GDI 抓不到 DRM 窗口 | 选区黑屏 | 属系统保护，提示无法截取该内容 |
 | 翻译服务差异大（语言码、批量、限额） | 适配成本 | 统一 `Provider` trait 与错误枚举；首批只做三家 |
-| 钥匙串在临时签名构建下的稳定性 | 更新后读不到密钥 | 实测确认；失败时提示重新填写，不降级明文 |
+| 密钥文件而非系统钥匙串 | 本机其他同用户进程理论上可读该文件 | 文件 0600 且与 `translate.json` 分开存放、前端只回传 `hasKey/keyHint`；在设置页与交付说明中如实告知；后续可换回系统钥匙串 |
 | `capture.js` 已有 1400+ 行 | 改动回归风险 | 翻译逻辑独立成函数块；新增 `#trCard` 判断集中到 `isOverlayUI(target)`；跑 `shot-ui.mjs` 全量回归 |
+
+## 14. 实施结果（最终落地）
+
+> 以代码为准：`src-tauri/src/translate.rs`、`shot.rs`、`shortcut.rs`、`desktop/capture.js`、`desktop/desktop.mjs`、`clipboard.js`。
+
+### 14.1 已落地能力
+
+| 能力 | 说明 |
+| --- | --- |
+| 剪贴板图片卡片翻译 | 图片 OCR 完成后卡片内出现「翻译」按钮 → 调 `translate_text` → 译文内嵌显示；支持复制译文、重新翻译、展开/收起、关闭；进行中与失败状态有明确提示 |
+| 截图翻译 | ① 设置页「截图翻译」快捷键（macOS `⌥⇧A` / Windows `Ctrl+Alt+T`）、托盘/菜单栏「截图翻译」、侧栏 `screenshot_capture(translate: true)` 进入翻译模式；② 截图窗口内工具条「翻译」按钮或 `Ctrl+T` 手动触发；③ 开启「框选后自动翻译」时，普通截图框选完成也会自动翻译 |
+| 结果卡片 | 框选（或调整选区 / 重新框选）后在选区旁显示：优先选区右侧（`cardPlacement` 定位、避开工具条、夹在窗口内），其次左侧 / 上下；顶栏「对照 / 仅译文」切换、复制译文、复制原文、重新翻译、关闭；状态栏显示翻译服务（免密钥通道 / 自备通道）；失败保留原文并可重试；空结果显示「未在选区中识别到文字」且不请求翻译、禁用复制 |
+| 事件隔离 | 卡片内 `mousedown / mousemove / dblclick` 被忽略，右键不拦截（保留系统菜单），卡片外右键仍重置选区并关卡片；`Esc` 先关卡片、再按才取消截图；`Ctrl+T` 重新 OCR + 翻译 |
+| 隐私边界 | OCR 在本机完成（macOS Vision / Windows WinRT 离线），选区原图 `exportRawPng()` 仅在内存中传给 `shot_ocr`；只有识别出的文字发给翻译服务 |
+| 翻译通道 | 默认 `free`（Google `translate.googleapis.com/translate_a/single` 优先，任何失败整体回退 `api.mymemory.translated.net/get`）；可选 `openai`（`{endpoint}/chat/completions`，JSON 数组批量翻译）、`deepl`（Free / Pro 地址，`DeepL-Auth-Key`）、`baidu`（`fanyi-api.baidu.com`，`sign = md5(appid+q+salt+key)`，APP ID + 密钥） |
+| 语言与上限 | 内部码 `auto` / `zh-Hans` / `zh-Hant` / `en` / `ja` / `ko` / `fr` / `de` / `es` / `ru`；`auto` 目标：源为中文 → 英，其他 → 简体中文；`MAX_SEGMENTS = 80`、`MAX_TOTAL_CHARS = 8000`，按 provider 限额分批保序，空段占位不请求 |
+| 快捷键 | `shortcut.rs` 三槽位互斥：剪贴板 / 截图 / 翻译；`Status` 增 `translate`、`translate_error`；`shortcut-translate.json`；macOS 翻译默认 `Alt+Shift+KeyA`，回退 `Alt+Shift+KeyT` / `Control+Shift+KeyX` / `Meta+Shift+KeyD`；Windows 默认 `Control+Alt+KeyT`，回退 `Control+Shift+KeyT` / `Alt+Shift+KeyT` / `Control+Shift+KeyD`；macOS 截图回退改为 `Control+Shift+KeyA` / `Meta+Shift+KeyS` / `Alt+Shift+KeyX`，默认截图键仍 `Meta+Shift+KeyA` |
+
+### 14.2 与评审稿的差异清单
+
+- 不新增 `secret.rs` / `ocr.rs` / `CC` 依赖：OCR 复用 v0.18.0 的 `platform_ocr`，翻译新增单一 `translate.rs`。
+- 密钥存 `translate-secrets.json`（0600 私有文件）而不是系统钥匙串，原因见 7.3。
+- 免密钥通道是默认服务，自备密钥通道是可选项；设置页没有「源语言」「超时」「区域」输入（配置里保留 `source`、`timeoutSec` 默认值）。
+- `translate_test` 不带表单参数，而是用已保存配置测试；设置页在点击「测试翻译」前先保存当前表单。
+- 卡片复制走 `navigator.clipboard.writeText`，不经过 `copyPrivate`。
+- Windows 路径与快捷键只通过界面模拟与 Rust 单测覆盖，未在 Windows 实机运行。
+
+### 14.3 测试与验证（macOS arm64 实测）
+
+- `node --test scripts/clipboard.test.mjs scripts/desktop.test.mjs scripts/shot.test.mjs scripts/release.test.mjs scripts/soak-report.test.mjs`：53 项全部通过。
+- `node scripts/desktop-ui.mjs`：6/6（macOS / Windows × 工具箱 / 快捷键剪贴板 / 菜单栏面板），含剪贴板图片卡片翻译与设置页翻译分组整段交互。
+- `node scripts/shot-ui.mjs`：19/19，含新增 `translate`（手动触发、卡片定位与避让、复制、事件隔离、对照/仅译文、Esc 优先级、Ctrl+T、翻译失败重试、OCR 失败、空结果）、`translateauto`、`translatemode`。
+- `node scripts/check.mjs`：全部通过。
+- `cargo test --manifest-path src-tauri/Cargo.toml`：77 passed / 0 failed / 1 ignored。
+- 联网冒烟：`cargo test --manifest-path src-tauri/Cargo.toml live_free_channel -- --ignored --nocapture` 通过（英译中两段、中译英、auto 两个方向，约 2.1s，真实走通 Google / MyMemory 免密钥通道）。
+- 打包：`CLIPNEST_OUT=... bash macos/scripts/build-macos.sh` 生成可安装 DMG / zip（见 `clipnest/release/ocr/`）。
+

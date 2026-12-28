@@ -592,3 +592,102 @@ test('刷新列表只优先识别运行期间新到达的图片，不把历史�
   assert.equal(calls.length, 1);
 });
 
+
+test('图片卡片内嵌译文区域显示入口、翻译中、译文与失败重试，并转义译文内容', () => {
+  const item = { id: 3, kind: 'image', source: '截图', text: '12 KB', meta: '100 × 50 像素', createdAt: 1000,
+    ocr: 'Hello world', ocrDone: true };
+  const desktop = 'window.toolbox={mac:true};window.ClipNestNative={isNative:()=>true};const ITEM=' + JSON.stringify(item) + ';';
+  const offItem = JSON.stringify({...item, ocr: '', ocrDone: false});
+  assert.ok(!readState(null, desktop + 'clipOcrHTML(' + offItem + ')').includes('clip-tr'));
+  // OCR 完成后才出现「翻译」入口，位于原文下方。
+  const idle = readState(null, desktop + 'clipOcrHTML(ITEM)');
+  assert.ok(idle.includes('data-action="translate"') && idle.includes('clip-tr-run'));
+  assert.ok(idle.indexOf('class="clip-ocr-text"') < idle.indexOf('class="clip-tr"'));
+  const pending = readState(null, desktop + 'clipTr.set(3,{state:"pending",text:"",error:"",full:false});clipOcrHTML(ITEM)');
+  assert.ok(pending.includes('data-state="pending"') && pending.includes('正在翻译…'));
+  const done = readState(null, desktop + 'clipTr.set(3,{state:"done",text:"你好 <b>世界</b>",error:"",full:false});clipOcrHTML(ITEM)');
+  assert.ok(done.includes('data-state="done"'));
+  assert.ok(done.includes('你好 &lt;b&gt;世界&lt;/b&gt;'));
+  assert.ok(!done.includes('<b>世界</b>'));
+  assert.ok(done.includes('data-action="copy-translation"') && done.includes('data-action="tr-close"'));
+  assert.ok(done.includes('重新翻译'));
+  // 未展开的短译文不出现「展开全文」；较长的译文可以通过按钮展开或收起。
+  assert.ok(!done.includes('data-action="tr-more"'));
+  const long = readState(null, desktop + 'clipTr.set(3,{state:"done",text:"a\\nb",error:"",full:false});clipOcrHTML(ITEM)');
+  assert.ok(long.includes('data-action="tr-more"') && long.includes('展开全文'));
+  const expanded = readState(null, desktop + 'clipTr.set(3,{state:"done",text:"a\\nb",error:"",full:true});clipOcrHTML(ITEM)');
+  assert.ok(expanded.includes('clip-tr-text expanded') && expanded.includes('收起'));
+  const failed = readState(null, desktop + 'clipTr.set(3,{state:"error",text:"",error:"网络<失败>",full:false});clipOcrHTML(ITEM)');
+  assert.ok(failed.includes('data-state="error"') && failed.includes('翻译失败：网络&lt;失败&gt;') && failed.includes('重试'));
+  // 网页版没有原生翻译能力，不显示译文区域。
+  const web = readState(null, 'CLIP_ITEMS=[{id:3,kind:"image",ocr:"Hi",ocrDone:true}];clipOcrHTML(CLIP_ITEMS[0])');
+  assert.ok(!web.includes('clip-tr'));
+});
+
+test('卡片翻译只发送识别出的文字，成功后写回译文，失败可重试且过期结果被丢弃', async () => {
+  const calls = [];
+  const replies = [];
+  const ctx = {
+    window: {
+      toolbox: {mac: true, active: () => true},
+      ClipNestNative: {
+        isNative: () => true,
+        call(name, args) {
+          if (name === 'translateText') {
+            calls.push(args);
+            return new Promise((resolve, reject) => replies.push({resolve, reject}));
+          }
+          throw new Error('unexpected ' + name);
+        }
+      }
+    },
+    document: {addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }}
+  };
+  runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = showToast = () => {};
+    CLIP_ITEMS = [
+      {id:21, kind:'image', ocr:'第一行\\n第二行', ocrDone:true},
+      {id:22, kind:'image', ocr:'', ocrDone:false}
+    ];
+    this.stateOf = (id) => clipTr.get(id)?.state || '';
+    this.textOf = (id) => clipTr.get(id)?.text || '';
+    this.render = (id) => clipTrHTML(CLIP_ITEMS.find(item => item.id === id));
+    this.run = translateClipItem;`, ctx);
+  // 未识别出文字的图片不会发起翻译请求。
+  await ctx.run(22);
+  assert.equal(calls.length, 0);
+  // 只把按行拆分后的识别文字发给后端，目标语言留空以沿用设置。
+  const first = ctx.run(21);
+  assert.equal(calls.length, 1);
+  assert.equal(JSON.stringify(calls[0].segments), JSON.stringify(['第一行', '第二行']));
+  assert.equal(calls[0].source, null);
+  assert.equal(calls[0].target, null);
+  assert.equal(ctx.stateOf(21), 'pending');
+  assert.ok(ctx.render(21).includes('正在翻译…'));
+  // 翻译进行中再次点击「重新翻译」：较早返回的结果必须被丢弃。
+  const second = ctx.run(21);
+  assert.equal(calls.length, 2);
+  replies[0].resolve({segments: ['旧译文', ''], detectedSource: 'zh-Hans', provider: 'free'});
+  await first;
+  assert.equal(ctx.stateOf(21), 'pending');
+  assert.equal(ctx.textOf(21), '');
+  replies[1].resolve({segments: ['Line one', 'Line two'], detectedSource: 'zh-Hans', provider: 'free'});
+  await second;
+  assert.equal(ctx.stateOf(21), 'done');
+  assert.equal(ctx.textOf(21), 'Line one\nLine two');
+  const html = ctx.render(21);
+  assert.ok(html.includes('Line one\nLine two'));
+  assert.ok(html.includes('data-action="copy-translation"'));
+  // 失败时显示中文错误并保留重试入口。
+  const third = ctx.run(21);
+  replies[2].reject(new Error('翻译请求超时，请检查网络后重试'));
+  await third;
+  assert.equal(ctx.stateOf(21), 'error');
+  assert.ok(ctx.render(21).includes('翻译失败：翻译请求超时，请检查网络后重试'));
+  const retry = ctx.run(21);
+  replies[3].resolve({segments: ['Retry ok', ''], detectedSource: 'zh-Hans', provider: 'free'});
+  await retry;
+  assert.equal(ctx.stateOf(21), 'done');
+  assert.equal(ctx.textOf(21), 'Retry ok\n');
+});
+

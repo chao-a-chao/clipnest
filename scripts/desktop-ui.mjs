@@ -22,8 +22,9 @@ function bridge(mac) {
   const listeners = {};
   const binding = mac ? 'Alt+KeyV' : 'Control+Alt+Space';
   const shot = mac ? 'Meta+Shift+KeyA' : 'Control+Alt+KeyA';
-  window.fixture = {mac,listeners,binding,shot,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
-    pins:[],mainViews:[],closed:0,takeViews:0,launchView:null,ocr:[],
+  const translate = mac ? 'Alt+Shift+KeyA' : 'Control+Alt+KeyT';
+  window.fixture = {mac,listeners,binding,shot,translate,samples:0,queries:0,saved:[],deleted:[],fills:[],copiedText:[],
+    pins:[],mainViews:[],closed:0,takeViews:0,launchView:null,ocr:[],translateSecrets:{},savedTranslate:[],translations:0,
     items:Array.from({length:24},(_,i)=>({
       kind:i%7===2?'image':i%7===4?'link':'text',
       text:i%7===2?'截屏 2026-12-24 15.38.41':i%7===4?'https://github.com/chao-eng/CalmBar':'虚构内容 '+i,
@@ -34,6 +35,13 @@ function bridge(mac) {
       {id:'n1',title:'商家后台（测试）',username:'merchant@test.local',password:'Test@123456',note:'测试环境',mode:'auto',submit:false,updatedAt:2000,lastUsedAt:0},
       {id:'n2',title:'微信开发者工具',username:'dev@test.local',password:'Dev#2026',note:'',mode:'both',submit:true,updatedAt:1000,lastUsedAt:0}
     ]};
+  // 虚构翻译配置与密钥视图：密钥本身不回传给页面，只给出 hasKey 与末四位提示。
+  fixture.translateConfig = {version:1,autoTranslate:false,provider:'free',endpoint:'',model:'',appId:'',source:'auto',target:'auto',timeoutSec:15,defaultMode:'compare'};
+  const translateView = () => {
+    const config = fixture.translateConfig;
+    const secret = fixture.translateSecrets[config.provider];
+    return {...config,hasKey:Boolean(secret),keyHint:secret ? '••••' + secret.slice(-4) : ''};
+  };
   window.__TAURI__ = {
     event:{listen:async(name,fn)=>{listeners[name]=fn;}},
     core:{invoke:async(cmd,args)=>{
@@ -70,9 +78,40 @@ function bridge(mac) {
         case 'set_popup_pinned': fixture.pinned=args.pinned; return;
         case 'set_popup_hold': fixture.hold=args.hold; return;
         case 'get_login_item': return {enabled:false};
-        case 'get_shortcut': return {binding:fixture.binding,shot:fixture.shot};
-        case 'set_shortcut': fixture.binding=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot}});return;
-        case 'set_shot_shortcut': fixture.shot=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot}});return;
+        case 'get_shortcut': return {binding:fixture.binding,shot:fixture.shot,translate:fixture.translate};
+        case 'set_shortcut': fixture.binding=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot,translate:fixture.translate}});return;
+        case 'set_shot_shortcut': fixture.shot=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot,translate:fixture.translate}});return;
+        case 'set_translate_shortcut': fixture.translate=args.binding;listeners['shortcut-changed']({payload:{binding:fixture.binding,shot:fixture.shot,translate:fixture.translate}});return;
+        case 'shot_translate_mode': return false;
+        case 'translate_config_get': return translateView();
+        case 'translate_config_set': {
+          const config = args.config || {};
+          if (!['free','openai','deepl','baidu'].includes(config.provider)) throw Error('不支持的翻译服务');
+          if (config.provider==='openai') {
+            if (!config.endpoint) throw Error('请填写接口地址');
+            if (!/^https:\/\//.test(config.endpoint) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(config.endpoint)) throw Error('接口地址需以 https:// 开头（本机服务可用 http://localhost）');
+            if (!config.model) throw Error('请填写模型名称（例如 deepseek-chat）');
+          }
+          fixture.translateConfig = {...fixture.translateConfig,...config};
+          fixture.savedTranslate.push({...config});
+          return translateView();
+        }
+        case 'translate_secret_set': {
+          if (!['openai','deepl','baidu'].includes(args.provider)) throw Error('该翻译通道不需要密钥');
+          if (!String(args.secret || '').trim()) throw Error('请填写 API Key');
+          fixture.translateSecrets[args.provider] = String(args.secret).trim();
+          return translateView();
+        }
+        case 'translate_secret_clear': delete fixture.translateSecrets[args.provider]; return translateView();
+        case 'translate_test': {
+          const provider = fixture.translateConfig.provider;
+          if (provider !== 'free' && !fixture.translateSecrets[provider]) throw Error('翻译服务鉴权失败，请检查 API Key 是否正确');
+          return {segments:['你好，这是 ClipNest 翻译测试。'],detectedSource:'en',provider};
+        }
+        case 'translate_text': {
+          fixture.translations++;
+          return {segments:(args.segments || []).map(text => '译：' + text),detectedSource:'en',provider:fixture.translateConfig.provider};
+        }
         case 'check_update': return fixture.update ?? null;
         case 'install_update':
           fixture.installVersion = args.version;
@@ -468,6 +507,24 @@ async function exercise() {
     list.scrollTop=list.scrollHeight;
     list.dispatchEvent(new Event('scroll'));
     check(document.querySelectorAll('.clip-card').length>=32,'没有加载下一批历史');
+    // 图片卡片：离线识别完成后出现「翻译」，点按后译文内嵌显示在同一张卡片里。
+    const imageItem={id:900,kind:'image',text:'截屏 2026-12-24',source:'截图',meta:'120 × 60 像素',createdAt:1700000000000,pinned:false,matched:true};
+    fixture.items.push(imageItem);
+    window.CLIP_ITEMS=[imageItem];
+    window.renderClipboard();
+    let translateBtn=null;
+    for(let i=0;i<60 && !translateBtn;i++){ await sleep(25); translateBtn=document.querySelector('#clipList .clip-card .clip-tr [data-action="translate"]'); }
+    check(Boolean(translateBtn),'图片识别完成后卡片内未出现翻译按钮');
+    check(!document.querySelector('#clipList .clip-card .clip-tr-text'),'翻译前不应显示译文');
+    translateBtn.click();
+    let translated='';
+    for(let i=0;i<60 && !translated;i++){ await sleep(25); translated=document.querySelector('#clipList .clip-tr[data-state="done"] .clip-tr-text')?.textContent||''; }
+    check(translated.includes('译：示例识别文字 900') && (fixture.translations||0)>=1,'图片卡片译文缺失 '+translated);
+    check(Boolean(document.querySelector('#clipList .clip-tr [data-action="copy-translation"]')),'译文缺少复制按钮');
+    fixture.items=fixture.items.filter(entry=>entry.id!==900);
+    window.CLIP_ITEMS=saved;
+    window.renderClipboard();
+    await sleep(30);
     key('KeyK',true);
     const before=fixture.queries;
     fixture.listeners['clipboard-changed']({});
@@ -554,6 +611,82 @@ async function exercise() {
     document.querySelector('#shotShortcutRecord').click();
     key('KeyK',true);
     check(fixture.shot===shotMod+'+KeyK' && document.querySelector('#shotShortcutRecord').textContent===shotLabel+'K','截图快捷键按钮未显示新组合');
+    // 截图翻译快捷键录入：成功后按钮与说明同步更新。
+    const translateRow=id=>document.querySelector(id).closest('.setting-row');
+    check(document.querySelector('#translateShortcutRecord').textContent===(fixture.mac?'⌥⇧A':'Ctrl + Alt + T'),'截图翻译快捷键默认值错误');
+    document.querySelector('#translateShortcutRecord').click();
+    key('KeyU',true);
+    check(fixture.translate===shotMod+'+KeyU' && document.querySelector('#translateShortcut').textContent===shotLabel+'U','截图翻译快捷键未更新');
+    document.querySelector('#translateShortcutRecord').click();
+    key('KeyT',true);
+    check(fixture.translate===shotMod+'+KeyT' && document.querySelector('#translateShortcutRecord').textContent===shotLabel+'T','截图翻译快捷键按钮未显示新组合');
+    // 翻译设置：默认免密钥通道，密钥输入与专属字段按服务显隐。
+    check(document.querySelector('#translateProvider').value==='free' && translateRow('#translateSecret').hidden && translateRow('#translateEndpoint').hidden,'免密钥通道不应显示密钥或接口地址');
+    check(!document.querySelector('#translateShortcutHint').classList.contains('error'),'合法快捷键不应显示错误');
+    // 自动翻译开关点按即保存。
+    document.querySelector('#translateAutoToggle').click();
+    await sleep(40);
+    check(fixture.savedTranslate.length===1 && fixture.savedTranslate[0].autoTranslate===true && document.querySelector('#translateAutoToggle').getAttribute('aria-checked')==='true','自动翻译开关未即时保存');
+    check(document.querySelector('#translateAutoToggle').classList.contains('on'),'自动翻译开关缺少开启样式');
+    // 目标语言、显示方式在点按「保存设置」后写入。
+    document.querySelector('#translateTarget').value='en';
+    document.querySelector('#translateDefaultMode').value='translated';
+    document.querySelector('#translateSave').click();
+    await sleep(40);
+    check(fixture.translateConfig.target==='en' && fixture.translateConfig.defaultMode==='translated' && document.querySelector('#translateSaveStatus').textContent.includes('已保存'),'保存翻译设置失败');
+    // 切换到 OpenAI 兼容接口：显示接口地址、模型与密钥，隐藏免密钥说明与百度 APP ID。
+    document.querySelector('#translateProvider').value='openai';
+    document.querySelector('#translateProvider').dispatchEvent(new Event('change'));
+    check(!translateRow('#translateEndpoint').hidden && !translateRow('#translateModel').hidden && !translateRow('#translateSecret').hidden && translateRow('#translateSecret').querySelector('input').disabled===false,'OpenAI 兼容字段未显示');
+    check(translateRow('#translateAppId').hidden && translateRow('#translateProvider').hidden===false && document.querySelector('#translateSettings [data-translate-provider="free"]').hidden,'OpenAI 下不应显示免密钥说明或 APP ID');
+    // 缺少必填项时保存失败并保留原配置。
+    document.querySelector('#translateSave').click();
+    await sleep(40);
+    check(document.querySelector('#translateSaveStatus').textContent.includes('接口地址') && document.querySelector('#translateSaveStatus').classList.contains('error') && fixture.translateConfig.provider==='free','缺少接口地址时未提示或误保存');
+    document.querySelector('#translateEndpoint').value='https://api.deepseek.com/v1';
+    document.querySelector('#translateSave').click();
+    await sleep(40);
+    check(document.querySelector('#translateSaveStatus').textContent.includes('模型名称') && fixture.translateConfig.provider==='free','缺少模型名称时未提示或误保存');
+    // 非法地址（非 https 且非本机）被拒绝。
+    document.querySelector('#translateEndpoint').value='http://example.com/v1';
+    document.querySelector('#translateModel').value='deepseek-chat';
+    document.querySelector('#translateSave').click();
+    await sleep(40);
+    check(document.querySelector('#translateSaveStatus').textContent.includes('https://') && fixture.translateConfig.provider==='free','不安全接口地址未被拒绝');
+    document.querySelector('#translateEndpoint').value='https://api.deepseek.com/v1';
+    // 空密钥不保存，提示先填写。
+    document.querySelector('#translateSecretSave').click();
+    await sleep(30);
+    check(document.querySelector('#translateKeyStatus').textContent.includes('请先填写') && !fixture.translateSecrets.openai,'空密钥不应保存');
+    document.querySelector('#translateSecret').value='sk-test-12345678';
+    document.querySelector('#translateSecretSave').click();
+    await sleep(60);
+    check(fixture.translateSecrets.openai==='sk-test-12345678' && fixture.translateConfig.provider==='openai' && fixture.translateConfig.model==='deepseek-chat','OpenAI 密钥或配置未保存');
+    check(document.querySelector('#translateSecret').value==='' && document.querySelector('#translateKeyStatus').textContent.includes('••••5678'),'密钥保存后未清空输入或未显示末四位提示');
+    check(!document.querySelector('#translateKeyStatus').textContent.includes('sk-test'),'页面泄露了密钥明文');
+    check(!document.querySelector('#translateSecretClear').disabled,'已有密钥时清除按钮应可用');
+    // 测试翻译使用已保存配置并展示示例结果。
+    document.querySelector('#translateTest').click();
+    await sleep(60);
+    check(document.querySelector('#translateTestStatus').textContent.includes('翻译成功') && document.querySelector('#translateTestStatus').textContent.includes('你好') && document.querySelector('#translateTestStatus').classList.contains('ok'),'测试翻译未显示结果');
+    check(!document.querySelector('#translateTest').disabled,'测试完成后按钮未恢复');
+    // 清除密钥后状态恢复，测试翻译失败并显示原因。
+    document.querySelector('#translateSecretClear').click();
+    await sleep(40);
+    check(!fixture.translateSecrets.openai && document.querySelector('#translateKeyStatus').textContent.includes('尚未保存密钥') && document.querySelector('#translateSecretClear').disabled,'清除密钥失败');
+    document.querySelector('#translateTest').click();
+    await sleep(60);
+    check(document.querySelector('#translateTestStatus').textContent.includes('鉴权失败') && document.querySelector('#translateTestStatus').classList.contains('error'),'缺少密钥时测试翻译未提示原因');
+    // 改回免密钥通道后，保存并测试成功，接口地址与模型字段重新隐藏。
+    document.querySelector('#translateProvider').value='free';
+    document.querySelector('#translateProvider').dispatchEvent(new Event('change'));
+    check(translateRow('#translateSecret').hidden && !translateRow('#translateProvider').hidden,'切回免密钥通道后密钥行未隐藏');
+    document.querySelector('#translateSave').click();
+    await sleep(40);
+    check(fixture.translateConfig.provider==='free' && document.querySelector('#translateAutoToggle').getAttribute('aria-checked')==='true','切回免密钥通道未保存或自动翻译开关丢失');
+    document.querySelector('#translateTest').click();
+    await sleep(60);
+    check(document.querySelector('#translateTestStatus').textContent.includes('翻译成功') && document.querySelector('#translateTestStatus').textContent.includes('免密钥通道'),'免密钥通道测试翻译失败');
     check(!fixture.thermal,'未进入温控页就开始读取硬件');
     check(!$('#view-settings [data-nav="thermal"]'),'设置页仍有温控入口');
     if (fixture.mac) {

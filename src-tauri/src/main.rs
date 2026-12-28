@@ -13,6 +13,7 @@ mod shortcut;
 #[cfg(target_os = "macos")]
 mod thermal;
 mod tools;
+mod translate;
 mod update;
 
 #[cfg(target_os = "macos")]

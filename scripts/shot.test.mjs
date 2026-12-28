@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeRect, toolbarPlacement, cropBox, cropView, pinPlacement, resizeRectByHandle, moveRect,
+  normalizeRect, toolbarPlacement, cardPlacement, cropBox, cropView, pinPlacement, resizeRectByHandle, moveRect,
   magnifierPlacement, shapeBox, translateShape, resizeShape, constrainShape, moveLineEndpoint,
   placeTextBox, rotatePoint
 } from '../desktop/shot-geom.mjs';
@@ -149,3 +149,33 @@ test('贴图窗口尺寸与位置限制在屏幕可用区域内', () => {
   assert.equal(tiny.width, 40);
   assert.equal(tiny.height, 40);
 });
+
+test('翻译卡片优先放在选区右侧，放不下时翻到左侧、夹回窗口并避开工具栏', () => {
+  // 右侧空间充足：卡片左缘贴选区右侧 gap，顶部与选区对齐。
+  assert.deepEqual(cardPlacement({ x: 100, y: 120, width: 300, height: 200 }, 1200, 800, 320, 240, null),
+    { x: 408, y: 120 });
+  // 右侧放不下，左侧放得下：翻到选区左侧。
+  assert.deepEqual(cardPlacement({ x: 760, y: 120, width: 300, height: 200 }, 1200, 800, 320, 240, null),
+    { x: 432, y: 120 });
+  // 两侧都放不下：选空间较大的一侧（这里左侧 400px > 右侧 120px）并夹回窗口内。
+  const wide = cardPlacement({ x: 460, y: 100, width: 612, height: 200 }, 1200, 800, 400, 240, null);
+  assert.equal(wide.x, 52);
+  assert.ok(wide.y >= 8);
+  // 靠近底部时竖直方向夹在窗口内。
+  const low = cardPlacement({ x: 100, y: 700, width: 200, height: 80 }, 1200, 800, 320, 240, null);
+  assert.deepEqual(low, { x: 308, y: 552 });
+  // 工具栏在选区下方且与卡片重叠时，先尝试把卡片挪到工具栏下方；下方空间不足则挪到上方。
+  const bar = { x: 100, y: 328, width: 520, height: 40 };
+  const moved = cardPlacement({ x: 100, y: 120, width: 300, height: 200 }, 1200, 800, 320, 240, bar);
+  assert.equal(moved.x, 408);
+  assert.equal(moved.y, 376);
+  const raised = cardPlacement({ x: 100, y: 120, width: 300, height: 200 }, 1200, 560, 320, 240, bar);
+  assert.equal(raised.y, 80);
+  // 上方放不下时改放工具栏下方，并仍留在窗口内。
+  const tallBar = { x: 100, y: 70, width: 520, height: 40 };
+  const lowered = cardPlacement({ x: 100, y: 20, width: 300, height: 40 }, 1200, 800, 320, 240, tallBar);
+  assert.equal(lowered.y, 118);
+  const bottom = cardPlacement({ x: 100, y: 20, width: 300, height: 40 }, 1200, 300, 320, 240, { x: 100, y: 70, width: 520, height: 40 });
+  assert.ok(bottom.y >= 8 && bottom.y + 240 <= 292);
+});
+

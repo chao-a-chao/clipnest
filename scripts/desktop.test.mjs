@@ -54,7 +54,11 @@ test('桌面包不包含保险箱示例、模拟填充入口和演示脚本', as
     'noteMode','noteSubmit','noteFill','noteDelete','noteNew','noteFolder',
     'view-hardware','view-fan','popupFoot','popupSettings','popupQuit','quickFoot','quickPinKey',
     'hardwareTitle','fanTitle','popupDevice','hwTemps','popupFanEditor','popupFanApply','popupFanAuto',
-    'shotStart','shotShortcut','shotShortcutRecord','shotShortcutHint','shotPermissionRow','shotPermission','shotPermissionStatus'])assert.ok(page.includes('id="'+id+'"'),'desktop page missing '+id);
+    'shotStart','shotShortcut','shotShortcutRecord','shotShortcutHint','shotPermissionRow','shotPermission','shotPermissionStatus',
+    'translateShortcut','translateShortcutRecord','translateShortcutHint','translateAutoToggle','translateTarget','translateDefaultMode',
+    'translateProvider','translateEndpoint','translateModel','translateAppId','translateSecret','translateSecretSave','translateSecretClear',
+    'translateKeyStatus','translateSave','translateTest','translateSaveStatus','translateTestStatus'])
+    assert.ok(page.includes('id="'+id+'"'),'desktop page missing '+id);
   assert.ok(page.includes('src="popup.js"') && page.includes('src="notes.js"'));
   assert.ok(page.includes('data-nav="notes"') && page.includes('data-tab="notes"'));
   assert.ok(page.includes('data-tab="hardware"') && page.includes('data-tab="fan"'));
@@ -90,8 +94,11 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
   const capture=await readFile(new URL('../build/desktop/capture.html',import.meta.url),'utf8');
   for(const id of ['shot','annot','shade','sel','selSize','shapeSel','magnifier','magCanvas','magPos','magColor','magSize',
     'hint','bar','shotTools','toolColor','toolWidth','colorPop','widthPop','shotColors','shotWidths',
-    'shotUndo','shotRedo','shotPin','shotDone','shotSave','shotCopy','shotCancel','textInput','toast'])
+    'shotUndo','shotRedo','shotPin','shotDone','shotSave','shotCopy','shotCancel','textInput','toast',
+    'shotTranslate','trCard','trBody','trStatus','trCopy','trCopySource','trRetry','trModeCompare','trModeTranslated','trClose'])
     assert.ok(capture.includes('id="'+id+'"'),'capture.html missing '+id);
+  // 截图翻译结果卡片：对照与仅译文切换、加载占位、错误与禁用样式。
+  assert.ok(capture.includes('data-tr-mode="compare"') && capture.includes('data-tr-mode="translated"'),'capture.html missing translate mode buttons');
   // Snipaste 式标注：不再有独立的选择工具，任何绘制工具下都可悬停/点击选中已有标注。
   for(const tool of ['rect','ellipse','line','arrow','pen','marker','text','mosaic','blur','eraser'])
     assert.ok(capture.includes('data-tool="'+tool+'"'),'capture.html missing tool '+tool);
@@ -102,8 +109,12 @@ test('截图页面与资源齐全，就地标注工具栏、放大镜和贴图�
   assert.ok(!capture.includes('editor.js'),'capture.html should not reference a separate editor page');
   const captureScript=await readFile(new URL('../build/desktop/capture.js',import.meta.url),'utf8');
   for(const call of ['shotSource','shotOverlayReady','shotCopy','shotSave','shotPin','shotCancel',
-    'shotEditState','shotEditDone','shotEditCancel'])
+    'shotEditState','shotEditDone','shotEditCancel','shotOcr','shotTranslate','shotTranslateMode','translateConfigGet','cardPlacement','exportRawPng'])
     assert.ok(captureScript.includes(call),'capture.js missing '+call);
+  // Ctrl+T 触发翻译，Esc 先关闭翻译卡片；卡片内的点击、双击与滚轮不干扰选区操作。
+  assert.ok(captureScript.includes("event.ctrlKey && !event.metaKey && key === 't'"),'capture.js missing Ctrl+T translate shortcut');
+  assert.ok(captureScript.includes('if (trOpen) {') && captureScript.includes('closeTrCard();'),'capture.js Esc should close translate card first');
+  assert.ok(captureScript.includes("target?.closest('#trCard')"),'capture.js should ignore translate card clicks');
   assert.ok(!captureScript.includes('shotOpenEditor'),'capture.js should annotate in place');
   assert.ok(!captureScript.includes("'select'"),'capture.js should not reference the removed select tool');
   assert.ok(captureScript.includes("tool === 'text' && shapes[index].type === 'text'"),'capture.js text tool should edit existing text on click');
@@ -159,3 +170,45 @@ test('原生层提供贴图编辑、关闭全部贴图与托盘兜底', async ()
   assert.ok(pinFn.includes('origin_main.store(false'),'shot_pin should cancel main window restore');
   assert.ok(pinFn.includes('Clipboard::write(Content::Image(bytes), crate::WriteMode::Record)'),'shot_pin should copy the pinned image to clipboard');
 });
+
+test('截图翻译后端：快捷键、托盘信号、命令注册与设置页接线齐全', async ()=>{
+  const shot=await readFile(new URL('../src-tauri/src/shot.rs',import.meta.url),'utf8');
+  for(const fn of ['fn shot_ocr','fn shot_translate','pub fn shot_translate_mode','pub fn set_translate_mode'])
+    assert.ok(shot.includes(fn),'shot.rs missing '+fn);
+  assert.ok(shot.includes('screenshot_capture(app: AppHandle, translate: Option<bool>)') && shot.includes('crate::platform_ocr::recognize'),'shot.rs missing translate-mode capture or local OCR');
+  const shortcut=await readFile(new URL('../src-tauri/src/shortcut.rs',import.meta.url),'utf8');
+  for(const token of ['const TRANSLATE:', 'TRANSLATE_FALLBACKS', 'set_translate_shortcut', 'translate-shortcut:', 'translate_error', 'const SHOT_FALLBACKS'])
+    assert.ok(shortcut.includes(token),'shortcut.rs missing '+token);
+  assert.ok(shortcut.includes('shot_shortcuts_are_distinct'),'shortcut.rs missing cross-platform distinct-shortcut test');
+  const panel=await readFile(new URL('../src-tauri/src/panel.rs',import.meta.url),'utf8');
+  for(const cmd of ['set_translate_shortcut','translate_config_get','translate_config_set','translate_secret_set','translate_secret_clear','translate_text','translate_test','shot_translate_mode','shot_ocr','shot_translate','Signal::ScreenshotTranslate','CLIPNEST_SCREENSHOT_TRANSLATE'])
+    assert.ok(panel.includes(cmd),'panel.rs missing '+cmd);
+  const translate=await readFile(new URL('../src-tauri/src/translate.rs',import.meta.url),'utf8');
+  for(const token of ['fn translate_text','fn translate_config_set','fn translate_secret_set','fn translate_secret_clear','translate.json','translate-secrets.json','MAX_SEGMENTS','MAX_TOTAL_CHARS','translate.googleapis.com','api.mymemory.translated.net','chat/completions','api-free.deepl.com','fanyi-api.baidu.com'])
+    assert.ok(translate.includes(token),'translate.rs missing '+token);
+  // 密钥只保存在独立文件里，配置视图不回传密钥本身。
+  const view=translate.match(/pub struct ConfigView \{[\s\S]*?\n\}/)?.[0]||'';
+  assert.ok(!/\bsecret\b|api_key/.test(view.replace('has_key','').replace('key_hint','')),'ConfigView should not expose the secret');
+  for(const provider of ['openai','deepl','baidu'])assert.ok(translate.includes('"'+provider+'"'),'translate.rs missing provider '+provider);
+  const main=await readFile(new URL('../src-tauri/src/main.rs',import.meta.url),'utf8');
+  assert.ok(main.includes('mod translate;'),'main.rs missing translate module');
+  const resident=await readFile(new URL('../src-tauri/src/resident.rs',import.meta.url),'utf8');
+  assert.ok(resident.includes('ScreenshotTranslate') && resident.includes('translate-shortcut:'),'resident.rs missing translate signal handling');
+  const tray=await readFile(new URL('../src-tauri/src/tray.rs',import.meta.url),'utf8');
+  assert.ok(tray.includes('截图翻译') && tray.includes('shotTranslate:'),'tray.rs missing screenshot translate item');
+  const winTray=await readFile(new URL('../src-tauri/src/windows_tray.rs',import.meta.url),'utf8');
+  assert.ok(winTray.includes('截图翻译') && winTray.includes('screenshot-translate'),'windows_tray.rs missing screenshot translate item');
+  const desktop=await readFile(new URL('../build/desktop/desktop.mjs',import.meta.url),'utf8');
+  for(const token of ['translateConfigGet','translateConfigSet','translateSecretSet','translateSecretClear','translateTest','setTranslateShortcut',"recording = 'translate'",'translateError','applyTranslateProviderUI','collectTranslateConfig'])
+    assert.ok(desktop.includes(token),'desktop.mjs missing '+token);
+  const clipboard=await readFile(new URL('../build/desktop/clipboard.js',import.meta.url),'utf8');
+  for(const token of ['translateClipItem','clipTrHTML','copy-translation','tr-more','clipTrKey','translateText'])
+    assert.ok(clipboard.includes(token),'clipboard.js missing '+token);
+  const shotCss=await readFile(new URL('../build/desktop/shot.css',import.meta.url),'utf8');
+  for(const rule of ['.tr-card', '.tr-modes', '.tr-body', '.tr-foot', '.tr-error', '.tr-placeholder'])
+    assert.ok(shotCss.includes(rule),'shot.css missing '+rule);
+  const desktopCss=await readFile(new URL('../build/desktop/desktop.css',import.meta.url),'utf8');
+  for(const rule of ['.clip-tr', '.setting-input', '.setting-row[hidden]'])
+    assert.ok(desktopCss.includes(rule),'desktop.css missing '+rule);
+});
+

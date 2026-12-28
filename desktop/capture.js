@@ -5,7 +5,7 @@
 // 直线 / 箭头可拖端点，文字可双击再编辑、拖动上方圆点旋转、拖四角缩放字号；
 // 选中后修改颜色或粗细直接作用于该标注，Delete 删除，方向键微调，全部操作可撤销重做。
 import {
-  normalizeRect, toolbarPlacement, cropView, pinPlacement, resizeRectByHandle, moveRect,
+  normalizeRect, toolbarPlacement, cardPlacement, cropView, pinPlacement, resizeRectByHandle, moveRect,
   magnifierPlacement, shapeBox, translateShape, resizeShape, constrainShape, moveLineEndpoint,
   placeTextBox
 } from './shot-geom.mjs';
@@ -35,6 +35,13 @@ const colorPop = $('#colorPop');
 const widthPop = $('#widthPop');
 const colorDot = $('#colorDot');
 const widthDot = $('#widthDot');
+const trCard = $('#trCard');
+const trBody = $('#trBody');
+const trStatus = $('#trStatus');
+const trCopy = $('#trCopy');
+const trCopySource = $('#trCopySource');
+const trRetry = $('#trRetry');
+const trButton = $('#shotTranslate');
 
 const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif';
 const MIN_SIZE = 4;
@@ -71,6 +78,21 @@ let ratio = 1;
 let naturalW = 0;
 let naturalH = 0;
 let lastPointer = { x: 0, y: 0 };
+// 截图翻译状态：trOpen 卡片是否显示，trAuto 设置里的自动翻译，trMode 本次是否以翻译模式打开，
+// trState: idle | ocr | translate | done | empty | error，trSeq 用于丢弃旧选区或已关闭卡片的在途结果。
+let trOpen = false;
+let trAuto = false;
+let trTarget = 'auto';
+let trMode = false;
+let trCardMode = 'compare';
+let trSeq = 0;
+let trTimer = null;
+let trState = 'idle';
+let trSourceText = '';
+let trTargetText = '';
+let trDetected = '';
+let trProvider = '';
+let trError = '';
 
 const baseCanvas = document.createElement('canvas');
 const mosaicFull = document.createElement('canvas');
@@ -327,6 +349,196 @@ function placeBar() {
   const place = toolbarPlacement(rect, window.innerWidth, window.innerHeight, barW, barH);
   bar.style.left = place.x + 'px';
   bar.style.top = place.y + 'px';
+  positionTrCard();
+}
+
+/* ---------- 截图翻译：选区离线 OCR 后在线翻译，结果卡片贴在选区旁 ---------- */
+const TR_LANGS = { 'zh-Hans': '简体中文', 'zh-Hant': '繁体中文', en: '英语', ja: '日语', ko: '韩语', fr: '法语', de: '德语', es: '西班牙语', ru: '俄语' };
+const TR_PROVIDERS = { free: '免密钥通道', openai: 'OpenAI 兼容', deepl: 'DeepL', baidu: '百度翻译' };
+
+function trEscape(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+}
+
+function trLangLabel(code) {
+  return code ? (TR_LANGS[code] || code) : '';
+}
+
+/** 取消尚未触发的自动翻译定时器。 */
+function cancelTrTimer() {
+  if (trTimer) {
+    clearTimeout(trTimer);
+    trTimer = null;
+  }
+}
+
+/** 把翻译卡片放到选区旁并避开工具栏；选区移动、缩放或卡片内容变化后重新定位。 */
+function positionTrCard() {
+  if (!trOpen || !rect) return;
+  const barW = bar.offsetWidth;
+  const barH = bar.offsetHeight;
+  const barPlace = toolbarPlacement(rect, window.innerWidth, window.innerHeight, barW, barH);
+  const barRect = bar.classList.contains('hidden') ? null : { x: barPlace.x, y: barPlace.y, width: barW, height: barH };
+  const cardW = trCard.offsetWidth || 340;
+  const cardH = trCard.offsetHeight || 220;
+  const place = cardPlacement(rect, window.innerWidth, window.innerHeight, cardW, cardH, barRect);
+  trCard.style.left = place.x + 'px';
+  trCard.style.top = place.y + 'px';
+}
+
+/** 按当前状态重绘翻译卡片：原文与译文分块显示，仅译文模式隐藏原文。 */
+function renderTr() {
+  trButton.setAttribute('aria-pressed', trOpen ? 'true' : 'false');
+  if (!trOpen) {
+    trCard.classList.add('hidden');
+    return;
+  }
+  trCard.classList.remove('hidden');
+  trCard.dataset.state = trState;
+  trCard.dataset.mode = trCardMode;
+  $('#trModeCompare').setAttribute('aria-pressed', String(trCardMode === 'compare'));
+  $('#trModeTranslated').setAttribute('aria-pressed', String(trCardMode === 'translated'));
+  let html = '';
+  if (trSourceText) {
+    const lang = trState === 'done' && trDetected ? ' · ' + trEscape(trLangLabel(trDetected)) : '';
+    html += `<div class="tr-block tr-src"><div class="tr-label">原文${lang}</div><div class="tr-text">${trEscape(trSourceText)}</div></div>`;
+  }
+  if (trState === 'ocr') {
+    html += '<div class="tr-block tr-dst"><div class="tr-label">译文</div><div class="tr-text tr-placeholder">正在识别选区中的文字…</div></div>';
+  } else if (trState === 'empty') {
+    html += '<div class="tr-block tr-dst"><div class="tr-text tr-placeholder">未在选区中识别到文字</div></div>';
+  } else if (trState === 'translate') {
+    html += '<div class="tr-block tr-dst"><div class="tr-label">译文</div><div class="tr-text tr-placeholder">正在翻译…</div></div>';
+  } else if (trState === 'error') {
+    html += `<div class="tr-block tr-dst"><div class="tr-label">译文</div><div class="tr-text tr-error">${trEscape(trError || '翻译失败，请稍后重试')}</div></div>`;
+  } else if (trState === 'done') {
+    html += `<div class="tr-block tr-dst"><div class="tr-label">译文</div><div class="tr-text tr-result">${trEscape(trTargetText)}</div></div>`;
+  }
+  trBody.innerHTML = html;
+  trBody.scrollTop = 0;
+  let status = '';
+  if (trState === 'done') {
+    const provider = TR_PROVIDERS[trProvider] || '';
+    status = '已翻译' + (provider ? ' · ' + provider : '');
+  } else if (trState === 'error') status = '翻译未完成';
+  trStatus.textContent = status;
+  const pending = trState === 'ocr' || trState === 'translate';
+  trCopy.disabled = trState !== 'done' || !trTargetText.trim();
+  trCopySource.disabled = !trSourceText.trim();
+  trRetry.disabled = pending || busy;
+  positionTrCard();
+}
+
+/** 关闭翻译卡片并使其在途结果失效；保留本次截图的翻译模式，重新框选后会再次自动翻译。 */
+function closeTrCard() {
+  cancelTrTimer();
+  const wasOpen = trOpen;
+  trOpen = false;
+  trSeq += 1;
+  trState = 'idle';
+  renderTr();
+  return wasOpen;
+}
+
+/** 新选区或重新框选时清空翻译状态并关闭卡片。 */
+function resetTr() {
+  cancelTrTimer();
+  trSeq += 1;
+  trOpen = false;
+  trState = 'idle';
+  trSourceText = '';
+  trTargetText = '';
+  trDetected = '';
+  trProvider = '';
+  trError = '';
+  trCard.classList.add('hidden');
+  trButton.setAttribute('aria-pressed', 'false');
+}
+
+/** 把识别文字按行拆成片段；超过后端 80 段上限时把剩余行合并到第 80 段，避免丢字。 */
+function trSegments(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length <= 80) return lines;
+  return [...lines.slice(0, 79), lines.slice(79).join('\n')];
+}
+
+/** 复制原文或译文；剪贴板接口不可用时退回选区复制。 */
+async function copyTrText(text, label) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    area.remove();
+    if (!ok) { showToast('复制失败，请手动选择文字复制'); return; }
+  }
+  showToast(label);
+}
+
+/** 对当前选区执行离线 OCR 并翻译：原文先显示，译文返回后替换占位；过期结果会被丢弃。 */
+async function runTranslate() {
+  if (!ready || editing || phase !== 'ready' || !rect || busy) return;
+  cancelTrTimer();
+  const seq = ++trSeq;
+  trOpen = true;
+  trState = 'ocr';
+  trSourceText = '';
+  trTargetText = '';
+  trDetected = '';
+  trProvider = '';
+  trError = '';
+  renderTr();
+  let text;
+  try {
+    text = await native.call('shotOcr', { dataUrl: exportRawPng() });
+  } catch (error) {
+    if (seq !== trSeq || !trOpen) return;
+    trState = 'error';
+    trError = (error && error.message) || '文字识别失败，请稍后重试';
+    renderTr();
+    return;
+  }
+  if (seq !== trSeq || !trOpen || phase !== 'ready') return;
+  trSourceText = typeof text === 'string' ? text.trim() : '';
+  if (!trSourceText) {
+    trState = 'empty';
+    renderTr();
+    return;
+  }
+  trState = 'translate';
+  renderTr();
+  try {
+    const result = await native.call('shotTranslate', { segments: trSegments(trSourceText), source: 'auto', target: trTarget });
+    if (seq !== trSeq || !trOpen) return;
+    const translated = Array.isArray(result?.segments) ? result.segments.join('\n') : '';
+    if (!translated.trim()) throw new Error('翻译服务没有返回译文');
+    trTargetText = translated;
+    trDetected = result?.detectedSource || '';
+    trProvider = result?.provider || '';
+    trState = 'done';
+  } catch (error) {
+    if (seq !== trSeq || !trOpen) return;
+    trState = 'error';
+    trError = (error && error.message) || '翻译失败，请稍后重试';
+  }
+  renderTr();
+}
+
+/** 进入选区后按设置或翻译模式自动开始翻译；延迟片刻等待选区稳定。 */
+function scheduleAutoTranslate() {
+  cancelTrTimer();
+  if (editing || !(trAuto || trMode)) return;
+  trTimer = setTimeout(() => {
+    trTimer = null;
+    if (phase === 'ready' && rect && !trOpen && ready && !busy) runTranslate();
+  }, 240);
 }
 
 function closePops() {
@@ -345,6 +557,9 @@ function updateButtons() {
   $('#shotSave').disabled = !hasSelection;
   $('#shotPin').disabled = !hasSelection || editing;
   $('#shotDone').disabled = !hasSelection || !editing;
+  trCopy.disabled = busy || trState !== 'done' || !trTargetText.trim();
+  trCopySource.disabled = busy || !trSourceText.trim();
+  trRetry.disabled = busy || trState === 'ocr' || trState === 'translate';
 }
 
 function snapshot() {
@@ -855,11 +1070,14 @@ function enterReady() {
   renderAnnotations();
   updateButtons();
   showMagnifier(false);
+  scheduleAutoTranslate();
 }
 
 function resetSelection() {
   if (editing) return;
   cancelText();
+  resetTr();
+  cancelTrTimer();
   phase = 'idle';
   rect = null;
   drag = null;
@@ -889,6 +1107,16 @@ function exportPng() {
   const octx = out.getContext('2d');
   octx.drawImage(baseCanvas, box.sx, box.sy, box.sw, box.sh, 0, 0, box.sw, box.sh);
   octx.drawImage(annot, box.sx, box.sy, box.sw, box.sh, 0, 0, box.sw, box.sh);
+  return out.toDataURL('image/png');
+}
+
+/** 把选区原图（不含标注）裁剪为 PNG data URL，供离线 OCR 使用；图片不会离开本机。 */
+function exportRawPng() {
+  const box = cropView(rect, view, naturalW, naturalH);
+  const out = document.createElement('canvas');
+  out.width = box.sw;
+  out.height = box.sh;
+  out.getContext('2d').drawImage(baseCanvas, box.sx, box.sy, box.sw, box.sh, 0, 0, box.sw, box.sh);
   return out.toDataURL('image/png');
 }
 
@@ -1026,6 +1254,7 @@ window.addEventListener('mousedown', (event) => {
   if (!ready) return;
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('#textInput')) return;
+  if (target?.closest('#trCard')) return;
   if (pendingText) {
     commitText();
     return;
@@ -1132,6 +1361,14 @@ window.addEventListener('mousemove', (event) => {
     return;
   }
   const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('#trCard')) {
+    if (hoverIndex !== -1) {
+      hoverIndex = -1;
+      syncShapeBox();
+      document.body.dataset.hover = '';
+    }
+    return;
+  }
   if (phase !== 'ready' && !target?.closest('#bar')) {
     showMagnifier(true, point, null);
     return;
@@ -1176,7 +1413,7 @@ window.addEventListener('mouseup', (event) => {
 window.addEventListener('dblclick', (event) => {
   if (busy || !ready || phase !== 'ready') return;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('#bar') || target?.closest('#textInput') || target?.closest('#shapeSel')) return;
+  if (target?.closest('#bar') || target?.closest('#textInput') || target?.closest('#shapeSel') || target?.closest('#trCard')) return;
   const point = { x: event.clientX, y: event.clientY };
   if (!inside(point)) return;
   const index = hitShape(point);
@@ -1191,9 +1428,11 @@ window.addEventListener('dblclick', (event) => {
 });
 
 window.addEventListener('contextmenu', (event) => {
+  const target = event.target instanceof Element ? event.target : null;
+  // 翻译卡片内保留系统右键菜单，方便复制或搜索译文。
+  if (target?.closest('#trCard')) return;
   event.preventDefault();
   if (!ready) return;
-  const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('#bar') || target?.closest('#textInput')) return;
   if (pendingText) {
     commitText();
@@ -1258,6 +1497,12 @@ window.addEventListener('keydown', (event) => {
     savePng();
     return;
   }
+  // Ctrl+T（macOS 上 Cmd+T 仍是贴图）翻译选区文字；F3 或 Cmd/Ctrl+T 贴图。
+  if (event.ctrlKey && !event.metaKey && key === 't') {
+    event.preventDefault();
+    runTranslate();
+    return;
+  }
   if ((mod && key === 't') || event.key === 'F3') {
     if (editing) return;
     event.preventDefault();
@@ -1276,6 +1521,11 @@ window.addEventListener('keydown', (event) => {
       shapeDrag = null;
       renderAnnotations();
       syncShapeBox();
+      return;
+    }
+    // Esc 先关闭翻译卡片，再按一次才取消本次截图。
+    if (trOpen) {
+      closeTrCard();
       return;
     }
     cancelAll();
@@ -1394,6 +1644,23 @@ $('#shotDone').onclick = doneEdit;
 $('#shotSave').onclick = savePng;
 $('#shotPin').onclick = pinNow;
 $('#shotCancel').onclick = cancelAll;
+trButton.onclick = () => {
+  runTranslate();
+};
+$('#trClose').onclick = () => {
+  closeTrCard();
+};
+$$('#trCard [data-tr-mode]').forEach((button) => {
+  button.onclick = () => {
+    trCardMode = button.dataset.trMode === 'translated' ? 'translated' : 'compare';
+    renderTr();
+  };
+});
+trCopy.onclick = () => copyTrText(trTargetText, '已复制译文');
+trCopySource.onclick = () => copyTrText(trSourceText, '已复制原文');
+trRetry.onclick = () => {
+  runTranslate();
+};
 
 /** 等待原生层提供截图并解码完成后再显示窗口，避免出现白屏或未着色的选区。 */
 async function start() {
@@ -1408,6 +1675,15 @@ async function start() {
     await img.decode();
     naturalW = img.naturalWidth;
     naturalH = img.naturalHeight;
+    // 翻译偏好读取失败不能阻塞截图，退回默认值继续。
+    const [config, mode] = editing ? [null, false] : await Promise.all([
+      native.call('translateConfigGet').catch(() => null),
+      native.call('shotTranslateMode').catch(() => false)
+    ]);
+    trAuto = Boolean(config?.autoTranslate);
+    trTarget = typeof config?.target === 'string' && config.target ? config.target : 'auto';
+    trCardMode = config?.defaultMode === 'translated' ? 'translated' : 'compare';
+    trMode = !editing && Boolean(mode);
     if (editing) {
       // 贴图编辑：图片居中显示，四周留出工具栏空间，选区固定为整张图片。
       const maxW = Math.max(120, window.innerWidth - 96);

@@ -65,6 +65,9 @@ async function refreshClipboard() {
           }
           CLIP_ITEMS.push(existing);
         }
+        // 记录消失后其译文状态也一并清理，避免长期运行后残留。
+        const alive = new Set(CLIP_ITEMS.map((item) => item.id));
+        for (const id of clipTr.keys()) if (!alive.has(id)) clipTr.delete(id);
         // 运行期间新到达的图片立即优先识别，即使被当前搜索/筛选暂时隐藏；历史图片只识别当前渲染到的部分，
         // 避免首次打开时把整库旧截图排进队列，拖慢刚复制的新截图。
         if (clipOcrEnabled() && known) {
@@ -346,7 +349,7 @@ function clipOcrState(item) {
 /** 用于判断卡片内的 OCR 区域是否需要重绘，避免刷新列表时重置用户展开状态。 */
 function clipOcrKey(item) {
   const text = item.ocr || '';
-  return [clipOcrState(item), text.length, text.slice(0, 24), ocrErrors.get(item.id) || ''].join('|');
+  return [clipOcrState(item), text.length, text.slice(0, 24), ocrErrors.get(item.id) || '', clipTrKey(item)].join('|');
 }
 
 /** 生成图片卡片内嵌的 OCR 文本、识别中、空结果或失败重试提示。 */
@@ -380,7 +383,7 @@ function clipOcrInnerHTML(item) {
 function clipOcrHTML(item) {
   const state = clipOcrState(item);
   if (state === 'off') return '';
-  return `<div class="clip-ocr" data-state="${state}" data-key="${esc(clipOcrKey(item))}">${clipOcrInnerHTML(item)}</div>`;
+  return `<div class="clip-ocr" data-state="${state}" data-key="${esc(clipOcrKey(item))}">${clipOcrInnerHTML(item)}${clipTrHTML(item)}</div>`;
 }
 
 /** 把记录最新的 OCR 状态同步到已有卡片，并更新卡片底部按钮文字与禁用状态。 */
@@ -395,7 +398,7 @@ function syncClipOcr(card, item) {
     } else if (block.dataset.key !== key || block.dataset.state !== state) {
       block.dataset.state = state;
       block.dataset.key = key;
-      block.innerHTML = clipOcrInnerHTML(item);
+      block.innerHTML = clipOcrInnerHTML(item) + clipTrHTML(item);
     }
   }
   const button = $('.clip-actions [data-action="ocr"]', card);
@@ -418,12 +421,16 @@ function refreshClipOcrCard(id) {
 async function runClipOcr(id, force = false) {
   ocrQueued.add(id);
   ocrErrors.delete(id);
+  // 重新识别会改变原文，旧的译文不再对应，一并清掉等待用户重新翻译。
+  if (force) clipTr.delete(id);
   refreshClipOcrCard(id);
   try {
     const text = await window.ClipNestNative.call('clipboardOcr', { id, force: Boolean(force) });
     const item = CLIP_ITEMS.find((entry) => entry.id === id);
     if (item) {
-      item.ocr = typeof text === 'string' ? text : '';
+      const next = typeof text === 'string' ? text : '';
+      if (item.ocr !== next) clipTr.delete(id);
+      item.ocr = next;
       item.ocrDone = true;
     }
     ocrErrors.delete(id);
@@ -495,6 +502,117 @@ async function copyRecognizedText(text) {
     area.remove();
   }
   showToast('已复制识别出的文字');
+}
+
+/* ---------- 卡片翻译：OCR 完成后翻译并在卡片内显示译文，只发送识别出的文字 ---------- */
+const clipTr = new Map();
+let clipTrSeq = 0;
+
+/** 当前记录应展示的译文区域状态：idle 未翻译、pending 翻译中、done 已出译文、error 失败。 */
+function clipTrState(item) {
+  if (!clipOcrEnabled() || item.kind !== 'image' || !item.ocrDone || !item.ocr || !item.ocr.trim()) return 'off';
+  const entry = clipTr.get(item.id);
+  return entry ? entry.state : 'idle';
+}
+
+/** 译文区域的重绘签名：状态、译文、错误或展开状态变化时才重建该区域。 */
+function clipTrKey(item) {
+  const entry = clipTr.get(item.id);
+  if (!entry) return '';
+  return [entry.state, entry.full ? 1 : 0, (entry.text || '').length, (entry.text || '').slice(0, 16), entry.error || ''].join('|');
+}
+
+/** 生成卡片内嵌的译文区域：未翻译显示入口，翻译中显示进度，成功后显示译文及复制、重新翻译、展开/收起操作。 */
+function clipTrHTML(item) {
+  const state = clipTrState(item);
+  if (state === 'off') return '';
+  const entry = clipTr.get(item.id) || {};
+  const id = item.id;
+  if (state === 'pending') {
+    return `<div class="clip-tr" data-state="pending">
+      <div class="clip-tr-head"><span class="clip-tr-label">译文</span><span class="clip-tr-status">正在翻译…</span></div>
+    </div>`;
+  }
+  if (state === 'error') {
+    return `<div class="clip-tr" data-state="error">
+      <div class="clip-tr-head">
+        <span class="clip-tr-label">译文</span>
+        <span class="clip-tr-actions">
+          <button class="text-btn" type="button" data-action="translate" data-id="${id}">重试</button>
+          <button class="text-btn" type="button" data-action="tr-close" data-id="${id}">关闭</button>
+        </span>
+      </div>
+      <div class="clip-tr-status">翻译失败：${esc(entry.error || '请稍后重试')}</div>
+    </div>`;
+  }
+  if (state === 'idle') {
+    return `<div class="clip-tr" data-state="idle">
+      <div class="clip-tr-head">
+        <span class="clip-tr-label">译文</span>
+        <button class="text-btn clip-tr-run" type="button" data-action="translate" data-id="${id}">${icon('translate', 'icon-12')}翻译</button>
+      </div>
+    </div>`;
+  }
+  const text = entry.text || '';
+  const long = text.length > 140 || text.includes('\n');
+  return `<div class="clip-tr" data-state="done">
+    <div class="clip-tr-head">
+      <span class="clip-tr-label">译文</span>
+      <span class="clip-tr-actions">
+        <button class="text-btn" type="button" data-action="copy-translation" data-id="${id}">复制译文</button>
+        <button class="text-btn" type="button" data-action="translate" data-id="${id}">重新翻译</button>
+        <button class="text-btn" type="button" data-action="tr-close" data-id="${id}">关闭</button>
+      </span>
+    </div>
+    <div class="clip-tr-text${entry.full ? ' expanded' : ''}">${esc(text)}</div>
+    ${long ? `<button class="text-btn clip-ocr-more" type="button" data-action="tr-more" data-id="${id}">${entry.full ? '收起' : '展开全文'}</button>` : ''}
+  </div>`;
+}
+
+/** 翻译图片识别出的文字并写入卡片译文区域；不传目标语言，沿用设置页配置（自动时中英互译）。 */
+async function translateClipItem(id) {
+  const item = CLIP_ITEMS.find((entry) => entry.id === id);
+  if (!item || !clipOcrEnabled()) { showToast('此功能需要在桌面版中使用'); return; }
+  if (ocrQueued.has(id)) { showToast('正在识别图片中的文字…'); return; }
+  const text = item.ocr || '';
+  if (!item.ocrDone || !text.trim()) { showToast('请先识别图片中的文字'); return; }
+  const previous = clipTr.get(id);
+  const entry = { state: 'pending', text: '', error: '', full: previous?.full || false, seq: ++clipTrSeq };
+  clipTr.set(id, entry);
+  refreshClipOcrCard(id);
+  try {
+    const result = await window.ClipNestNative.call('translateText', {
+      segments: text.split('\n'),
+      source: null,
+      target: null,
+    });
+    if (clipTr.get(id) !== entry) return;
+    const translated = Array.isArray(result?.segments) ? result.segments.join('\n') : '';
+    if (!translated.trim()) throw new Error('翻译服务没有返回译文');
+    entry.state = 'done';
+    entry.text = translated;
+  } catch (error) {
+    if (clipTr.get(id) !== entry) return;
+    entry.state = 'error';
+    entry.error = error && error.message ? String(error.message) : '翻译失败，请稍后重试';
+  }
+  refreshClipOcrCard(id);
+}
+
+/** 复制译文到系统剪贴板并提示。 */
+async function copyTranslatedText(text) {
+  if (!text) { showToast('没有可复制的译文'); return; }
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+  showToast('已复制译文');
 }
 
 /** 先订阅再获取初始历史，防止启动期间漏掉刚复制的记录，网页版不申请剪贴板权限。 */
@@ -857,7 +975,15 @@ function bindClipboard() {
         const expanded = textEl?.classList.toggle('expanded');
         setClipText(actionButton, expanded ? '收起' : '展开全文');
       }
-      else if (action === 'translate') showToast('翻译完成（演示）：已生成译文预览');
+      else if (action === 'translate') translateClipItem(id);
+      else if (action === 'copy-translation') copyTranslatedText(clipTr.get(id)?.text || '');
+      else if (action === 'tr-more') {
+        const entry = clipTr.get(id);
+        if (entry) { entry.full = !entry.full; refreshClipOcrCard(id); }
+      }
+      else if (action === 'tr-close') {
+        if (clipTr.delete(id)) refreshClipOcrCard(id);
+      }
       else if (action === 'delete') deleteClipItems([id]);
       return;
     }

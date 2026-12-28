@@ -25,10 +25,16 @@ function bridge() {
     calls: [], listeners: {}, ready: false, pin: null, copy: null, save: null,
     closePin: null, movePin: null, resizePin: null, resizeCount: 0, swapPin: null, topPin: null,
     throughPin: null, menuPin: null, cancelled: 0,
-    editPin: null, editDone: null, editCancel: 0, closePins: 0, closeFailed: false, pinImages: 0
+    editPin: null, editDone: null, editCancel: 0, closePins: 0, closeFailed: false, pinImages: 0,
+    ocrCalls: 0, ocrText: 'Hello world\nSecond line', ocrError: '', translateCalls: [], translateError: ''
   };
   const action = window.__SHOT_TEST?.action || '';
   const editing = action.startsWith('edit');
+  // 截图翻译场景：translateauto 模拟设置里开启「框选后自动翻译」，translatemode 模拟以翻译模式打开截图窗口。
+  fixture.translateMode = action === 'translatemode';
+  fixture.translateConfig = action === 'translateauto'
+    ? { autoTranslate: true, target: 'zh-Hans', defaultMode: 'translated' }
+    : { autoTranslate: false, target: 'auto', defaultMode: 'compare' };
   function makePng(width, height) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
@@ -79,6 +85,20 @@ function bridge() {
           case 'shot_pin_top': fixture.topPin = args; return;
           case 'shot_pin_through': fixture.throughPin = args; return;
           case 'shot_pin_menu': fixture.menuPin = args; return;
+          // 翻译相关命令只在测试桥里返回虚构结果，不访问网络。
+          case 'translate_config_get': return fixture.translateConfig;
+          case 'shot_translate_mode': return Boolean(fixture.translateMode);
+          case 'shot_ocr': {
+            fixture.ocrCalls += 1;
+            fixture.ocrImage = args.dataUrl;
+            if (fixture.ocrError) throw Error(fixture.ocrError);
+            return fixture.ocrText;
+          }
+          case 'shot_translate': {
+            fixture.translateCalls.push(args);
+            if (fixture.translateError) throw Error(fixture.translateError);
+            return { segments: args.segments.map((text) => '译文：' + text), detectedSource: 'en', provider: 'free' };
+          }
           default: throw Error('意外调用 ' + cmd);
         }
       }
@@ -234,6 +254,168 @@ async function exercise() {
         key(window, 'Escape');
         await sleep(20);
         check(f.cancelled >= 1, 'Esc 未取消截图');
+      } else if (scenario.action === 'translate' || scenario.action === 'translateauto' || scenario.action === 'translatemode') {
+        const card = $('#trCard');
+        const trBtn = $('#shotTranslate');
+        check(trBtn && !trBtn.disabled, '工具条缺少可用的翻译按钮');
+        check(f.translateCalls.length === 0 && card.classList.contains('hidden'), '进入选区前不应显示翻译卡片');
+        await select(100, 120, 400, 320);
+        check(body.dataset.phase === 'ready' && sel.offsetWidth === 300 && sel.offsetHeight === 200, '选区未就绪');
+        if (scenario.action === 'translate') {
+          // 未开启自动翻译：框选完成不会自动识别或翻译，卡片保持隐藏。
+          await sleep(400);
+          check(f.ocrCalls === 0 && f.translateCalls.length === 0 && card.classList.contains('hidden'), '未开启自动翻译时不应自动翻译');
+          check($('#trCopy').disabled && $('#trCopySource').disabled && !$('#trRetry').disabled, '未翻译时按钮状态错误');
+          check(trBtn.getAttribute('aria-pressed') === 'false', '未翻译时按钮不应处于按下状态');
+
+          // 点工具条「翻译」：先离线 OCR，再把识别出的文字发给翻译服务。
+          trBtn.click();
+          check(trBtn.getAttribute('aria-pressed') === 'true', '翻译按钮未显示按下状态');
+          check(!card.classList.contains('hidden'), '点击翻译后未显示结果卡片');
+          await waitFor(() => card.dataset.state === 'done', '点击翻译按钮后卡片未完成翻译');
+          check(f.ocrCalls === 1 && typeof f.ocrImage === 'string' && f.ocrImage.startsWith('data:image/png;base64,'), '未把选区图片交给离线 OCR');
+          const ocrSize = await pngSize(f.ocrImage);
+          check(ocrSize.width === 300 && ocrSize.height === 200, 'OCR 应使用不含标注的选区原图 ' + JSON.stringify(ocrSize));
+          check(f.translateCalls.length === 1, '翻译请求次数错误');
+          const req = f.translateCalls[0];
+          check(JSON.stringify(req.segments) === JSON.stringify(['Hello world', 'Second line']) && req.source === 'auto' && req.target === 'auto',
+            '翻译请求参数错误 ' + JSON.stringify(req));
+
+          // 卡片内容：原文、译文、语言标签与状态栏。
+          check(card.dataset.mode === 'compare' && $('#trModeCompare').getAttribute('aria-pressed') === 'true' && $('#trModeTranslated').getAttribute('aria-pressed') === 'false',
+            '默认显示模式按钮状态错误');
+          check(card.querySelector('.tr-src .tr-text').textContent === 'Hello world\nSecond line', '原文显示错误');
+          check(card.querySelector('.tr-dst .tr-text').textContent === '译文：Hello world\n译文：Second line', '译文显示错误');
+          check(card.querySelector('.tr-src .tr-label').textContent.includes('英语'), '原文语言标签错误 ' + card.querySelector('.tr-src .tr-label').textContent);
+          check($('#trStatus').textContent.includes('已翻译') && $('#trStatus').textContent.includes('免密钥通道'), '状态栏未显示翻译服务 ' + $('#trStatus').textContent);
+          check(!$('#trCopy').disabled && !$('#trCopySource').disabled && !$('#trRetry').disabled, '翻译完成后操作按钮应可用');
+
+          // 卡片贴在选区右侧，留在窗口内并避开工具栏。
+          const cardRect = card.getBoundingClientRect();
+          const barRect = bar.getBoundingClientRect();
+          check(Math.round(cardRect.left) === 408, '翻译卡片未贴在选区右侧 ' + Math.round(cardRect.left));
+          check(cardRect.left >= 0 && cardRect.top >= 0 && cardRect.right <= window.innerWidth && cardRect.bottom <= window.innerHeight, '翻译卡片超出窗口');
+          check(Math.abs(cardRect.top - 120) < 2 || Math.abs(cardRect.top - (barRect.bottom + 8)) < 2 || Math.abs(cardRect.bottom - (barRect.top - 8)) < 2,
+            '翻译卡片未对齐选区或避开工具栏 ' + JSON.stringify({ top: cardRect.top, barTop: barRect.top, barBottom: barRect.bottom }));
+          check(cardRect.left >= barRect.right || cardRect.right <= barRect.left || cardRect.top >= barRect.bottom || cardRect.bottom <= barRect.top,
+            '翻译卡片与工具栏重叠');
+
+          // 复制译文与复制原文：只写入剪贴板并提示，不关闭卡片。
+          let copied = '';
+          Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied = text; } } });
+          $('#trCopy').click();
+          await sleep(15);
+          check(copied === '译文：Hello world\n译文：Second line' && $('#toast').textContent === '已复制译文', '复制译文内容或提示错误 ' + copied);
+          $('#trCopySource').click();
+          await sleep(15);
+          check(copied === 'Hello world\nSecond line' && $('#toast').textContent === '已复制原文', '复制原文内容或提示错误 ' + copied);
+          check(!card.classList.contains('hidden') && !f.copy, '复制译文不应关闭卡片或复制截图');
+
+          // 卡片内的点击、双击与右键不改变选区，也不创建标注或弹出截图菜单。
+          const annotBefore = annot.toDataURL('image/png');
+          const trBody = card.querySelector('.tr-body');
+          const bodyRect = trBody.getBoundingClientRect();
+          mouse(trBody, 'mousedown', bodyRect.left + 20, bodyRect.top + 10);
+          mouse(window, 'mouseup', bodyRect.left + 20, bodyRect.top + 10);
+          trBody.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: bodyRect.left + 20, clientY: bodyRect.top + 10 }));
+          await sleep(25);
+          check(body.dataset.phase === 'ready' && sel.style.left === '100px' && sel.style.top === '120px', '点击翻译卡片不应重置选区 ' + sel.style.left + ',' + sel.style.top);
+          check(annot.toDataURL('image/png') === annotBefore && !f.copy && f.cancelled === 0, '卡片内点击不应产生标注、复制截图或取消');
+          const ctx = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: bodyRect.left + 20, clientY: bodyRect.top + 10 });
+          trBody.dispatchEvent(ctx);
+          await sleep(20);
+          check(!ctx.defaultPrevented && body.dataset.phase === 'ready' && !card.classList.contains('hidden'), '卡片内右键不应被拦截或取消选区');
+          // 卡片外的右键仍按原逻辑重置选区。
+          const outside = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 900, clientY: 700 });
+          window.dispatchEvent(outside);
+          await sleep(15);
+          check(outside.defaultPrevented && body.dataset.phase === 'idle' && card.classList.contains('hidden'), '卡片外右键应重置选区并关闭卡片');
+          await select(100, 120, 400, 320);
+          trBtn.click();
+          await waitFor(() => card.dataset.state === 'done', '重新框选后无法再次翻译');
+
+          // 对照 / 仅译文切换：仅译文时隐藏原文并重新适配位置与高度。
+          const compareRect = card.getBoundingClientRect();
+          $('#trModeTranslated').click();
+          check(card.dataset.mode === 'translated' && $('#trModeTranslated').getAttribute('aria-pressed') === 'true' && $('#trModeCompare').getAttribute('aria-pressed') === 'false', '仅译文模式未生效');
+          check(getComputedStyle(card.querySelector('.tr-src')).display === 'none', '仅译文模式仍显示原文');
+          const onlyRect = card.getBoundingClientRect();
+          check(onlyRect.height < compareRect.height && onlyRect.top >= 0 && onlyRect.bottom <= window.innerHeight && onlyRect.right <= window.innerWidth, '仅译文模式高度或位置错误');
+          $('#trModeCompare').click();
+          check(card.dataset.mode === 'compare' && getComputedStyle(card.querySelector('.tr-src')).display !== 'none', '切回对照模式失败');
+
+          // Esc 先关闭卡片，再按一次才取消截图。
+          key(window, 'Escape');
+          await sleep(20);
+          check(card.classList.contains('hidden') && trBtn.getAttribute('aria-pressed') === 'false', 'Esc 应先关闭翻译卡片');
+          check(body.dataset.phase === 'ready' && sel.style.left === '100px' && f.cancelled === 0, '关闭卡片时不应取消选区');
+
+          // Ctrl+T 重新识别并翻译；失败时显示原因并可重试。
+          const ocrBefore = f.ocrCalls;
+          const translateBefore = f.translateCalls.length;
+          key(window, 't', { ctrlKey: true });
+          await waitFor(() => !card.classList.contains('hidden') && card.dataset.state === 'done', 'Ctrl+T 未重新打开并完成翻译');
+          check(f.ocrCalls === ocrBefore + 1 && f.translateCalls.length === translateBefore + 1, 'Ctrl+T 应重新识别并翻译');
+          f.translateError = '翻译请求超时，请检查网络后重试';
+          key(window, 't', { ctrlKey: true });
+          await waitFor(() => card.dataset.state === 'error', '翻译失败时卡片未显示错误状态');
+          check(card.querySelector('.tr-error').textContent === '翻译请求超时，请检查网络后重试', '错误信息未显示');
+          check($('#trStatus').textContent === '翻译未完成' && $('#trCopy').disabled && !$('#trRetry').disabled, '失败状态按钮或状态栏错误');
+          check(card.querySelector('.tr-src .tr-text').textContent.startsWith('Hello world'), '失败时应保留原文');
+          f.translateError = '';
+          $('#trRetry').click();
+          await waitFor(() => card.dataset.state === 'done' && card.querySelector('.tr-dst .tr-text').textContent.includes('译文：'), '重试翻译未恢复');
+          // OCR 失败显示原因；重新点击翻译可重试。
+          f.ocrError = '无法读取选区图片';
+          key(window, 't', { ctrlKey: true });
+          await waitFor(() => card.dataset.state === 'error', 'OCR 失败时卡片未显示错误');
+          check(card.querySelector('.tr-error').textContent === '无法读取选区图片', 'OCR 错误信息未显示');
+          f.ocrError = '';
+          // 选区里没有文字：给出提示、禁用复制，也不请求翻译。
+          f.ocrText = '';
+          const translateBeforeEmpty = f.translateCalls.length;
+          $('#trRetry').click();
+          await waitFor(() => card.dataset.state === 'empty', '无文字选区未显示空结果提示');
+          check(card.querySelector('.tr-placeholder').textContent === '未在选区中识别到文字', '空结果提示错误');
+          check($('#trCopy').disabled && $('#trCopySource').disabled, '空结果时复制按钮应禁用');
+          check(f.translateCalls.length === translateBeforeEmpty, '没有识别到文字时不应请求翻译');
+          // 第一次 Esc 关闭卡片，第二次 Esc 取消截图。
+          key(window, 'Escape');
+          await sleep(20);
+          check(card.classList.contains('hidden') && body.dataset.phase === 'ready', 'Esc 应先关闭卡片');
+          key(window, 'Escape');
+          await sleep(20);
+          check(f.cancelled === 1, '再按 Esc 应取消截图');
+        } else {
+          // 自动翻译：设置里开启自动翻译，或以「截图翻译」快捷键进入，框选后无需点击即可出译文。
+          const auto = scenario.action === 'translateauto';
+          await waitFor(() => !card.classList.contains('hidden') && card.dataset.state === 'done', '框选后未自动翻译');
+          check(f.ocrCalls === 1 && f.translateCalls.length === 1, '自动翻译请求次数错误');
+          const req = f.translateCalls[0];
+          check(JSON.stringify(req.segments) === JSON.stringify(['Hello world', 'Second line']) && req.source === 'auto' && req.target === (auto ? 'zh-Hans' : 'auto'),
+            '自动翻译参数错误 ' + JSON.stringify(req));
+          check(card.dataset.mode === (auto ? 'translated' : 'compare'), '默认显示方式未按设置应用 ' + card.dataset.mode);
+          check(card.querySelector('.tr-dst .tr-text').textContent === '译文：Hello world\n译文：Second line', '自动翻译译文错误');
+          if (auto) {
+            check(getComputedStyle(card.querySelector('.tr-src')).display === 'none', '仅译文默认模式未隐藏原文');
+            check(trBtn.getAttribute('aria-pressed') === 'true', '自动翻译后翻译按钮应处于按下状态');
+          }
+          const rect = card.getBoundingClientRect();
+          check(rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight, '自动翻译卡片超出窗口');
+          check(body.dataset.phase === 'ready' && f.cancelled === 0, '自动翻译不应改变选区阶段');
+          // 调整选区大小后卡片重新定位，仍留在窗口内。
+          mouse(body, 'mousedown', 100, 120);
+          mouse(window, 'mouseup', 100, 120);
+          await sleep(20);
+          const stillReady = body.dataset.phase === 'ready' && sel.style.left === '100px' && sel.style.top === '120px';
+          check(stillReady && !card.classList.contains('hidden'), '点击选区内部不应关闭翻译卡片或移动选区');
+          key(window, 'Escape');
+          await sleep(20);
+          check(card.classList.contains('hidden') && body.dataset.phase === 'ready' && f.cancelled === 0, '关闭自动翻译卡片时不应取消选区');
+          key(window, 'Escape');
+          await sleep(20);
+          check(f.cancelled === 1, '再次 Esc 应取消截图');
+        }
       } else if (scenario.action === 'draw') {
         await select(100, 120, 600, 520);
         check(body.dataset.phase === 'ready', '选区未就绪');
@@ -821,6 +1003,9 @@ const scenarios = [
   { page: 'capture', action: 'shapes', size: '1200,800', budget: 20000 },
   { page: 'capture', action: 'edit', size: '1200,800', budget: 10000 },
   { page: 'capture', action: 'editcancel', size: '1200,800', budget: 8000 },
+  { page: 'capture', action: 'translate', size: '1200,800', budget: 20000 },
+  { page: 'capture', action: 'translateauto', size: '1200,800', budget: 10000 },
+  { page: 'capture', action: 'translatemode', size: '1200,800', budget: 10000 },
   { page: 'pin', action: 'double', size: '320,240', budget: 6000 },
   { page: 'pin', action: 'dblclick', size: '320,240', budget: 5000 },
   { page: 'pin', action: 'toolbar', size: '320,240', budget: 6000 },

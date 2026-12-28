@@ -97,6 +97,8 @@ define_class!(
                 toggle.setTarget(Some(self));
                 let shot = menu.addItemWithTitle_action_keyEquivalent(ns_string!("截图"), Some(sel!(shot:)), ns_string!(""));
                 shot.setTarget(Some(self));
+                let shot_translate = menu.addItemWithTitle_action_keyEquivalent(ns_string!("截图翻译"), Some(sel!(shotTranslate:)), ns_string!(""));
+                shot_translate.setTarget(Some(self));
                 let restore = menu.addItemWithTitle_action_keyEquivalent(ns_string!("恢复鼠标穿透的截图"), Some(sel!(restorePins:)), ns_string!(""));
                 restore.setTarget(Some(self));
                 let close_pins = menu.addItemWithTitle_action_keyEquivalent(ns_string!("关闭全部贴图"), Some(sel!(closePins:)), ns_string!(""));
@@ -121,6 +123,12 @@ define_class!(
         #[unsafe(method(shot:))]
         fn shot(&self, _sender: &NSMenuItem) {
             self.send(Signal::Screenshot);
+        }
+
+        /// 右键菜单直接进入截图翻译：框选后自动识别并翻译。
+        #[unsafe(method(shotTranslate:))]
+        fn shot_translate(&self, _sender: &NSMenuItem) {
+            self.send(Signal::ScreenshotTranslate);
         }
 
         /// 托盘菜单关闭所有固定截图的鼠标穿透，避免穿透后无法点击窗口。

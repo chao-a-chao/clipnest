@@ -15,11 +15,21 @@ const SHOT: &str = "Meta+Shift+KeyA";
 #[cfg(windows)]
 const SHOT: &str = "Control+Alt+KeyA";
 #[cfg(target_os = "macos")]
-const SHOT_FALLBACKS: &[&str] = &["Control+Shift+KeyA", "Alt+Shift+KeyA", "Meta+Shift+KeyS"];
+const SHOT_FALLBACKS: &[&str] = &["Control+Shift+KeyA", "Meta+Shift+KeyS", "Alt+Shift+KeyX"];
 #[cfg(windows)]
 const SHOT_FALLBACKS: &[&str] = &["Control+Shift+KeyA", "Alt+Shift+KeyA", "Control+Shift+KeyS"];
+/// 截图翻译快捷键：macOS 使用 Option+Shift+A，Windows 使用 Ctrl+Alt+T。
+#[cfg(target_os = "macos")]
+const TRANSLATE: &str = "Alt+Shift+KeyA";
+#[cfg(windows)]
+const TRANSLATE: &str = "Control+Alt+KeyT";
+#[cfg(target_os = "macos")]
+const TRANSLATE_FALLBACKS: &[&str] = &["Alt+Shift+KeyT", "Control+Shift+KeyX", "Meta+Shift+KeyD"];
+#[cfg(windows)]
+const TRANSLATE_FALLBACKS: &[&str] = &["Control+Shift+KeyT", "Alt+Shift+KeyT", "Control+Shift+KeyD"];
 const BUSY: &str = "快捷键已被其他应用占用，请换一组";
 const SHOT_BUSY: &str = "截图快捷键已被其他应用占用，请换一组";
+const TRANSLATE_BUSY: &str = "截图翻译快捷键已被其他应用占用，请换一组";
 const SAME: &str = "与另一个快捷键重复，请换一组";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -29,6 +39,8 @@ pub struct Status {
     error: Option<String>,
     shot: String,
     shot_error: Option<String>,
+    translate: String,
+    translate_error: Option<String>,
 }
 
 struct Registration {
@@ -39,6 +51,9 @@ struct Registration {
     shot: Option<HotKey>,
     shot_binding: String,
     shot_error: Option<String>,
+    translate: Option<HotKey>,
+    translate_binding: String,
+    translate_error: Option<String>,
 }
 
 thread_local! {
@@ -86,6 +101,11 @@ fn shot_path() -> std::io::Result<PathBuf> {
     path_for("shortcut-shot.json")
 }
 
+/// 截图翻译快捷键同样使用独立文件，不改写另外两组设置。
+fn translate_path() -> std::io::Result<PathBuf> {
+    path_for("shortcut-translate.json")
+}
+
 /// 在目标目录原子替换已验证的快捷键，避免中途退出破坏旧值。
 fn persist_to(file: &PathBuf, binding: &str) -> std::io::Result<()> {
     let parent = file.parent().unwrap();
@@ -111,6 +131,8 @@ impl Registration {
             error: self.error.clone(),
             shot: self.shot_binding.clone(),
             shot_error: self.shot_error.clone(),
+            translate: self.translate_binding.clone(),
+            translate_error: self.translate_error.clone(),
         }
     }
 
@@ -120,7 +142,7 @@ impl Registration {
         if self.current == Some(key) {
             return Ok(());
         }
-        if self.shot == Some(key) {
+        if self.shot == Some(key) || self.translate == Some(key) {
             return Err(SAME.into());
         }
         self.manager.register(key).map_err(|_| BUSY.to_string())?;
@@ -141,7 +163,7 @@ impl Registration {
         if self.shot == Some(key) {
             return Ok(());
         }
-        if self.current == Some(key) {
+        if self.current == Some(key) || self.translate == Some(key) {
             return Err(SAME.into());
         }
         self.manager
@@ -157,6 +179,40 @@ impl Registration {
         self.shot_binding = binding;
         Ok(())
     }
+
+    /// 截图翻译快捷键与另外两组互不覆盖，失败时保留旧值。
+    fn apply_translate(&mut self, binding: String, save: bool) -> Result<(), String> {
+        let key = parse(&binding)?;
+        if self.translate == Some(key) {
+            return Ok(());
+        }
+        if self.current == Some(key) || self.shot == Some(key) {
+            return Err(SAME.into());
+        }
+        self.manager
+            .register(key)
+            .map_err(|_| TRANSLATE_BUSY.to_string())?;
+        if save && translate_path().and_then(|file| persist_to(&file, &binding)).is_err() {
+            let _ = self.manager.unregister(key);
+            return Err("快捷键保存失败，请检查设置目录权限".into());
+        }
+        if let Some(old) = self.translate.replace(key) {
+            let _ = self.manager.unregister(old);
+        }
+        self.translate_binding = binding;
+        Ok(())
+    }
+}
+
+fn empty_status() -> Status {
+    Status {
+        binding: String::new(),
+        error: Some("无法初始化全局快捷键".into()),
+        shot: String::new(),
+        shot_error: None,
+        translate: String::new(),
+        translate_error: None,
+    }
 }
 
 /// 主线程接收面板变更或应用启动时的注册请求，并回传当前可用值和失败原因。
@@ -168,12 +224,7 @@ pub fn change(host: &Host, binding: String, save: bool) {
                 reg.error = reg.apply(binding, save).err();
                 reg.status()
             }
-            None => Status {
-                binding: String::new(),
-                error: Some("无法初始化全局快捷键".into()),
-                shot: String::new(),
-                shot_error: None,
-            },
+            None => empty_status(),
         };
         host.shortcut(status);
     });
@@ -188,12 +239,22 @@ pub fn change_shot(host: &Host, binding: String, save: bool) {
                 reg.shot_error = reg.apply_shot(binding, save).err();
                 reg.status()
             }
-            None => Status {
-                binding: String::new(),
-                error: Some("无法初始化全局快捷键".into()),
-                shot: String::new(),
-                shot_error: None,
-            },
+            None => empty_status(),
+        };
+        host.shortcut(status);
+    });
+}
+
+/// 修改截图翻译快捷键：注册成功后写入独立设置文件，失败时旧组合继续生效。
+pub fn change_translate(host: &Host, binding: String, save: bool) {
+    REGISTRATION.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        let status = match guard.as_mut() {
+            Some(reg) => {
+                reg.translate_error = reg.apply_translate(binding, save).err();
+                reg.status()
+            }
+            None => empty_status(),
         };
         host.shortcut(status);
     });
@@ -203,6 +264,7 @@ pub fn change_shot(host: &Host, binding: String, save: bool) {
 pub fn init(host: Host) {
     let binding = stored("shortcut.json").unwrap_or_else(|| DEFAULT.into());
     let saved_shot = stored("shortcut-shot.json");
+    let saved_translate = stored("shortcut-translate.json");
     REGISTRATION.with(|slot| {
         *slot.borrow_mut() = GlobalHotKeyManager::new().ok().map(|manager| Registration {
             manager,
@@ -212,6 +274,9 @@ pub fn init(host: Host) {
             shot: None,
             shot_binding: String::new(),
             shot_error: None,
+            translate: None,
+            translate_binding: String::new(),
+            translate_error: None,
         });
     });
     change(&host, binding, false);
@@ -239,6 +304,25 @@ pub fn init(host: Host) {
             }
         }
         reg.shot_error = last_error;
+        // 截图翻译快捷键同样在首次启动时逐个尝试备选组合。
+        let translate_candidates: Vec<String> = match &saved_translate {
+            Some(saved) => vec![saved.clone()],
+            None => std::iter::once(TRANSLATE)
+                .chain(TRANSLATE_FALLBACKS.iter().copied())
+                .map(str::to_string)
+                .collect(),
+        };
+        let mut translate_error = None;
+        for candidate in translate_candidates {
+            match reg.apply_translate(candidate, false) {
+                Ok(()) => {
+                    translate_error = None;
+                    break;
+                }
+                Err(error) => translate_error = Some(error),
+            }
+        }
+        reg.translate_error = translate_error;
         let status = reg.status();
         host.shortcut(status);
     });
@@ -257,17 +341,24 @@ pub fn init(host: Host) {
                         .current
                         .as_ref()
                         .is_some_and(|key| key.id() == event.id),
+                    registration
+                        .translate
+                        .as_ref()
+                        .is_some_and(|key| key.id() == event.id),
                 )
             })
         });
         match matched {
-            Some((true, _)) => {
+            Some((true, _, _)) => {
                 let _ = host.control(crate::resident::Signal::Screenshot);
             }
-            Some((_, true)) => {
+            Some((_, true, _)) => {
                 let _ = host.control(crate::resident::Signal::QuickPaste(
                     crate::platform::paste_target(),
                 ));
+            }
+            Some((_, _, true)) => {
+                let _ = host.control(crate::resident::Signal::ScreenshotTranslate);
             }
             _ => {}
         }
@@ -308,16 +399,29 @@ pub fn set_shot_shortcut(binding: String) -> Result<(), String> {
     .map_err(|_| "无法连接常驻进程".into())
 }
 
+/// 录入新的截图翻译快捷键，注册与保存由常驻端完成。
+#[tauri::command]
+pub fn set_translate_shortcut(binding: String) -> Result<(), String> {
+    use std::io::Write;
+    parse(&binding)?;
+    writeln!(
+        std::io::stdout(),
+        "translate-shortcut:{}",
+        serde_json::json!(binding)
+    )
+    .map_err(|_| "无法连接常驻进程".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     /// 两个平台均支持相同的物理键序列，不把普通输入、换行或纯修饰键交给系统。
     #[test]
     fn validate_shortcut() {
-        for valid in [DEFAULT, SHOT, "Shift+Meta+KeyK", "Control+Digit2", "Alt+F12"] {
+        for valid in [DEFAULT, SHOT, TRANSLATE, "Shift+Meta+KeyK", "Control+Digit2", "Alt+F12"] {
             assert!(parse(valid).is_ok(), "{valid}");
         }
-        for valid in SHOT_FALLBACKS {
+        for valid in SHOT_FALLBACKS.iter().chain(TRANSLATE_FALLBACKS) {
             assert!(parse(valid).is_ok(), "{valid}");
         }
         for invalid in [
@@ -336,9 +440,13 @@ mod tests {
     /// 默认截图快捷键与备选、剪贴板快捷键互不重复，避免启动时抢占同一组合。
     #[test]
     fn shot_shortcuts_are_distinct() {
-        let mut seen = vec![DEFAULT, SHOT];
-        for candidate in SHOT_FALLBACKS {
-            assert!(!seen.contains(candidate), "{candidate}");
+        let mut seen = vec![DEFAULT];
+        for candidate in std::iter::once(SHOT)
+            .chain(SHOT_FALLBACKS.iter().copied())
+            .chain(std::iter::once(TRANSLATE))
+            .chain(TRANSLATE_FALLBACKS.iter().copied())
+        {
+            assert!(!seen.contains(&candidate), "{candidate}");
             seen.push(candidate);
         }
     }

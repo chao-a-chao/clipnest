@@ -21,6 +21,35 @@ export function toolbarPlacement(rect, winW, winH, barW, barH, gap = 8) {
   return { x: Math.round(x), y: Math.round(y) };
 }
 
+/**
+ * 翻译结果卡片放在选区旁：优先右侧，右侧放不下再放左侧（都放不下时选空间较大的一侧并夹回窗口内）；
+ * 竖直方向与选区顶部对齐并限制在窗口内，若与工具栏重叠则挪到工具栏上方或下方。
+ */
+export function cardPlacement(rect, winW, winH, cardW, cardH, bar, gap = 8, margin = 8) {
+  const clamp = (value, lo, hi) => Math.max(lo, Math.min(value, hi));
+  const maxX = Math.max(margin, winW - cardW - margin);
+  const maxY = Math.max(margin, winH - cardH - margin);
+  const rightX = rect.x + rect.width + gap;
+  const leftX = rect.x - gap - cardW;
+  let x;
+  if (rightX + cardW <= winW - margin) x = rightX;
+  else if (leftX >= margin) x = leftX;
+  else x = (winW - margin - rightX) >= (leftX - margin) ? rightX : leftX;
+  x = clamp(x, margin, maxX);
+  let y = clamp(rect.y, margin, maxY);
+  if (bar) {
+    const hitsBar = (top) => x < bar.x + bar.width && x + cardW > bar.x && top < bar.y + bar.height && top + cardH > bar.y;
+    if (hitsBar(y)) {
+      const below = bar.y + bar.height + gap;
+      const above = bar.y - cardH - gap;
+      if (below <= maxY) y = below;
+      else if (above >= margin) y = above;
+      else y = bar.y + bar.height / 2 < winH / 2 ? clamp(below, margin, maxY) : clamp(above, margin, maxY);
+    }
+  }
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 /** 把窗口 CSS 坐标映射为原图像素裁剪框，保证不越过图像边界且至少 1 像素。 */
 export function cropBox(rect, naturalW, naturalH, displayW, displayH) {
   const ratioX = naturalW / Math.max(1, displayW);

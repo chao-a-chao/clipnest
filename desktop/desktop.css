@@ -56,6 +56,20 @@ button:focus-visible, select:focus-visible { outline:3px solid var(--accent); ou
 .preferences .setting-desc { font-size:12px; }
 .preferences .error { color:var(--red); }
 .preferences select { color:var(--text); background:var(--surface-2); padding:4px 10px; font-size:13px; border-radius:7px; border:1px solid var(--border); }
+/* 截图翻译设置：文本输入框与密钥输入组；隐藏的翻译服务专属行不占位。 */
+.preferences .setting-row[hidden] { display:none; }
+.preferences .setting-desc.ok { color:#12866f; }
+.preferences .setting-input { width:230px; max-width:52%; padding:6px 10px; font:inherit; font-size:12.5px; color:var(--text); background:var(--surface-2); border:1px solid var(--border); border-radius:7px; box-sizing:border-box; }
+.preferences .setting-input:focus-visible { outline:2px solid color-mix(in srgb,var(--accent) 50%,transparent); outline-offset:1px; }
+.preferences .setting-input-group { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; max-width:100%; }
+.preferences .setting-input-group .setting-input { width:190px; }
+.preferences .setting-desc code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; padding:1px 4px; border-radius:4px; background:color-mix(in srgb,var(--text) 7%,transparent); }
+@media (max-width:620px) {
+  .preferences .setting-input,
+  .preferences .setting-input-group { width:100%; max-width:100%; }
+  .preferences .setting-row:has(.setting-input-group) { flex-wrap:wrap; }
+  .preferences .setting-input-group { justify-content:flex-start; }
+}
 /* 监控使用同一组浅底面板，图形和数字保持相同的资源颜色。 */
 #view-monitor {
   --cpu:#086ada; --memory:#8d3bd9; --network:#138342; --disk:#c35a04;
@@ -302,6 +316,11 @@ html.mac-glass[data-theme="dark"] body.quick-popup { background: color-mix(in sr
 .mode-clipboard .clip-card.selected .clip-ocr-status,
 .mode-clipboard .clip-card.selected .clip-ocr .text-btn { color: #fff; }
 .mode-clipboard .clip-card.selected .clip-ocr[data-state="error"] .clip-ocr-status { color: #fff; }
+.mode-clipboard .clip-tr { border-top-color: rgba(255, 255, 255, .24); }
+.mode-clipboard .clip-card.selected .clip-tr-label,
+.mode-clipboard .clip-card.selected .clip-tr-text,
+.mode-clipboard .clip-card.selected .clip-tr-status,
+.mode-clipboard .clip-card.selected .clip-tr .text-btn { color: #fff; }
 .mode-clipboard .clip-empty { flex: 1; padding: 40px 24px; }
 .mode-clipboard .clip-empty .empty-orb { background: var(--glass-fill); border-color: var(--glass-line); }
 .mode-clipboard .clip-card.selected .clip-text,
@@ -430,6 +449,12 @@ html.mac-glass[data-theme="dark"] body.quick-popup { background: color-mix(in sr
 .mode-full #view-clipboard .clip-ocr-status { font-size: 11px; }
 .mode-full #view-clipboard .clip-ocr-text { font-size: 11.5px; line-height: 16px; -webkit-line-clamp: 4; }
 .mode-full #view-clipboard .clip-ocr-text.expanded { display: block; -webkit-line-clamp: unset; }
+.mode-full #view-clipboard .clip-tr { margin-top: 4px; padding-top: 4px; }
+.mode-full #view-clipboard .clip-tr-label { font-size: 10px; }
+.mode-full #view-clipboard .clip-tr-status { font-size: 11px; }
+.mode-full #view-clipboard .clip-tr-text { font-size: 11.5px; line-height: 16px; -webkit-line-clamp: 4; }
+.mode-full #view-clipboard .clip-tr-text.expanded { display: block; -webkit-line-clamp: unset; }
+.mode-full #view-clipboard .clip-tr .text-btn { font-size: 10.5px; }
 .mode-full #view-clipboard .clip-bottom { margin-top: 5px; }
 .mode-full #view-clipboard .clip-meta { font-size: 10px; color: var(--text-3); }
 .mode-full #view-clipboard .clip-actions { gap: 4px; }

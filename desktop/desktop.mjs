@@ -5,7 +5,7 @@ const primary = mac ? '⌘' : 'Ctrl+';
 const native = window.ClipNestNative;
 const loaded = new Map();
 let selected = 0, results = [], current = 'launcher', visible = true, recording = null;
-let shortcut = {binding:'',error:null,shot:'',shotError:null};
+let shortcut = {binding:'',error:null,shot:'',shotError:null,translate:'',translateError:null};
 window.state = {clipSearch:'', clipFilter:'all', selectedClipId:null, confirmCallback:null};
 window.CLIP_ITEMS = [];
 window.toolbox = {mac, quickPaste: Boolean(window.clipnestPopup), createSampler, active: id => current === id && visible && !document.hidden};
@@ -100,7 +100,7 @@ function filterTools() {
 
 /** 按常驻端实际返回的组合展示剪贴板与截图快捷键，注册冲突时保留旧值并显示原因。 */
 function showShortcut(status) {
-  shortcut = {binding:'',error:null,shot:'',shotError:null,...status};
+  shortcut = {binding:'',error:null,shot:'',shotError:null,translate:'',translateError:null,...status};
   recording = null;
   const value = keyLabel(shortcut.binding,mac);
   $('#shortcutRecord').textContent = value || '录入快捷键';
@@ -112,6 +112,11 @@ function showShortcut(status) {
   $('#shotShortcutRecord').textContent = shot || '录入快捷键';
   $('#shotShortcutHint').textContent = shortcut.shotError || '点按「录入快捷键」可自定义截图快捷键';
   $('#shotShortcutHint').classList.toggle('error',Boolean(shortcut.shotError));
+  const translate = keyLabel(shortcut.translate || '',mac);
+  $('#translateShortcut').textContent = translate || (mac ? '⌥⇧A' : 'Ctrl+Alt+T');
+  $('#translateShortcutRecord').textContent = translate || '录入快捷键';
+  $('#translateShortcutHint').textContent = shortcut.translateError || '点按「录入快捷键」可自定义截图翻译快捷键';
+  $('#translateShortcutHint').classList.toggle('error',Boolean(shortcut.translateError));
 }
 
 /** 录入优先于工具导航。输入法组合期间不触发工具，也不拦截普通编辑键。 */
@@ -125,8 +130,8 @@ function handleKey(event) {
     if (binding) {
       const kind = recording;
       recording = null;
-      const action = kind === 'shot' ? 'setShotShortcut' : 'setShortcut';
-      const field = kind === 'shot' ? 'shotError' : 'error';
+      const action = kind === 'translate' ? 'setTranslateShortcut' : kind === 'shot' ? 'setShotShortcut' : 'setShortcut';
+      const field = kind === 'translate' ? 'translateError' : kind === 'shot' ? 'shotError' : 'error';
       native.call(action,{binding}).catch(error => showShortcut({...shortcut,[field]:error.message}));
     }
     return;
@@ -238,6 +243,168 @@ async function installDesktopUpdate(version) {
   }
 }
 
+// ---------- 截图翻译设置：免密钥通道默认可用，也可保存自己的 API Key ----------
+const TR_PROVIDERS = {free:'免密钥通道',openai:'OpenAI 兼容接口',deepl:'DeepL',baidu:'百度翻译'};
+const TR_KEYED = ['openai','deepl','baidu'];
+const TR_FIELDS = {
+  openai: {
+    endpointHint: 'OpenAI 兼容接口的根地址，例如 DeepSeek 的 https://api.deepseek.com/v1 或通义千问的 https://dashscope.aliyuncs.com/compatible-mode/v1',
+    endpointPlaceholder: 'https://api.deepseek.com/v1',
+    secretPlaceholder: '粘贴 API Key（例如 sk-…）'
+  },
+  deepl: {
+    endpointHint: '留空使用 DeepL 官方接口；仅支持 https:// 开头，本机服务可用 http://localhost',
+    endpointPlaceholder: '留空使用官方接口',
+    secretPlaceholder: '粘贴 DeepL API Key'
+  },
+  baidu: {
+    endpointHint: '留空使用百度翻译官方接口；仅支持 https:// 开头，本机服务可用 http://localhost',
+    endpointPlaceholder: '留空使用官方接口',
+    secretPlaceholder: '粘贴百度翻译开放平台的应用密钥'
+  }
+};
+let translateView = null;
+
+function setTranslateStatus(id, text, state = '') {
+  const el = $(id);
+  if (!el) return;
+  el.textContent = text;
+  el.dataset.state = state;
+  el.classList.toggle('error', state === 'error');
+  el.classList.toggle('ok', state === 'ok');
+}
+
+/** 按表单里选择的翻译服务显示对应字段与密钥状态；密钥本身不会回填到页面。 */
+function applyTranslateProviderUI() {
+  const provider = $('#translateProvider').value;
+  const view = translateView;
+  $$('#translateSettings [data-translate-provider]').forEach(row => {
+    row.hidden = !row.dataset.translateProvider.split(' ').includes(provider);
+  });
+  const meta = TR_FIELDS[provider];
+  if (meta) {
+    $('#translateEndpointHint').textContent = meta.endpointHint;
+    $('#translateEndpoint').placeholder = meta.endpointPlaceholder;
+    $('#translateSecret').placeholder = meta.secretPlaceholder;
+  }
+  const savedKey = Boolean(view && view.hasKey && view.provider === provider);
+  $('#translateKeyStatus').textContent = !TR_KEYED.includes(provider)
+    ? '免密钥通道无需填写密钥'
+    : savedKey ? `已保存密钥 ${view.keyHint || ''}（存于仅当前用户可读的本机文件）`
+    : view && view.provider !== provider ? '点按「保存设置」后显示该服务的密钥状态' : '尚未保存密钥';
+  $('#translateKeyStatus').classList.toggle('ok', savedKey);
+  $('#translateSecret').disabled = !TR_KEYED.includes(provider);
+  $('#translateSecretSave').disabled = !TR_KEYED.includes(provider);
+  $('#translateSecretClear').disabled = !savedKey;
+}
+
+/** 把后端返回的配置视图写回表单（只含密钥末四位提示，不含密钥本身）。 */
+function applyTranslateView(view) {
+  if (!view) return;
+  translateView = view;
+  const auto = Boolean(view.autoTranslate);
+  $('#translateAutoToggle').setAttribute('aria-checked', String(auto));
+  $('#translateAutoToggle').classList.toggle('on', auto);
+  $('#translateTarget').value = view.target || 'auto';
+  $('#translateDefaultMode').value = view.defaultMode === 'translated' ? 'translated' : 'compare';
+  $('#translateProvider').value = ['free',...TR_KEYED].includes(view.provider) ? view.provider : 'free';
+  $('#translateEndpoint').value = view.endpoint || '';
+  $('#translateModel').value = view.model || '';
+  $('#translateAppId').value = view.appId || '';
+  applyTranslateProviderUI();
+}
+
+function collectTranslateConfig() {
+  return {
+    version: 1,
+    autoTranslate: $('#translateAutoToggle').getAttribute('aria-checked') === 'true',
+    provider: $('#translateProvider').value,
+    endpoint: $('#translateEndpoint').value.trim(),
+    model: $('#translateModel').value.trim(),
+    appId: $('#translateAppId').value.trim(),
+    source: 'auto',
+    target: $('#translateTarget').value,
+    timeoutSec: translateView?.timeoutSec || 15,
+    defaultMode: $('#translateDefaultMode').value
+  };
+}
+
+/** 保存翻译设置；quiet 用于自动翻译开关等无独立状态区的即时保存。返回最新配置视图。 */
+async function saveTranslateConfig({quiet = false} = {}) {
+  const button = $('#translateSave');
+  button.disabled = true;
+  if (!quiet) setTranslateStatus('#translateSaveStatus', '正在保存…', 'busy');
+  try {
+    const view = await native.call('translateConfigSet', {config: collectTranslateConfig()});
+    applyTranslateView(view);
+    setTranslateStatus('#translateSaveStatus', '翻译设置已保存', 'ok');
+    return view;
+  } catch (error) {
+    setTranslateStatus('#translateSaveStatus', error.message, 'error');
+    throw error;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function saveTranslateSecret() {
+  const provider = $('#translateProvider').value;
+  if (!TR_KEYED.includes(provider)) return;
+  const input = $('#translateSecret');
+  const secret = input.value.trim();
+  if (!secret) {
+    setTranslateStatus('#translateKeyStatus', '请先填写 API Key', 'error');
+    input.focus();
+    return;
+  }
+  $('#translateSecretSave').disabled = true;
+  setTranslateStatus('#translateKeyStatus', '正在保存密钥…', 'busy');
+  try {
+    // 先保存设置，确保密钥关联到当前选择的翻译服务。
+    await saveTranslateConfig({quiet: true});
+    const view = await native.call('translateSecretSet', {provider, secret});
+    input.value = '';
+    applyTranslateView(view);
+    showToast('已保存 API Key');
+  } catch (error) {
+    setTranslateStatus('#translateKeyStatus', error.message, 'error');
+  } finally {
+    $('#translateSecretSave').disabled = !TR_KEYED.includes($('#translateProvider').value);
+  }
+}
+
+async function clearTranslateSecret() {
+  const provider = $('#translateProvider').value;
+  if (!(translateView?.hasKey && translateView.provider === provider)) return;
+  $('#translateSecretClear').disabled = true;
+  try {
+    const view = await native.call('translateSecretClear', {provider});
+    applyTranslateView(view);
+    showToast('已清除 API Key');
+  } catch (error) {
+    setTranslateStatus('#translateKeyStatus', error.message, 'error');
+    $('#translateSecretClear').disabled = false;
+  }
+}
+
+/** 保存当前设置后让后端翻译一句示例，验证通道与密钥是否可用。 */
+async function testTranslate() {
+  const button = $('#translateTest');
+  button.disabled = true;
+  setTranslateStatus('#translateTestStatus', '正在测试翻译服务…', 'busy');
+  try {
+    await saveTranslateConfig({quiet: true});
+    const result = await native.call('translateTest');
+    const sample = Array.isArray(result?.segments) ? result.segments.join(' ').trim() : '';
+    const label = result?.provider ? (TR_PROVIDERS[result.provider] || result.provider) : '';
+    setTranslateStatus('#translateTestStatus', `翻译成功${label ? '（' + label + '）' : ''}：${sample || '（无译文）'}`, 'ok');
+  } catch (error) {
+    setTranslateStatus('#translateTestStatus', error.message, 'error');
+  } finally {
+    button.disabled = false;
+  }
+}
+
 /** 只保留与首版工具相关的偏好和操作，导出不读取旧账号数据。 */
 function settings() {
   const theme = $('#theme'), dark = matchMedia('(prefers-color-scheme: dark)');
@@ -261,6 +428,43 @@ function settings() {
     $('#shotShortcutHint').textContent = '修饰键 + 字母、数字、空格或 F1–F12，按 Esc 取消';
   };
   $('#shotShortcutRecord').onblur = () => { if (recording === 'shot') showShortcut(shortcut); };
+  $('#translateShortcutRecord').onclick = () => {
+    if (recording) return showShortcut(shortcut);
+    recording = 'translate';
+    $('#translateShortcutRecord').textContent = '请按组合键…';
+    $('#translateShortcutHint').textContent = '修饰键 + 字母、数字、空格或 F1–F12，按 Esc 取消';
+    $('#translateShortcutHint').classList.remove('error');
+  };
+  $('#translateShortcutRecord').onblur = () => { if (recording === 'translate') showShortcut(shortcut); };
+  // 自动翻译开关即时保存；其余下拉与输入框点「保存设置」后生效。
+  $('#translateAutoToggle').onclick = async () => {
+    const toggle = $('#translateAutoToggle');
+    const next = toggle.getAttribute('aria-checked') !== 'true';
+    toggle.setAttribute('aria-checked', String(next));
+    toggle.classList.toggle('on', next);
+    try { await saveTranslateConfig({quiet: true}); }
+    catch (error) {
+      // 保存失败时恢复为已保存的状态，避免界面与常驻端不一致。
+      const saved = Boolean(translateView?.autoTranslate);
+      toggle.setAttribute('aria-checked', String(saved));
+      toggle.classList.toggle('on', saved);
+    }
+  };
+  $('#translateProvider').onchange = () => {
+    applyTranslateProviderUI();
+    setTranslateStatus('#translateSaveStatus', '修改后点按「保存设置」生效', '');
+  };
+  $('#translateSave').onclick = () => { saveTranslateConfig().catch(() => {}); };
+  $('#translateTest').onclick = testTranslate;
+  $('#translateSecretSave').onclick = saveTranslateSecret;
+  $('#translateSecretClear').onclick = clearTranslateSecret;
+  $('#translateSecret').addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveTranslateSecret();
+    }
+  });
+  applyTranslateProviderUI();
   $('#loginItemToggle').onclick = async event => {
     const btn = event.currentTarget;
     btn.disabled = true;
@@ -357,7 +561,12 @@ async function connect() {
     listen('shortcut-changed',e => showShortcut(e.payload)),
     listen('login-changed',e => showLogin(e.payload))
   ]);
-  await Promise.all([native.call('getShortcut').then(showShortcut),native.call('getLoginItem').then(showLogin)]);
+  await Promise.all([
+    native.call('getShortcut').then(showShortcut),
+    native.call('getLoginItem').then(showLogin),
+    // 翻译设置读取失败时保留页面默认值，不影响其他设置。
+    native.call('translateConfigGet').then(applyTranslateView).catch(() => {})
+  ]);
   // 面板冷启动主窗口时事件早于页面订阅，这里补读一次待打开页面。
   const pending = await native.call('takeLaunchView').catch(() => null);
   if (pending && current === 'launcher') navigate(pending);
@@ -368,6 +577,7 @@ $('#toolNav').innerHTML = tools.map((tool,i) =>
 $$('[data-key]').forEach(el => { el.textContent = primary + el.dataset.key; });
 $$('[data-shot-key]').forEach(el => { el.textContent = mac ? '⇧⌘A' : 'Ctrl+Alt+A'; });
 $('#shotShortcut').textContent = mac ? '⇧⌘A' : 'Ctrl+Alt+A';
+$('#translateShortcut').textContent = mac ? '⌥⇧A' : 'Ctrl+Alt+T';
 $('#clipSearch').nextElementSibling.textContent = primary + 'F';
 if (mac && !window.toolbox.quickPaste) {
   $('#pastePermissionRow').classList.remove('hidden');

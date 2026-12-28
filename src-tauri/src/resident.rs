@@ -31,6 +31,8 @@ pub enum Signal {
     Popup(i64),
     /// 全局快捷键或菜单栏触发的截图流程。
     Screenshot,
+    /// 截图后自动识别并翻译选区文字。
+    ScreenshotTranslate,
     /// 托盘菜单恢复所有固定窗口的鼠标操作（关闭鼠标穿透）。
     RestorePins,
     /// 托盘菜单关闭所有固定窗口，贴图穿透或无响应时兜底清理屏幕。
@@ -151,6 +153,9 @@ impl Host {
                     Signal::QuickPaste(id) => state.reopen_pending = Some(Signal::QuickPaste(id)),
                     Signal::Popup(id) => state.reopen_pending = Some(Signal::Popup(id)),
                     Signal::Screenshot => state.reopen_pending = Some(Signal::Screenshot),
+                    Signal::ScreenshotTranslate => {
+                        state.reopen_pending = Some(Signal::ScreenshotTranslate)
+                    }
                     Signal::RestorePins => state.reopen_pending = Some(Signal::RestorePins),
                     Signal::ClosePins => state.reopen_pending = None,
                     Signal::Show | Signal::Toggle | Signal::Launcher => {
@@ -173,6 +178,7 @@ impl Host {
                 | Signal::QuickPaste(_)
                 | Signal::Popup(_)
                 | Signal::Screenshot
+                | Signal::ScreenshotTranslate
         ) {
             return Ok(());
         }
@@ -180,6 +186,9 @@ impl Host {
         let mut command = Command::new(std::env::current_exe()?);
         if matches!(signal, Signal::Screenshot) {
             command.env("CLIPNEST_SCREENSHOT", "1");
+        }
+        if matches!(signal, Signal::ScreenshotTranslate) {
+            command.env("CLIPNEST_SCREENSHOT_TRANSLATE", "1");
         }
         // 快捷键定位到输入框附近；菜单栏点击定位到指针（状态栏图标）附近。
         let target = match &signal {
@@ -234,6 +243,15 @@ impl Host {
                     if let Ok(binding) = serde_json::from_str::<String>(json) {
                         let host = host.clone();
                         platform::on_main(move || crate::shortcut::change_shot(&host, binding, true));
+                    }
+                    continue;
+                }
+                if let Some(json) = line.strip_prefix("translate-shortcut:") {
+                    if let Ok(binding) = serde_json::from_str::<String>(json) {
+                        let host = host.clone();
+                        platform::on_main(move || {
+                            crate::shortcut::change_translate(&host, binding, true)
+                        });
                     }
                     continue;
                 }
