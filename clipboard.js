@@ -37,6 +37,7 @@ async function refreshClipboard() {
         // 历史编号只增不复用，正文不会更改。始终以最新列表为准，已知编号复用原预览。
         const previews = new Map(CLIP_ITEMS.map((item) => [item.id, item]));
         const afterId = Math.max(0, ...previews.keys());
+        const known = previews.size > 0;
         const result = await window.ClipNestNative.call('clipboardList', { query, afterId, compact: Boolean(window.toolbox) });
         if (window.toolbox && !window.toolbox.active('clipboard')) break;
         if (query !== state.clipSearch) continue;
@@ -64,10 +65,11 @@ async function refreshClipboard() {
           }
           CLIP_ITEMS.push(existing);
         }
-        // 新到达的图片即使被当前搜索/筛选暂时隐藏，也先排队识别，结果写入历史后即可被搜索到。
-        if (clipOcrEnabled()) {
+        // 运行期间新到达的图片立即优先识别，即使被当前搜索/筛选暂时隐藏；历史图片只识别当前渲染到的部分，
+        // 避免首次打开时把整库旧截图排进队列，拖慢刚复制的新截图。
+        if (clipOcrEnabled() && known) {
           for (const item of CLIP_ITEMS) {
-            if (item.kind === 'image' && !previews.has(item.id)) queueClipOcr(item);
+            if (item.kind === 'image' && !previews.has(item.id) && item.id > afterId) queueClipOcr(item, true);
           }
         }
         setClipStatus(result.notice);
@@ -464,12 +466,17 @@ async function pumpClipOcr() {
   }
 }
 
-/** 将尚未识别的图片排入自动识别队列；已排队、已完成或已失败等待手动重试的不会重复入队。 */
-function queueClipOcr(item) {
+/**
+ * 将尚未识别的图片排入自动识别队列；已排队、已完成或已失败等待手动重试的不会重复入队。
+ * @param {object} item 图片历史记录。
+ * @param {boolean} [front] 是否插到队首优先识别（刚复制的新截图不应排在历史积压之后）。
+ */
+function queueClipOcr(item, front = false) {
   if (!clipOcrEnabled() || !item || item.kind !== 'image' || item.ocrDone) return;
   if (ocrQueued.has(item.id) || ocrErrors.has(item.id) || ocrQueue.includes(item.id)) return;
   ocrQueued.add(item.id);
-  ocrQueue.push(item.id);
+  if (front) ocrQueue.unshift(item.id);
+  else ocrQueue.push(item.id);
   refreshClipOcrCard(item.id);
   pumpClipOcr();
 }

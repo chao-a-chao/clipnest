@@ -551,3 +551,44 @@ test('本地筛选支持按图片 OCR 文字搜索', () => {
   assert.equal(readState(saved, init + 'state.clipSearch="发票";filteredClipItems().map(item => item.id).join(",")'), '1');
   assert.equal(readState(saved, init + 'state.clipSearch="不存在";filteredClipItems().length'), 0);
 });
+
+test('刷新列表只优先识别运行期间新到达的图片，不把历史旧图全部排队', async () => {
+  const calls = [];
+  let release;
+  const img = (id) => ({id, kind: 'image', text: '', pinned: false, matched: false, ocr: '', ocrDone: false});
+  const ctx = {
+    window: {toolbox: {active: () => true}, ClipNestNative: {isNative: () => true, call(name, args) {
+      if (name === 'clipboardList') return Promise.resolve(ctx.listResult);
+      if (name === 'clipboardOcr') {
+        calls.push(args.id);
+        return new Promise((resolve) => { release = () => resolve('新图文字'); });
+      }
+      throw new Error('unexpected ' + name);
+    }}},
+    document: {addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }}
+  };
+  await runInNewContext(source + `
+    setClipStatus = updateStorageStatus = renderClipboard = () => {};
+    CLIP_ITEMS = [];
+    this.items = () => CLIP_ITEMS;
+    this.refresh = () => refreshClipboard();`, ctx);
+  // 首次加载：由 renderClipboard 只挑当前展示的图片识别，refresh 本身不排队历史旧图。
+  ctx.listResult = {items: [img(5), img(4), img(3)], retained: []};
+  await ctx.refresh();
+  assert.equal(calls.length, 0);
+  assert.equal(ctx.items().length, 3);
+  // 运行期间复制的新截图（id 6）到达：即使列表里带着旧图，也只把新截图优先入队。
+  ctx.listResult = {items: [img(6), img(5), img(4), img(3)], retained: []};
+  const pending = ctx.refresh();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [6]);
+  release();
+  await pending;
+  await new Promise(resolve => setImmediate(resolve));
+  const items = ctx.items();
+  assert.equal(items.find(item => item.id === 6).ocr, '新图文字');
+  assert.equal(items.find(item => item.id === 6).ocrDone, true);
+  assert.equal(items.find(item => item.id === 5).ocrDone, false);
+  assert.equal(calls.length, 1);
+});
+
