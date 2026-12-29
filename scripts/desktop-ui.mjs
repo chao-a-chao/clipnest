@@ -42,6 +42,40 @@ function bridge(mac) {
     const secret = fixture.translateSecrets[config.provider];
     return {...config,hasKey:Boolean(secret),keyHint:secret ? '••••' + secret.slice(-4) : ''};
   };
+  // 虚构网关配置、密钥与历史：密钥只回传末四位提示，统计由历史实时汇总。
+  fixture.gateway = {version:1,enabled:false,port:8317,channels:[],models:[]};
+  fixture.gatewaySecrets = {server:'',keys:{},proxy:{}};
+  fixture.gatewayStatus = {state:'stopped',port:8317,error:null,updatedAt:0};
+  fixture.gatewayHistory = [
+    {id:1,createdAt:1700000005000,requestId:'gw-1',endpoint:'/v1/chat/completions',protocol:'chat',isStream:true,
+      requestedModel:'deepseek-chat',upstreamModel:'deepseek-chat',channelId:'ch-1',channelName:'DeepSeek 主通道',status:'success',
+      errorMessage:null,httpStatus:200,inputTokens:12,outputTokens:30,totalTokens:42,tokenSource:'usage',ttftMs:320,generationMs:900,
+      durationMs:1250,outputTps:33.3,speedSource:'usage',retryReason:null,clientCancelled:false},
+    {id:2,createdAt:1700000001000,requestId:'gw-2',endpoint:'/v1/responses',protocol:'responses',isStream:false,
+      requestedModel:'deepseek-chat',upstreamModel:'deepseek-reasoner',channelId:'ch-1',channelName:'DeepSeek 主通道',status:'failed',
+      errorMessage:'上游服务异常（500）',httpStatus:500,inputTokens:8,outputTokens:null,totalTokens:8,tokenSource:'estimated',
+      ttftMs:null,generationMs:null,durationMs:420,outputTps:null,speedSource:null,retryReason:'DeepSeek 主通道: 上游服务异常（500）',clientCancelled:false}
+  ];
+  const gatewayHint = value => value ? (value.length > 4 ? '••••' + value.slice(-4) : '••••') : '';
+  const gatewayIssues = config => {
+    const issues = [];
+    for (const channel of config.channels) {
+      if (!channel.name) issues.push({field:'channelName',channelId:channel.id,message:'渠道名称不能为空'});
+      if (!/^https?:\/\//.test(channel.baseUrl || '')) issues.push({field:'channelBaseUrl',channelId:channel.id,message:'渠道 Base URL 必须是 http/https 地址'});
+      if (!channel.models || !channel.models.length) issues.push({field:'channelModel',channelId:channel.id,message:'至少配置一个上游模型'});
+    }
+    return issues;
+  };
+  const gatewayView = () => {
+    const config = fixture.gateway;
+    const channelSecrets = {};
+    for (const channel of config.channels) channelSecrets[channel.id] = {
+      hasKey:Boolean(fixture.gatewaySecrets.keys[channel.id]),keyHint:gatewayHint(fixture.gatewaySecrets.keys[channel.id]),
+      hasProxyPassword:Boolean(fixture.gatewaySecrets.proxy[channel.id])};
+    return {...config,issues:gatewayIssues(config),hasServerKey:Boolean(fixture.gatewaySecrets.server),
+      serverKeyHint:gatewayHint(fixture.gatewaySecrets.server),channelSecrets,status:fixture.gatewayStatus,
+      endpoint:`http://127.0.0.1:${config.port}/v1`,saved:true};
+  };
   window.__TAURI__ = {
     event:{listen:async(name,fn)=>{listeners[name]=fn;}},
     core:{invoke:async(cmd,args)=>{
@@ -171,6 +205,73 @@ function bridge(mac) {
           window.fixture.items = window.fixture.items.filter(item=>
             args.unpinnedOnly ? (item.pinned || !ids.includes(item.id)) : !ids.includes(item.id));
           return before - window.fixture.items.length;
+        }
+        case 'gateway_config_get': return gatewayView();
+        case 'gateway_config_set': {
+          const config = args.config;
+          const issues = gatewayIssues(config);
+          if (issues.length) return {...gatewayView(),...config,issues,saved:false};
+          fixture.gateway = JSON.parse(JSON.stringify(config));
+          return gatewayView();
+        }
+        case 'gateway_enabled_set': {
+          fixture.gateway.enabled = Boolean(args.enabled);
+          const issues = gatewayIssues(fixture.gateway);
+          fixture.gatewayStatus = fixture.gateway.enabled && !issues.length
+            ? {state:'running',port:fixture.gateway.port,error:null,updatedAt:Date.now()}
+            : fixture.gateway.enabled ? {state:'failed',port:fixture.gateway.port,error:issues[0].message,updatedAt:Date.now()}
+            : {state:'stopped',port:fixture.gateway.port,error:null,updatedAt:Date.now()};
+          return gatewayView();
+        }
+        case 'gateway_status': return fixture.gatewayStatus;
+        case 'gateway_secret_set': {
+          const secret = String(args.secret || '').trim();
+          if (!secret) throw Error('请填写密钥');
+          if (args.kind === 'server') fixture.gatewaySecrets.server = secret;
+          else if (args.kind === 'apiKey') fixture.gatewaySecrets.keys[args.channelId] = secret;
+          else fixture.gatewaySecrets.proxy[args.channelId] = secret;
+          return gatewayView();
+        }
+        case 'gateway_secret_clear': {
+          if (args.kind === 'server') fixture.gatewaySecrets.server = '';
+          else if (args.kind === 'apiKey') delete fixture.gatewaySecrets.keys[args.channelId];
+          else delete fixture.gatewaySecrets.proxy[args.channelId];
+          return gatewayView();
+        }
+        case 'gateway_channel_test': {
+          fixture.gatewayTests = (fixture.gatewayTests || 0) + 1;
+          if (!/^https?:\/\//.test(args.channel.baseUrl || '')) throw Error('Base URL 无效，无法拼接 /models');
+          return {latencyMs:88,models:['deepseek-chat','deepseek-reasoner']};
+        }
+        case 'gateway_history_list': {
+          const query = args.query || {};
+          let items = fixture.gatewayHistory.filter(item => (!query.model || item.requestedModel === query.model) &&
+            (!query.channel || item.channelName === query.channel) && (!query.status || item.status === query.status));
+          const total = items.length;
+          if (query.beforeCreatedAt != null) items = items.filter(item => item.createdAt < query.beforeCreatedAt ||
+            (item.createdAt === query.beforeCreatedAt && item.id < query.beforeId));
+          return {items:items.slice(0, query.limit || 50).map(item => ({...item})),hasMore:false,total};
+        }
+        case 'gateway_history_facets': return {models:['deepseek-chat'],channels:['DeepSeek 主通道']};
+        case 'gateway_history_delete': fixture.gatewayHistory = fixture.gatewayHistory.filter(item => item.id !== args.id); return;
+        case 'gateway_history_clear': fixture.gatewayHistory = []; return;
+        case 'gateway_stats': {
+          const ok = fixture.gatewayHistory.filter(item => item.status !== 'rejected');
+          const success = ok.filter(item => item.status === 'success');
+          const totalTokens = ok.reduce((sum,item) => sum + (item.totalTokens || 0),0);
+          const samples = success.filter(item => item.outputTps != null);
+          const avg = samples.length ? samples.reduce((sum,item) => sum + item.outputTps,0) / samples.length : null;
+          const buckets = [1700000000000 - 120000,1700000000000 - 60000,1700000000000];
+          const series = success.length ? [{key:'DeepSeek 主通道|deepseek-chat',channelName:'DeepSeek 主通道',model:'deepseek-chat',requestCount:success.length}] : [];
+          const points = series.length ? [{bucketStart:buckets[1],seriesKey:series[0].key,value:33.3,requestCount:1},
+            {bucketStart:buckets[2],seriesKey:series[0].key,value:33.3,requestCount:1}] : [];
+          return {range:args.range,metric:args.metric,
+            summary:{requestCount:ok.length,successCount:success.length,failureCount:ok.filter(item => item.status === 'failed').length,
+              totalTokens,inputTokens:ok.reduce((sum,item) => sum + (item.inputTokens || 0),0),
+              outputTokens:ok.reduce((sum,item) => sum + (item.outputTokens || 0),0),averageTps:avg},
+            series:{buckets,series,points,metric:args.metric},
+            channels:ok.length ? [{key:'DeepSeek 主通道|deepseek-chat',channelName:'DeepSeek 主通道',model:'deepseek-chat',
+              requestCount:ok.length,successCount:success.length,totalTokens,averageTps:avg,averageTtft:320}] : []};
         }
         default: throw Error('意外调用 '+cmd);
       }
@@ -469,6 +570,86 @@ async function exercise() {
     fixture.listeners['launcher-open']({});
     await sleep(30);
     check(document.querySelector('#launcher.active') && document.activeElement.id==='toolSearch','无法回到工具箱');
+    // AI 网关：独立侧栏入口，渠道与模型别名编辑、启用状态、统计与历史
+    nav('gateway');
+    await sleep(150);
+    check($('#view-gateway.active') && document.querySelector('.nav-item[data-nav="gateway"]').classList.contains('active'),'侧栏未打开 AI 网关');
+    check($('#gwStatusPill').textContent==='未启用' && $('#gwEnabled').getAttribute('aria-checked')==='false','网关初始状态错误');
+    check(Boolean($('#gwChannels .gw-empty')) && Boolean($('#gwModels .gw-empty')),'空配置缺少引导文案');
+    check($$('#gwHistoryList .gw-record').length===2 && $('#gwHistoryList').textContent.includes('失败'),'请求历史未渲染');
+    check($('#gwSummary').textContent.includes('2') && $('#gwChart').querySelectorAll('path').length>=1,'统计卡片或趋势图未渲染');
+    check($('#gwLegend').textContent.includes('DeepSeek 主通道') && $('#gwRank').textContent.includes('成功率 50%'),'图例或渠道排行缺失');
+    // 新增渠道：空名校验 → 测试连接 → 保存并写入密钥
+    $('#gwAddChannel').click();
+    check(!$('#gwModal').classList.contains('hidden') && $('#gwModalTitle').textContent==='新增渠道','未打开渠道编辑弹窗');
+    $('#gwModalSave').click();
+    check($('#gwModalStatus').textContent.includes('渠道名称'),'空渠道名未拦截');
+    $('#gwChName').value='DeepSeek 主通道';
+    $('#gwChBaseUrl').value='https://api.deepseek.com/v1';
+    $('#gwChModels').value='deepseek-chat, deepseek-reasoner';
+    $('#gwChKey').value='sk-test-key';
+    $('#gwChTest').click();
+    await sleep(50);
+    check(fixture.gatewayTests===1 && $('#gwModalStatus').textContent.includes('连接成功') && $('#gwModalStatus').textContent.includes('88 ms'),'连接测试结果未显示');
+    $('#gwModalSave').click();
+    await sleep(90);
+    check($('#gwModal').classList.contains('hidden'),'保存渠道后弹窗未关闭：'+$('#gwModalStatus').textContent);
+    check($$('#gwChannels .gw-item').length===1 && $('#gwChannels').textContent.includes('DeepSeek 主通道') && $('#gwChannels').textContent.includes('已保存密钥'),'渠道未渲染或密钥状态缺失');
+    check(fixture.gatewaySecrets.keys[fixture.gateway.channels[0].id]==='sk-test-key','渠道密钥未保存');
+    // 新增模型别名并绑定渠道
+    $('#gwAddModel').click();
+    check($('#gwModalTitle').textContent==='新增模型别名','未打开模型别名弹窗');
+    $('#gwMdAlias').value='deepseek-chat';
+    $('#gwMdAddBinding').click();
+    check($$('#gwMdBindings .gw-binding-row').length===1,'未添加渠道绑定行');
+    $('#gwModalSave').click();
+    await sleep(90);
+    check($('#gwModal').classList.contains('hidden') && $$('#gwModels .gw-item').length===1 && $('#gwModels').textContent.includes('deepseek-chat'),'模型别名未保存');
+    check(fixture.gateway.models[0].bindings[0].channelId===fixture.gateway.channels[0].id,'模型别名未绑定渠道');
+    // 启用网关 → 运行状态与端点更新
+    $('#gwEnabled').click();
+    await sleep(140);
+    check(fixture.gateway.enabled && $('#gwEnabled').getAttribute('aria-checked')==='true' && $('#gwStatusPill').textContent.includes('运行中'),'启用后状态未更新');
+    check($('#gwEndpoint').textContent==='http://127.0.0.1:8317/v1','端点显示错误');
+    // 访问密钥：随机生成 → 保存 → 清除
+    $('#gwKeyRandom').click();
+    const generated = $('#gwServerKey').value;
+    check(generated.length===24,'随机密钥长度错误');
+    $('#gwKeySave').click();
+    await sleep(60);
+    check(fixture.gatewaySecrets.server===generated && $('#gwKeyStatus').textContent.includes('已保存访问密钥') && $('#gwServerKey').value==='','访问密钥未保存或输入框未清空');
+    $('#gwKeyClear').click();
+    await sleep(60);
+    check(fixture.gatewaySecrets.server==='' && $('#gwKeyClear').disabled,'访问密钥未清除');
+    // 历史筛选与删除单条记录
+    $('#gwFilterStatus').value='failed';
+    $('#gwFilterStatus').dispatchEvent(new Event('change'));
+    await sleep(80);
+    check($$('#gwHistoryList .gw-record').length===1 && $('#gwHistoryList').textContent.includes('上游服务异常'),'历史状态筛选未生效');
+    document.querySelector('#gwHistoryList [data-gw-delete-record]').click();
+    await sleep(80);
+    check(fixture.gatewayHistory.length===1 && $$('#gwHistoryList .gw-record').length===0,'删除单条记录未生效');
+    // 编辑弹窗按 Esc 优先关闭弹窗而不返回工具箱
+    $('#gwFilterStatus').value='';
+    $('#gwFilterStatus').dispatchEvent(new Event('change'));
+    await sleep(60);
+    $('#gwAddChannel').click();
+    key('Escape');
+    check($('#gwModal').classList.contains('hidden') && $('#view-gateway.active'),'Esc 未优先关闭网关弹窗');
+    // 停用渠道：保存后渠道置灰且开关状态更新
+    document.querySelector('#gwChannels [data-gw-toggle-channel]').click();
+    await sleep(90);
+    check(fixture.gateway.channels[0].enabled===false && $('#gwChannels .gw-item').classList.contains('disabled'),'渠道启停未生效');
+    document.querySelector('#gwChannels [data-gw-toggle-channel]').click();
+    await sleep(90);
+    check(fixture.gateway.channels[0].enabled===true,'渠道未能重新启用');
+    // 删除渠道：确认后同时移除模型别名中的绑定
+    document.querySelector('#gwChannels [data-gw-delete-channel]').click();
+    await sleep(30);
+    check($('#confirmMessage').textContent.includes('deepseek-chat'),'删除渠道未提示受影响的模型别名');
+    $('#confirmOk').click();
+    await sleep(90);
+    check(fixture.gateway.channels.length===0 && fixture.gateway.models[0].bindings.length===0 && $$('#gwChannels .gw-item').length===0,'删除渠道未同步清理绑定');
     key('Digit1',true);
     await sleep(500);
     check(document.querySelector('#clipCount').textContent==='100','完整历史计数');

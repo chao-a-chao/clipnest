@@ -2,6 +2,7 @@
 
 mod clipboard;
 mod diagnostics;
+mod gateway;
 mod history;
 mod polling;
 mod monitor;

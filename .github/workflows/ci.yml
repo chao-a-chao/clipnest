@@ -30,6 +30,7 @@ jobs:
           node --check desktop/monitor.js
           node --check desktop/popup.js
           node --check desktop/notes.js
+          node --check desktop/gateway.js
           node --check desktop/registry.mjs
           node --check desktop/capture.js
           node --check desktop/pin.js

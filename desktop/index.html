@@ -15,6 +15,7 @@
     <symbol id="i-temperature" viewBox="0 0 24 24"><path d="M8 13V5a4 4 0 0 1 8 0v8a6 6 0 1 1-8 0Z"/><path d="M12 8v9m7-12h2m-2 4h2"/><circle cx="12" cy="17" r="1.8" fill="currentColor"/></symbol>
     <symbol id="i-fan" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M10 11C4 7 9 1 13 2s1 5 0 8m0 4c6 4 1 10-3 8s0-5 1-8m-1-1c-4 6-10 1-8-3s5 0 8 1m4 0c4-6 10-1 8 3s-5 0-8-1"/></symbol>
     <symbol id="i-pulse" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="4"/><path d="M3 13h5l2-6 4 11 2-5h5"/></symbol>
+    <symbol id="i-gateway" viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18.5" r="2.2"/><circle cx="19" cy="18.5" r="2.2"/><path d="M12 7.2v3.3m0 0-5.2 5.9M12 10.5l5.2 5.9"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></symbol>
   </svg>
   <header class="popup-bar" id="popupBar" aria-label="悬浮窗工具栏">
     <div class="popup-brand"><span class="popup-brand-icon"><img src="assets/icon.svg" alt=""></span><strong>ClipNest</strong></div>
@@ -38,6 +39,7 @@
     <nav id="toolNav" aria-label="工具"></nav>
     <button class="nav-item" data-nav="notes"><svg class="icon"><use href="#i-key"></use></svg><span class="nav-text">密码本</span><span class="nav-kbd" data-key="4"></span></button>
     <button class="nav-item" type="button" data-shot><svg class="icon"><use href="#i-camera"></use></svg><span class="nav-text">截图</span><span class="nav-kbd" data-shot-key></span></button>
+    <button class="nav-item" type="button" data-nav="gateway"><svg class="icon"><use href="#i-gateway"></use></svg><span class="nav-text">AI 网关</span></button>
     <div class="sidebar-spacer"></div>
     <button class="nav-item" data-nav="settings"><svg class="icon"><use href="#i-settings"/></svg><span class="nav-text">设置</span><span class="nav-kbd" data-key=","></span></button>
   </aside>
@@ -236,6 +238,95 @@
           <div class="thermal-service-buttons">
             <button class="btn secondary hidden" id="thermalAuthorize">授权温控助手</button>
             <button class="btn secondary hidden" id="thermalUninstall">移除助手</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="view" id="view-gateway" aria-labelledby="gatewayTitle">
+      <div class="preferences gateway-page">
+        <div class="view-header gw-header">
+          <h1 id="gatewayTitle" tabindex="-1">AI 网关</h1>
+          <span class="gw-status-pill" id="gwStatusPill" role="status">未启用</span>
+        </div>
+
+        <div class="settings-card gw-hero">
+          <span class="gw-hero-icon"><svg class="icon" aria-hidden="true"><use href="#i-gateway"></use></svg></span>
+          <div class="gw-hero-copy">
+            <div class="gw-hero-title">启用本地 AI 网关<span class="gw-tag" id="gwStateTag">已停用</span></div>
+            <div class="gw-hero-desc" id="gwStateDesc" role="status">已停用 · 不监听端口，配置与历史记录保留</div>
+          </div>
+          <button class="switch" type="button" role="switch" aria-checked="false" id="gwEnabled" aria-label="启用本地 AI 网关"><span></span></button>
+        </div>
+
+        <h2>服务配置</h2>
+        <div class="settings-card">
+          <div class="setting-row"><div><div class="setting-title">监听地址</div><div class="setting-desc">固定回环地址，不可修改；只有本机进程可以访问</div></div><span class="gw-mono">127.0.0.1</span></div>
+          <div class="setting-row"><div><div class="setting-title">监听端口</div><div class="setting-desc">修改后点击应用；端口变更会重启监听并释放旧端口</div><div class="setting-desc error" id="gwPortError" role="status"></div></div>
+            <div class="setting-input-group"><input type="number" id="gwPort" class="setting-input gw-input-port" min="1" max="65535" inputmode="numeric" aria-label="监听端口"><button class="btn secondary small" type="button" id="gwPortApply">应用</button></div></div>
+          <div class="setting-row"><div><div class="setting-title">访问密钥</div><div class="setting-desc" id="gwKeyStatus" role="status">留空表示不校验客户端凭据（仅本机回环可访问）</div></div>
+            <div class="setting-input-group"><input type="password" id="gwServerKey" class="setting-input" spellcheck="false" autocomplete="new-password" placeholder="留空表示不校验客户端凭据" aria-label="网关访问密钥"><button class="btn secondary small" type="button" id="gwKeySave">保存密钥</button><button class="btn secondary small" type="button" id="gwKeyRandom">随机生成</button><button class="btn danger small" type="button" id="gwKeyClear">清除</button></div></div>
+          <div class="setting-row"><div><div class="setting-title">本地端点</div><div class="setting-desc">OpenAI 兼容客户端只需把 API Base URL 改为该地址；接口支持 <code>/v1/chat/completions</code>、<code>/v1/responses</code>、<code>/v1/models</code> 与 <code>/health</code></div></div>
+            <div class="setting-input-group"><code class="gw-endpoint" id="gwEndpoint">http://127.0.0.1:8317/v1</code><button class="btn secondary small" type="button" id="gwCopyEndpoint">复制</button><button class="btn secondary small" type="button" id="gwViewHistory">查看请求历史</button></div></div>
+        </div>
+
+        <h2>模型别名</h2>
+        <div class="settings-card">
+          <div class="gw-card-desc">客户端请求使用的模型别名，按渠道绑定顺序尝试并在失败时自动切换。</div>
+          <div id="gwModels" class="gw-list"></div>
+          <div class="gw-card-foot"><button class="btn secondary small" type="button" id="gwAddModel">＋ 新增模型别名</button></div>
+        </div>
+
+        <h2>渠道</h2>
+        <div class="settings-card">
+          <div class="gw-card-desc">每个渠道对应一个上游端点；启用开关即时生效，禁用渠道不参与路由与故障切换。</div>
+          <div id="gwChannels" class="gw-list"></div>
+          <div class="gw-card-foot"><button class="btn secondary small" type="button" id="gwAddChannel">＋ 新增渠道</button></div>
+        </div>
+
+        <h2>请求统计</h2>
+        <div class="settings-card gw-stats-card">
+          <div class="gw-toolbar">
+            <div class="gw-tabs" id="gwRangeTabs" role="tablist" aria-label="统计窗口">
+              <button type="button" role="tab" data-range="hour" aria-selected="true" class="active">近 1 小时</button>
+              <button type="button" role="tab" data-range="today" aria-selected="false">今天</button>
+              <button type="button" role="tab" data-range="month" aria-selected="false">近 30 天</button>
+              <button type="button" role="tab" data-range="all" aria-selected="false">全部</button>
+            </div>
+            <select id="gwMetric" aria-label="统计口径"><option value="speed">速度（tok/s）</option><option value="tokens">Token 总量</option><option value="requests">请求次数</option></select>
+          </div>
+          <div class="gw-summary" id="gwSummary"></div>
+          <div class="gw-chart-wrap">
+            <svg id="gwChart" viewBox="0 0 600 180" role="img" aria-label="请求趋势"></svg>
+            <div class="gw-chart-empty hidden" id="gwChartEmpty">当前窗口内还没有请求记录</div>
+          </div>
+          <div class="gw-legend" id="gwLegend"></div>
+          <div class="gw-rank" id="gwRank"></div>
+        </div>
+
+        <h2 id="gwHistory">请求历史</h2>
+        <div class="settings-card">
+          <div class="gw-toolbar">
+            <div class="gw-filters">
+              <select id="gwFilterModel" aria-label="按模型筛选"><option value="">全部模型</option></select>
+              <select id="gwFilterChannel" aria-label="按渠道筛选"><option value="">全部渠道</option></select>
+              <select id="gwFilterStatus" aria-label="按状态筛选"><option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="cancelled">已取消</option><option value="rejected">已拒绝</option></select>
+            </div>
+            <div class="gw-toolbar-actions"><button class="btn secondary small" type="button" id="gwHistoryRefresh">刷新</button><button class="btn danger small" type="button" id="gwHistoryClear">清空历史</button></div>
+          </div>
+          <div id="gwHistoryList" class="gw-history"></div>
+          <div class="gw-card-foot gw-history-foot"><span id="gwHistoryCount" class="gw-muted"></span><button class="btn secondary small hidden" type="button" id="gwHistoryMore">加载更多</button></div>
+        </div>
+      </div>
+
+      <div class="modal-layer hidden" id="gwModal" aria-hidden="true">
+        <div class="modal-backdrop" id="gwModalBackdrop"></div>
+        <div class="modal-card gw-modal-card" role="dialog" aria-modal="true" aria-labelledby="gwModalTitle">
+          <h3 id="gwModalTitle"></h3>
+          <div class="gw-modal-body" id="gwModalBody"></div>
+          <div class="gw-modal-status" id="gwModalStatus" role="status"></div>
+          <div class="modal-actions">
+            <button class="btn secondary small" type="button" id="gwModalCancel">取消</button>
+            <button class="btn primary small" type="button" id="gwModalSave">保存</button>
           </div>
         </div>
       </div>

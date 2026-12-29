@@ -12,6 +12,10 @@ export const tools = [
 export const thermal = {id:'thermal', title:'硬件温控', icon:'temperature', color:'orange', file:'thermal.js',
   description:'查看芯片温度，设置风扇模式和智能曲线', keywords:'temperature fan thermal 散热 转速 风扇 温度 电池 SoC'};
 
+// AI 网关与密码本、截图一样是侧栏独立入口，不进入工具箱列表，避免挤占首屏工具位。
+export const gateway = {id:'gateway', title:'AI 网关', icon:'gateway', file:'gateway.js',
+  description:'把本机回环端口变成 OpenAI 兼容接口，统一管理渠道、模型别名与请求统计'};
+
 /** 用名称、用途和中英文关键字筛选，空查询保持注册顺序。 */
 export function matchTools(query, mac = false) {
   const words = query.trim().toLowerCase().split(/\s+/);

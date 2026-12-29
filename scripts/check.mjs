@@ -101,6 +101,11 @@ async function main() {
     'docs/pre-release-checks.md', 'scripts/macos-gui.py', 'scripts/macos-verification-test.py',
     'src-tauri/src/polling.rs', 'src-tauri/src/diagnostics.rs',
     'docs/user-guide.md', 'docs/developer-guide.md', 'docs/repo-metadata.md',
+    'docs/ai-gateway.md', 'desktop/gateway.js',
+    'src-tauri/src/gateway/mod.rs', 'src-tauri/src/gateway/config.rs', 'src-tauri/src/gateway/http.rs',
+    'src-tauri/src/gateway/processor.rs', 'src-tauri/src/gateway/router.rs', 'src-tauri/src/gateway/sse.rs',
+    'src-tauri/src/gateway/failover.rs', 'src-tauri/src/gateway/upstream.rs', 'src-tauri/src/gateway/db.rs',
+    'src-tauri/src/gateway/tester.rs', 'src-tauri/src/gateway/host.rs', 'src-tauri/src/gateway/tests.rs',
     'scripts/resident-macos.py', 'scripts/resident-report.py'
   ];
   let missingAssets = 0;

@@ -255,6 +255,11 @@ impl Host {
                     }
                     continue;
                 }
+                // 面板保存网关配置或密钥后通知常驻端重新应用（启停监听或热更新请求快照）
+                if line == "gateway-reload" {
+                    crate::gateway::host::reload();
+                    continue;
+                }
                 if host.0.lock().unwrap().apply_status(&line) {
                     continue;
                 }
@@ -293,6 +298,8 @@ impl Host {
 
     /// 后台串行写库，队列仅容纳一条等待记录。即便面板退出，监听和淘汰仍连续运行。
     pub fn listen<C: SystemClipboard>(&self) -> std::io::Result<()> {
+        // AI 网关随常驻端常驻：面板关闭后仍按已保存配置继续监听本机回环端口。
+        crate::gateway::host::start();
         // CPU 趋势独立于面板进程持续采样，面板隐藏或退出期间仍保留最近 5 分钟。
         let trend_host = self.clone();
         crate::monitor::record_trend(move |samples| trend_host.trend(samples));

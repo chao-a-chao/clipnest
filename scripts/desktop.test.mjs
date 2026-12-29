@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { tools, matchTools, keyBinding, keyLabel, createSampler } from '../desktop/registry.mjs';
+import { tools, gateway, matchTools, keyBinding, keyLabel, createSampler } from '../desktop/registry.mjs';
 
 test('按平台列出工具并支持中文用途和英文查找', () => {
   assert.deepEqual(tools.map(x => x.id), ['clipboard', 'tools', 'monitor']);
@@ -14,6 +14,34 @@ test('按平台列出工具并支持中文用途和英文查找', () => {
   assert.deepEqual(matchTools('', true).map(x => x.id), ['clipboard', 'tools', 'monitor', 'thermal']);
   assert.equal(matchTools('fan', true)[0].id, 'thermal');
   assert.equal(matchTools('风扇', false).length, 0);
+});
+
+test('AI 网关是独立侧栏入口，不挤占工具箱工具位，页面与脚本按需加载', async () => {
+  assert.equal(gateway.id, 'gateway');
+  assert.equal(gateway.file, 'gateway.js');
+  assert.equal(gateway.title, 'AI 网关');
+  // 网关不进工具箱列表：保持首页四项工具布局与快捷键不变
+  assert.equal(tools.some(item => item.id === 'gateway'), false);
+  const page = await readFile(new URL('../build/desktop/index.html', import.meta.url), 'utf8');
+  assert.ok(page.includes('data-nav="gateway"') && page.includes('href="#i-gateway"'));
+  for (const id of ['view-gateway','gwStatusPill','gwEnabled','gwStateTag','gwStateDesc','gwPort','gwPortApply',
+    'gwServerKey','gwKeySave','gwKeyRandom','gwKeyClear','gwEndpoint','gwCopyEndpoint','gwViewHistory',
+    'gwModels','gwAddModel','gwChannels','gwAddChannel','gwRangeTabs','gwMetric','gwSummary','gwChart','gwChartEmpty',
+    'gwLegend','gwRank','gwHistory','gwFilterModel','gwFilterChannel','gwFilterStatus','gwHistoryRefresh',
+    'gwHistoryClear','gwHistoryList','gwHistoryCount','gwHistoryMore','gwModal','gwModalTitle','gwModalBody',
+    'gwModalStatus','gwModalCancel','gwModalSave'])
+    assert.ok(page.includes('id="'+id+'"'),'gateway page missing '+id);
+  // 按需加载：网关脚本不随页面直接引入，由注册表在进入页面时加载
+  assert.equal(page.includes('src="gateway.js"'), false);
+  const script = await readFile(new URL('../desktop/gateway.js', import.meta.url), 'utf8');
+  for (const token of ["call('gatewayConfigGet')", "call('gatewayConfigSet'", "call('gatewayEnabledSet'",
+    "call('gatewaySecretSet'", "call('gatewaySecretClear'", "call('gatewayChannelTest'", "call('gatewayStatus')",
+    "call('gatewayStats'", "call('gatewayHistoryList'", "call('gatewayHistoryDelete'", "call('gatewayHistoryClear'",
+    "call('gatewayHistoryFacets'"])
+    assert.ok(script.includes(token),'gateway.js missing '+token);
+  const css = await readFile(new URL('../build/desktop/desktop.css', import.meta.url), 'utf8');
+  for (const rule of ['#view-gateway', '.gw-hero', '.gw-record', '.gw-modal-card', '.gw-binding-row'])
+    assert.ok(css.includes(rule),'desktop.css missing '+rule);
 });
 
 test('按平台显示快捷键，单个字母和纯修饰键不会被保存', () => {

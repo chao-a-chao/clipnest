@@ -1,4 +1,4 @@
-import {tools, thermal, matchTools, keyBinding, keyLabel, createSampler} from './registry.mjs';
+import {tools, thermal, gateway, matchTools, keyBinding, keyLabel, createSampler} from './registry.mjs';
 
 const mac = /Mac/i.test(navigator.platform);
 const primary = mac ? '⌘' : 'Ctrl+';
@@ -39,7 +39,7 @@ function syncActivity() {
 
 /** 切换工具时保留正在运行的文件操作，首次进入时加载对应模块。 */
 async function navigate(id) {
-  const tool = mac && id === thermal.id ? thermal : tools.find(item => item.id === id);
+  const tool = mac && id === thermal.id ? thermal : id === gateway.id ? gateway : tools.find(item => item.id === id);
   const pane = Boolean(window.toolbox.quickPaste) && (id === 'hardware' || id === 'fan');
   if (!tool && !pane && id !== 'launcher' && id !== 'settings' && id !== 'notes') return;
   if (recording) showShortcut(shortcut);
@@ -140,6 +140,7 @@ function handleKey(event) {
     if (code === 'Escape') { closeConfirm(); closeDonate(); }
     return;
   }
+  if (window.Gateway?.handleKey?.(event)) return;
   if (current === 'clipboard' && window.handleClipKey?.(event)) return;
   if (window.toolbox.quickPaste) {
     if (code === 'Escape') {
