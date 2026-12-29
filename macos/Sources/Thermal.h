@@ -3,6 +3,12 @@
 #define CNService @"app.clipnest.mac.thermal"
 #define CNHelper @"app.clipnest.mac.thermal.helper"
 
+/// 温控助手源码修订号，由构建脚本（helper-revision.sh）同时传给助手与客户端；
+/// 单独编译测试等未提供时视为未知，客户端会要求重新授权同步。
+#ifndef CN_HELPER_REVISION
+#define CN_HELPER_REVISION "unknown"
+#endif
+
 // 仅传递温控策略和结果，不接受来自 WebView 的寄存器、文件名或系统命令。
 @protocol CNThermalService
 - (void)request:(NSData *)message reply:(void (^)(NSData *))reply;

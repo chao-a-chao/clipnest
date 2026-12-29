@@ -40,14 +40,15 @@ static NSDictionary *localAuthorization(void) {
     return authorization;
 }
 
-/// 包内助手与已安装助手的代码哈希一致，才视为当前版本。固定证书签名下应用更新后指定要求不变，
-/// 但旧助手会缺少新策略，需在界面提示重新授权以同步。
-static BOOL helperCurrent(void) {
+/// 包内助手签名有效，且已安装助手回报的源码修订号与包内一致，才视为当前版本。
+/// 固定证书签名下应用更新后指定要求不变；助手源码未变时重新编译出的助手逻辑一致，可继续沿用，
+/// 只有助手源码变化（旧助手可能缺少新策略）或旧助手无法回报修订号时才需要重新授权同步。
+static BOOL helperCurrent(NSDictionary *result) {
     NSURL *bundled = [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:
         @"Contents/Library/LaunchServices/ClipNestThermal"];
-    NSString *localHash = CNCodeHash(bundled, CNHelper);
-    NSString *installedHash = CNCodeHash([NSURL fileURLWithPath:CNInstalledHelper], CNHelper);
-    return localHash && installedHash && [localHash isEqual:installedHash];
+    NSString *revision = [result[@"revision"] isKindOfClass:NSString.class] ? result[@"revision"] : nil;
+    return CNCodeHash(bundled, CNHelper) != nil && revision &&
+        [revision isEqualToString:[NSString stringWithUTF8String:CN_HELPER_REVISION]];
 }
 
 /// 用户首次授权或版本变更后，由管理员安装一次。正常采样不触发授权，也不重装助手。
@@ -71,8 +72,8 @@ static NSDictionary *perform(NSDictionary *command) {
         if (!error) error = CNAuthorizeInstallation(nil, nil, YES);
         installed = CNInstalledAuthorization();
     }
-    // 授权记录相同还不够：应用更新后包内助手可能已变，旧助手需重新授权同步。
-    BOOL matches = installed && [installed isEqual:local] && helperCurrent();
+    // 授权记录相同还不够：应用更新后包内助手源码可能已变，旧助手需重新授权同步。
+    BOOL matches = installed && [installed isEqual:local];
     NSString *state = !local ? @"unsigned" : matches ? @"enabled" : installed ? @"update" : @"available";
     NSMutableDictionary *output = [NSMutableDictionary dictionaryWithObject:state forKey:@"service"];
     if (installed) output[@"installed"] = @YES;
@@ -80,11 +81,20 @@ static NSDictionary *perform(NSDictionary *command) {
     else if (matches) {
         NSDictionary *result = request(local[@"helper"], ([action isEqual:@"register"] || [action isEqual:@"uninstall"])
             ? @{@"action":@"read"} : command);
-        if (result) [output addEntriesFromDictionary:result];
-        else output[@"error"] = @"温控助手返回无效数据";
-        if ([output[@"connectionError"] boolValue] && ([action isEqual:@"read"] || [action isEqual:@"register"])) {
+        if (result[@"connectionError"]) {
             // 匹配的安装存在但服务未应答时允许用户重新授权修复，不能把它当作已生效。
             output[@"service"] = @"repair";
+            output[@"error"] = result[@"error"] ?: @"温控助手未响应，暂时无法确认控制状态";
+        } else if (!result) {
+            output[@"service"] = @"repair";
+            output[@"error"] = @"温控助手返回无效数据";
+        } else if (!helperCurrent(result)) {
+            // 旧版助手无法回报修订号，或包内助手源码已变：保留当前安装，提示重新授权同步。
+            output[@"service"] = @"update";
+        } else {
+            NSMutableDictionary *reply = [result mutableCopy];
+            [reply removeObjectForKey:@"revision"];
+            [output addEntriesFromDictionary:reply];
         }
     } else if (![action isEqual:@"read"] && ![action isEqual:@"register"] && ![action isEqual:@"uninstall"]) {
         output[@"error"] = @"温控助手未授权或应用版本已改变";

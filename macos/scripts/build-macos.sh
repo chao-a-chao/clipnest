@@ -55,7 +55,11 @@ chmod +x "$APP/Contents/MacOS/ClipNest"
 mkdir -p "$APP/Contents/Library/LaunchServices"
 cp macos/app.clipnest.mac.thermal.plist "$APP/Contents/Resources/"
 HELPER="$APP/Contents/Library/LaunchServices/ClipNestThermal"
+# 助手源码修订号同时编入助手与主程序（见 src-tauri/build.rs）：源码不变时更新应用无需重新授权助手。
+HELPER_REVISION="$(sh macos/scripts/helper-revision.sh)"
+echo "==> 温控助手源码修订号：$HELPER_REVISION"
 xcrun clang -arch arm64 -arch x86_64 -mmacosx-version-min="$MIN_MACOS" -Os -fobjc-arc -DCN_HELPER \
+  -DCN_HELPER_REVISION="\"$HELPER_REVISION\"" \
   macos/Sources/{Thermal,FanPolicy,ThermalService,ThermalAuthorization}.m -framework Foundation -framework IOKit -framework Security -o "$HELPER"
 IDENTITY="${CLIPNEST_SIGN_IDENTITY:--}"
 codesign --force --sign "$IDENTITY" --options runtime --identifier app.clipnest.mac.thermal.helper --timestamp=none "$HELPER"

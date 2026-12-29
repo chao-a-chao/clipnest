@@ -255,10 +255,15 @@
         fans.every((fan) => [fan.rpm, fan.min, fan.max].every(Number.isFinite) && typeof fan.manual === 'boolean');
       const changed = draftPlan && (draftPlan.mode !== plan?.mode ||
         JSON.stringify(draftPlan.rows) !== JSON.stringify(plan?.rows));
+      const needsAuth = ['available', 'update', 'repair'].includes(service);
+      const kept = !plan && sample.savedPlan && JSON.stringify(draftPlan) === JSON.stringify(sample.savedPlan);
       let message = serviceHint[service] || '';
       if (blocked) message = '检测到已有手动控制，ClipNest 不会接管。' + message;
       if (fans?.length && !supported) message = '缺少必要的温度或风扇数据，无法安全调速。';
       if (invalid) message = '升温时转速不能降低，请调整曲线。';
+      // 记住的设置会在重新授权/修复后自动应用；这里先说明，避免误以为设置丢了。
+      if (needsAuth && sample.savedPlan && message) message += '上次记住的设置会在授权后自动恢复。';
+      if (!message && kept && service === 'enabled') message = '已记住上次的设置，点击应用即可重新接管。';
       const preview = service !== 'enabled' || blocked || !supported;
       const apply = $id('popupFanApply'), auto = $id('popupFanAuto'), auth = $id('popupFanAuth');
       apply.textContent = busy ? '处理中…' : mode === 'manual' ? '应用手动' : '应用曲线';
@@ -267,7 +272,6 @@
       auto.classList.toggle('hidden', service !== 'enabled' || !(plan || error));
       auto.disabled = busy;
       $$('#popupFanModes button, #popupFanEditor input').forEach((input) => { input.disabled = busy; });
-      const needsAuth = ['available', 'update', 'repair'].includes(service);
       auth.classList.toggle('hidden', !needsAuth);
       auth.textContent = busy ? '处理中…' : service === 'available' ? '授权温控助手' : '重新授权';
       auth.disabled = busy;
@@ -296,17 +300,19 @@
         if (tempHistory.length > HISTORY) tempHistory.shift();
       }
       const { fans, plan, error, notice } = sample;
-      const next = JSON.stringify([fans?.length, plan]);
+      const next = JSON.stringify([fans?.length, plan, sample.savedPlan]);
       if (signature !== next) {
-        // 策略被助手交还系统后草稿已失效，即使改过滑块或链接开关也必须复位到系统自动。
-        if (!dirty || signature === '' || (hadPlan && !plan)) resetDraft(plan);
+        // 策略被助手交还系统后草稿已失效，即使改过滑块也必须复位；
+        // 当前没有生效策略时显示上次记住的设置，应用或重新授权后由助手接管。
+        if (!dirty || signature === '' || (hadPlan && !plan) || (plan && !hadPlan)) resetDraft(plan || sample.savedPlan);
         hadPlan = Boolean(plan);
         signature = next;
         buildEditor();
       }
+      if (data?.restored) showToast('已恢复上次记住的风扇设置');
       text($id('popupFanState'), !fans ? '未读到风扇信息' : !fans.length ? '此机型没有内置风扇' :
         error ? '控制状态待确认' : plan ? labels[plan.mode] + ' · 已启用' : fans.some((fan) => fan.manual) ? '外部手动控制' :
-          fans.every((fan) => fan.manual === false) ? labels.auto : '控制状态未知');
+          fans.every((fan) => fan.manual === false) ? sample.savedPlan ? labels.auto + ' · 已记住' + labels[sample.savedPlan.mode] : labels.auto : '控制状态未知');
       if (!fans) showStatus('未读到风扇', 'warn');
       else if (!fans.length) showStatus('温度监控中', 'ok');
       else if (error) showStatus('控制状态待确认', 'warn');
@@ -409,7 +415,7 @@
       try {
         const result = await native.call('thermalControl', { request });
         if (!active) return;
-        if (!result.error && request.action !== 'register') {
+        if (!result.error && (request.action !== 'register' || result.plan)) {
           resetDraft(result.plan);
           signature = '';
         }
@@ -447,13 +453,13 @@
       $id('popupFanAuto').onclick = () => {
         const auto = $id('popupFanAuto');
         if (busy || auto.disabled || auto.classList.contains('hidden')) return;
-        submit({ action: 'auto' }, '已交还系统自动控制');
+        submit({ action: 'auto' }, '已交还系统并清除记住的设置');
       };
       $id('popupFanAuth').onclick = () => {
         if (busy) return;
         openConfirm({
           title: '授权温控助手？',
-          message: 'macOS 将请求管理员验证，安装本机专用温控助手。授权后需另行应用风扇策略。更新应用后可能需要再次授权。',
+          message: 'macOS 将请求管理员验证，安装本机专用温控助手。首次授权后需另行应用风扇策略；若已记住设置，授权后会自动恢复。更新应用后助手源码变化时需要再次授权。',
           confirmText: '继续',
           onConfirm: () => submit({ action: 'register' }, '温控助手已授权')
         });

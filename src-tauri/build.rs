@@ -6,12 +6,25 @@ fn thermal_client() {
         _ => panic!("不支持的 Mac 架构"),
     };
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    println!("cargo:rerun-if-changed=../macos/Sources/Thermal.h");
-    println!("cargo:rerun-if-changed=../macos/Sources/ThermalAuthorization.h");
-    println!("cargo:rerun-if-changed=../macos/Sources/Ocr.h");
+    // 与包内温控助手使用同一份源码修订号；助手源码变化会重新编译客户端并触发助手重新授权同步。
+    let revision = std::process::Command::new("sh")
+        .arg("../macos/scripts/helper-revision.sh")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|revision| revision.trim().to_owned())
+        .filter(|revision| !revision.is_empty() && revision.len() <= 32 && revision.chars().all(|c| c.is_ascii_hexdigit()))
+        .expect("无法计算温控助手源码修订号");
+    for name in [
+        "Thermal.h", "Thermal.m", "FanPolicy.h", "FanPolicy.m", "ThermalService.m",
+        "ThermalAuthorization.h", "ThermalAuthorization.m", "Ocr.h", "ThermalClient.m",
+    ] {
+        println!("cargo:rerun-if-changed=../macos/Sources/{name}");
+    }
+    println!("cargo:rerun-if-changed=../macos/scripts/helper-revision.sh");
     for name in ["Thermal", "ThermalClient", "ThermalAuthorization", "Ocr"] {
         let source = format!("../macos/Sources/{name}.m");
-        println!("cargo:rerun-if-changed={source}");
         let object = out.join(format!("{name}.o"));
         let status = std::process::Command::new("xcrun")
             .args([
@@ -26,6 +39,7 @@ fn thermal_client() {
                 "-o",
             ])
             .arg(&object)
+            .arg(format!("-DCN_HELPER_REVISION=\"{revision}\""))
             .status()
             .expect("需要 Xcode 命令行工具");
         assert!(status.success(), "温控客户端编译失败");

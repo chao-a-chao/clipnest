@@ -44,6 +44,14 @@ static pid_t residentPID(pid_t panel) {
     return YES;
 }
 
+/// 面板进程归属于它的常驻父进程；常驻端自身（启动时恢复记住的策略，尚无面板）也可直接发起请求。
+/// 两者都必须通过已授权应用签名校验，且只有与授权记录一致的应用进程才能成为所有者。
+- (pid_t)ownerOf:(pid_t)pid {
+    pid_t parent = residentPID(pid);
+    if (parent) return parent;
+    return CNMatchesProcess(pid, _authorization[@"path"], _authorization[@"client"]) ? pid : 0;
+}
+
 /// 仅在接管或恢复重试期间保留定时器与退出观察，用户关窗不会影响风扇。
 - (void)updateTimer {
     [_idle invalidate];
@@ -86,12 +94,12 @@ static pid_t residentPID(pid_t panel) {
         [service updateTimer];
     });
     dispatch_resume(_ownerExit);
-    return residentPID(panel) == parent;
+    return [self ownerOf:panel] == parent;
 }
 
 /// 所有状态变更和电源事件在同一队列串行执行，不允许请求指定 PID 或任意寄存器。
 - (NSDictionary *)handle:(NSDictionary *)message panel:(pid_t)panel user:(uid_t)user {
-    pid_t parent = residentPID(panel);
+    pid_t parent = [self ownerOf:panel];
     if (!parent || user != [_authorization[@"uid"] unsignedIntValue] || !onConsole(user) ||
         !CNMatchesProcess(parent, _authorization[@"path"], _authorization[@"client"]) ||
         (_owner && (_owner != parent || _user != user)))
@@ -127,7 +135,10 @@ static pid_t residentPID(pid_t panel) {
         id input = message.length <= 1024 ? [NSJSONSerialization JSONObjectWithData:message options:0 error:nil] : nil;
         NSDictionary *output = [input isKindOfClass:NSDictionary.class] ?
             [self handle:input panel:panel user:user] : @{@"error":@"无效温控请求"};
-        reply([NSJSONSerialization dataWithJSONObject:output options:0 error:nil]);
+        NSMutableDictionary *payload = [output mutableCopy];
+        // 每个响应都带上助手源码修订号，客户端据此判断已安装助手是否仍与包内助手一致。
+        payload[@"revision"] = [NSString stringWithUTF8String:CN_HELPER_REVISION];
+        reply([NSJSONSerialization dataWithJSONObject:payload options:0 error:nil]);
     });
 }
 @end

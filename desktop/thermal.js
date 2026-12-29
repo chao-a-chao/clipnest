@@ -88,12 +88,18 @@
       fans.every(f => [f.rpm,f.min,f.max].every(Number.isFinite) && typeof f.manual === 'boolean');
     const changed = draftPlan && (draftPlan.mode !== plan?.mode ||
       JSON.stringify(draftPlan.rows) !== JSON.stringify(plan?.rows));
+    const installed = sample.installed || ['enabled','update','repair'].includes(service);
+    const needsAuth = ['available','update','repair'].includes(service);
     let message = serviceHint[service] || '';
     if (blocked) message = '检测到已有手动控制，ClipNest 不会接管。' + message;
     if (!supported) message = '缺少必要的温度或风扇数据，无法安全调速。';
     if (invalid) message = '升温时转速不能降低，请调整曲线。';
+    // 记住的设置会在重新授权/修复后自动应用；这里先说明，避免误以为设置丢了。
+    if (needsAuth && sample.savedPlan && message) message += '上次记住的设置会在授权后自动恢复。';
     const preview = service !== 'enabled' || blocked || !supported;
-    $('#strategyLabel').textContent = preview ? '策略预览' : changed ? '待应用策略' : '控制策略';
+    const kept = !plan && sample.savedPlan && JSON.stringify(draftPlan) === JSON.stringify(sample.savedPlan);
+    if (!message && kept && service === 'enabled') message = '已记住上次的设置，点击应用即可重新接管。';
+    $('#strategyLabel').textContent = preview ? '策略预览' : kept ? '已记住的设置' : changed ? '待应用策略' : '控制策略';
     $('#fanMessage').textContent = message;
     apply.textContent = busy ? '处理中…' : mode === 'manual' ? '应用手动' : '应用曲线';
     apply.classList.toggle('hidden', !changed || preview);
@@ -101,8 +107,6 @@
     restore.classList.toggle('hidden', service !== 'enabled' || !(plan || error));
     restore.disabled = busy;
     $$('#fanModes button,#fanEditor input,#linkFans input').forEach(input => { input.disabled = busy; });
-    const installed = sample.installed || ['enabled','update','repair'].includes(service);
-    const needsAuth = ['available','update','repair'].includes(service);
     $('#thermalServiceActions').classList.toggle('hidden', !service);
     $('#thermalServiceStatus').textContent = service === 'enabled' ? '温控助手已授权，按需运行' : serviceHint[service] || '暂时不可用';
     const authorize = $('#thermalAuthorize'), uninstall = $('#thermalUninstall');
@@ -113,7 +117,7 @@
 
   }
 
-  /** 只在设备或生效策略改变时重建控件，定时读数不能覆盖正在拖动的滑块。 */
+  /** 只在设备、生效策略或记住的设置改变时重建控件，定时读数不能覆盖正在拖动的滑块。 */
   function render(data, failure) {
     sample = data || {error:failure?.message || '读取失败'};
     for (const key of ['cpu','gpu','battery','soc']) {
@@ -122,14 +126,16 @@
       node.classList.toggle('missing',!valid);
     }
     const {fans,plan,error,notice} = sample;
-    const next = JSON.stringify([fans?.length,plan]);
+    const next = JSON.stringify([fans?.length,plan,sample.savedPlan]);
     if (signature !== next) {
-      // 助手把策略交还系统（如临界热压力、停转）时，草稿已失效，即使改过滑块也必须复位。
-      if (!dirty || !draft || signature === '' || (hadPlan && !plan)) resetDraft(plan);
+      // 助手把策略交还系统（如临界热压力、停转）时，草稿已失效，即使改过滑块也必须复位；
+      // 当前没有生效策略时显示上次记住的设置，应用或重新授权后由助手接管。
+      if (!dirty || !draft || signature === '' || (hadPlan && !plan) || (plan && !hadPlan)) resetDraft(plan || sample.savedPlan);
       hadPlan = Boolean(plan);
       signature = next;
       buildEditor();
     }
+    if (data?.restored) showToast('已恢复上次记住的风扇设置');
     $('#fanState').textContent = !fans ? '未读到风扇信息' : !fans.length ? '此机型没有内置风扇' :
       error ? '控制状态待确认' : plan ? labels[plan.mode]+' · 已启用' : fans.some(f=>f.manual) ? '外部手动控制' :
         fans.every(f=>f.manual === false) ? labels.auto : '控制状态未知';
@@ -164,12 +170,14 @@
     try {
       const result = await send(request);
       if (!active()) return;
-      if (!result.error && request.action !== 'register') {
+      if (!result.error && (request.action !== 'register' || result.plan)) {
         resetDraft(result.plan);
         signature = '';
       }
       render(result);
       if (result.error) showToast(result.error);
+      else if (request.action === 'apply') showToast('已应用并记住这次设置');
+      else if (request.action === 'auto') showToast('已交还系统并清除记住的设置');
     } catch (error) { showToast(error.message); }
     finally {
       busy = false;
@@ -197,7 +205,7 @@
   $('#thermalAuthorize').onclick = () => {
     if (busy) return;
     openConfirm({title:'授权温控助手？',
-      message:'macOS 将请求管理员验证，安装本机专用温控助手。授权后需另行应用风扇策略。更新应用后可能需要再次授权。',
+      message:'macOS 将请求管理员验证，安装本机专用温控助手。首次授权后需另行应用风扇策略；若已记住设置，授权后会自动恢复。更新应用后助手源码变化时需要再次授权。',
       confirmText:'继续', onConfirm:()=>submit({action:'register'})});
   };
   $('#thermalUninstall').onclick = () => {

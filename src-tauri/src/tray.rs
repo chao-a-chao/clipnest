@@ -183,6 +183,8 @@ fn alert(title: &str, error: impl std::fmt::Display) {
 
 /// 在系统主线程启动菜单栏应用，保持无程序坞图标的原有交互。
 pub fn run() {
+    // 启动时在后台恢复上次记住的风扇设置；需要授权或助手待修复时由面板提示处理。
+    std::thread::spawn(crate::thermal::restore_on_launch);
     autoreleasepool(|_| {
         let mtm = MainThreadMarker::new().expect("菜单栏需要主线程");
         let app = NSApplication::sharedApplication(mtm);

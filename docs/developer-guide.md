@@ -142,4 +142,5 @@ cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 - 生成代码签名用途的自签名证书（如 `CN=ClipNest Local Signing`，10 年有效），导出 `.p12` 并备份到仓库之外。
 - `.p12` 的 base64 设为 Actions 密钥 `MACOS_SIGN_CERT_P12`，导出密码设为 `MACOS_SIGN_CERT_PASSWORD`，可选把证书名设为 Actions 变量 `MACOS_SIGN_IDENTITY`；未配置时 `release.yml` 回退 ad-hoc。
 - `build-macos.sh` 用该身份签名主程序与温控助手，指定要求变为 `identifier "app.clipnest.mac" and certificate root = H"..."`，跨版本不变；本地构建可把 `.p12` 导入专用钥匙串并设置 `CLIPNEST_SIGN_IDENTITY="ClipNest Local Signing"`，同时让 `codesign` 能访问该钥匙串。
-- 从 ad-hoc 版升级到固定证书版后，辅助功能、录屏与温控助手需最后重新授权一次，之后更新沿用；更换证书同样需要用户重新授权一次。移动应用或改用 ad-hoc 构建后温控助手需重新授权。应用更新后若包内温控助手二进制变化，客户端用 `CNCodeHash` 比较已安装助手与包内助手的代码哈希，不一致时把状态报为 `update` 并提示重新授权同步。
+- 从 ad-hoc 版升级到固定证书版后，辅助功能、录屏与温控助手需最后重新授权一次，之后更新沿用；更换证书同样需要用户重新授权一次。移动应用或改用 ad-hoc 构建后温控助手需重新授权。应用更新后不再比较二进制哈希：`macos/scripts/helper-revision.sh` 对温控助手源文件取哈希得到源码修订号，构建时经 `-DCN_HELPER_REVISION` 同时编入助手与主程序（见 `build-macos.sh`、`src-tauri/build.rs`）；已安装助手在每个 XPC 响应中回报 `revision`，客户端据此判断，不一致或旧助手没有该字段时把状态报为 `update` 并提示重新授权同步，助手源码未变时的重新编译不会触发重新授权。
+- 温控策略持久化在 `src-tauri/src/thermal.rs`：`Apply` 经助手确认成功后写入数据目录 `fan-plan.json`（原子写），`Auto`/`Uninstall` 清除，失败不覆盖；`Register` 授权成功且尚无生效策略时自动恢复一次，`Read` 在首次读取时按会话尝试一次，`fan-restore.json` 记录本次常驻会话（面板进程取父进程 PID），确保同一会话内助手交还系统后不会反复接管；常驻端启动时在 `tray.rs` 后台调用 `restore_on_launch`，此时允许常驻端自身作为 XPC 所有者（`ThermalService.m` 的 `ownerOf:`）。休眠/唤醒仍由助手交还系统且不自动恢复。

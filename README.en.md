@@ -10,7 +10,7 @@ ClipNest is a local-first desktop toolbox for macOS and Windows. It brings clipb
 - **Local password book**: Note-style storage for accounts and passwords. Click an entry to fill it into the current window; filled values carry a privacy flag and do not enter clipboard history.
 - **Screenshots, annotation, and pinning**: Press `⇧⌘A` (macOS) or `Ctrl+Alt+A` (Windows) to select a region and annotate in place. Copy it, save as PNG, or pin it to the desktop; the shortcut can be changed in Settings.
 - **Compression and extraction**: Preview entries, extract archives, and compress folders into ZIP. A safety pre-check runs before extraction, and long tasks can be cancelled. Also includes offline tools such as hashing, Base64, JSON, timestamps, and random passwords.
-- **System monitor**: CPU, memory, network throughput, and boot volume space. On macOS it additionally shows temperatures and fan speeds and can switch thermal control policies (depending on model support).
+- **System monitor**: CPU, memory, network throughput, and boot volume space. On macOS it additionally shows temperatures and fan speeds and can switch thermal control policies (depending on model support); the last applied policy is remembered and restored after restarts or updates, and forgotten when handed back to the system.
 - **Updates and diagnostics**: Manually check for updates inside the app, and export redacted diagnostic information for bug reports.
 
 ## Download

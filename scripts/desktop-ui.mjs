@@ -154,15 +154,46 @@ function bridge(mac) {
           return;
         case 'thermal_control': {
           if (!mac) throw Error('Windows 不能调用 AppleSMC');
-          const fixture = window.fixture;
-          (fixture.thermal ||= []).push(args.request.action);
-          if (args.request.action==='apply') fixture.plan=args.request.plan;
-          if (args.request.action==='auto') fixture.plan=undefined;
-          if (args.request.action==='register') fixture.service='enabled';
-          if (args.request.action==='uninstall') { fixture.service='available'; fixture.plan=undefined; }
-          return {service:fixture.service || 'enabled', cpu:49.6, gpu:41.5, soc:47.2, battery:32.7,
-            plan:fixture.plan, fans:fixture.fans ?? [{rpm:1840,min:1200,max:5600,manual:!!fixture.plan},
-              {rpm:1710,min:1100,max:5100,manual:!!fixture.plan}]};
+          const fixture = window.fixture, request = args.request || {};
+          (fixture.thermal ||= []).push(request.action);
+          const copy = value => value ? JSON.parse(JSON.stringify(value)) : undefined;
+          const snapshot = extra => ({service:fixture.service || 'enabled', cpu:49.6, gpu:41.5, soc:47.2, battery:32.7,
+            plan:copy(fixture.plan), savedPlan:copy(fixture.savedPlan),
+            fans:copy(fixture.fans ?? [{rpm:1840,min:1200,max:5600,manual:!!fixture.plan},
+              {rpm:1710,min:1100,max:5100,manual:!!fixture.plan}]), ...extra});
+          // 模拟 Rust 侧记住策略：应用成功才保存；交还系统或移除助手时清除；
+          // 同一常驻会话内已接管过就不再自动恢复（thermalRestored 相当于本次会话的恢复标记）。
+          // 授权/重新授权后的恢复不受会话标记限制（与 Rust 侧 register 分支一致）。
+          const restore = (always = false) => {
+            if ((fixture.service || 'enabled') !== 'enabled' || fixture.plan || (!always && fixture.thermalRestored) ||
+              !fixture.savedPlan || (fixture.fans || []).some(fan => fan.manual)) return null;
+            fixture.thermalRestored = true;
+            fixture.plan = copy(fixture.savedPlan);
+            return {restored: true};
+          };
+          if (request.action === 'apply') {
+            fixture.plan = copy(request.plan);
+            fixture.savedPlan = copy(request.plan);
+            fixture.thermalRestored = true;
+            return snapshot();
+          }
+          if (request.action === 'auto') {
+            fixture.plan = undefined;
+            fixture.savedPlan = undefined;
+            return snapshot();
+          }
+          if (request.action === 'uninstall') {
+            fixture.service = 'available';
+            fixture.plan = undefined;
+            fixture.savedPlan = undefined;
+            return snapshot();
+          }
+          if (request.action === 'register') {
+            fixture.service = 'enabled';
+            return snapshot(restore(true) || {});
+          }
+          if (request.action === 'read') return snapshot(restore() || {});
+          return snapshot();
         }
         case 'system_snapshot':
           ++window.fixture.samples;
@@ -482,8 +513,10 @@ async function exercise() {
         $('#popupFanApply').click(); await sleep(80);
         check(fixture.plan?.mode==='manual' && fixture.plan.rows.length===1 && fixture.plan.rows[0][0]===60,'应用手动转速');
         check($('#popupFanState').textContent.includes('手动') && !$('#popupFanAuto').classList.contains('hidden'),'已应用手动策略');
+        check(fixture.savedPlan?.mode==='manual' && fixture.savedPlan.rows[0][0]===60,'悬浮窗应用后未记住设置');
         $('#popupFanAuto').click(); await sleep(80);
-        check(!fixture.plan && $('#popupFanState').textContent==='系统自动','交还系统自动');
+        check(!fixture.plan && !fixture.savedPlan && $('#popupFanState').textContent==='系统自动','交还系统自动');
+        check($('#toast').textContent.includes('清除记住的设置'),'悬浮窗交还系统后未提示清除记住的设置');
         $('#popupFanModes [data-mode="curve"]').click();
         check($$('#popupFanEditor input').length===4,'曲线节点数量');
         check($('#popupFanModeHint').textContent.includes('高温时提高转速下限') && $('#popupFanModeHint').textContent.includes('热压力临界时交还系统'),'曲线模式说明未与主界面同步');
@@ -877,6 +910,16 @@ async function exercise() {
       await sleep(400);
       check($('#probe-gpu').textContent==='41.5°C' && $('#fanMeters').children.length===2,'温度及双风扇');
       check(document.activeElement.id==='thermalTitle','打开温控后焦点仍留在主页');
+      // 首次授权：还没有记住的设置时不应自动应用任何风扇策略。
+      fixture.service='available';
+      fixture.listeners['panel-active']({payload:false});
+      fixture.listeners['panel-active']({payload:true}); await sleep(50);
+      check(!$('#thermalAuthorize').classList.contains('hidden') && $('#strategyLabel').textContent==='策略预览','首次授权入口');
+      $('#thermalAuthorize').click();
+      check(!fixture.thermal.includes('register'),'确认前未安装助手');
+      $('#confirmOk').click(); await sleep(80);
+      check(fixture.service==='enabled' && !fixture.plan && !fixture.savedPlan &&
+        $('#fanAuto').classList.contains('hidden') && $('#fanState').textContent==='系统自动','首次授权后不应自动调速');
       $('#fanModes [data-mode="curve"]').click();
       $('#linkFans input').click();
       check($$('#fanEditor input').length===8,'双风扇独立曲线');
@@ -888,6 +931,8 @@ async function exercise() {
       point.value='20'; point.dispatchEvent(new Event('input'));
       $('#fanApply').click(); await sleep(80);
       check(fixture.plan?.rows.length===2 && fixture.plan.rows[0][0]===20 && fixture.plan.rows[1][0]===15,'应用独立曲线');
+      check(fixture.savedPlan?.rows.length===2 && fixture.savedPlan.rows[1][0]===15 &&
+        $('#toast').textContent.includes('已应用并记住'),'应用曲线后未记住或缺少提示');
       check($('#fanApply').classList.contains('hidden') && !$('#fanAuto').classList.contains('hidden'),'已生效曲线仍要求应用或无法直接交还');
       $('#fanModes [data-mode="manual"]').click();
       check($('#fanState').textContent.includes('智能曲线') && $('#strategyLabel').textContent==='待应用策略','草稿覆盖了当前温控状态');
@@ -895,11 +940,12 @@ async function exercise() {
       $('#fanApply').click(); await sleep(80);
       check(fixture.plan?.mode==='manual' && fixture.plan.rows.length===1,'联动手动');
       $('#fanAuto').click(); await sleep(80);
-      check(!fixture.plan && $('#fanState').textContent==='系统自动','恢复系统自动');
-      // 草稿已修改但尚未应用时，若助手把策略交还系统（临界热压力、停转等），编辑区必须复位到系统自动。
+      check(!fixture.plan && !fixture.savedPlan && $('#fanState').textContent==='系统自动','恢复系统自动');
+      check($('#toast').textContent.includes('清除记住的设置'),'交还系统后未提示清除记住的设置');
+      // 草稿已修改但尚未应用时，若助手把策略交还系统（如临界热压力、停转），草稿必须复位到上次记住的设置。
       $('#fanModes [data-mode="manual"]').click();
       $('#fanApply').click(); await sleep(80);
-      check(fixture.plan?.mode==='manual','重新应用手动');
+      check(fixture.plan?.mode==='manual' && fixture.savedPlan?.mode==='manual','重新应用手动');
       $('#fanModes [data-mode="curve"]').click();
       const draftPoint=$('#fanEditor input');
       draftPoint.value='35'; draftPoint.dispatchEvent(new Event('input'));
@@ -907,24 +953,37 @@ async function exercise() {
       fixture.plan=undefined;
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);
-      check($('#fanState').textContent==='系统自动' && !$('#fanEditor').children.length &&
-        $('#fanModes [data-mode="auto"]').getAttribute('aria-pressed')==='true' && $('#fanApply').classList.contains('hidden'),
-        '策略交还系统后草稿未复位');
+      check($('#fanState').textContent==='系统自动' && $('#strategyLabel').textContent==='已记住的设置' &&
+        $('#fanModes [data-mode="manual"]').getAttribute('aria-pressed')==='true' &&
+        $$('#fanEditor input').length===1 && $$('#fanEditor input')[0].value==='50' &&
+        $('#fanApply').classList.contains('hidden')===false && $('#fanAuto').classList.contains('hidden') &&
+        $('#fanMessage').textContent.includes('点击应用'),'策略交还系统后草稿未复位为记住的设置');
+      // 需要重新授权时仍显示记住的设置，并说明授权后会自动恢复。
       fixture.service='available';
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);
-      check(!$('#thermalAuthorize').classList.contains('hidden'),'ad-hoc 授权入口');
+      check(!$('#thermalAuthorize').classList.contains('hidden') && $('#thermalAuthorize').textContent==='授权温控助手' &&
+        $('#fanMessage').textContent.includes('上次记住的设置会在授权后自动恢复') &&
+        $('#strategyLabel').textContent==='策略预览' && $('#fanApply').classList.contains('hidden') &&
+        $('#fanModes [data-mode="manual"]').getAttribute('aria-pressed')==='true','ad-hoc 授权入口或恢复提示');
       $('#thermalAuthorize').click();
-      check(!fixture.thermal.includes('register'),'确认前未安装助手');
+      check($('#confirmMessage').textContent.includes('会自动恢复'),'授权确认未说明会自动恢复');
       $('#confirmOk').click(); await sleep(80);
-      check(fixture.service==='enabled' && !fixture.plan && !$('#thermalUninstall').classList.contains('hidden'),'授权后没有自动调速');
+      check(fixture.service==='enabled' && fixture.plan?.mode==='manual' && fixture.plan.rows[0][0]===50,
+        '授权后未自动恢复记住的设置');
+      check($('#fanState').textContent.includes('手动') && $('#strategyLabel').textContent==='控制策略' &&
+        !$('#fanAuto').classList.contains('hidden') && $('#fanApply').classList.contains('hidden') &&
+        $('#toast').textContent.includes('已恢复上次记住的风扇设置'),'恢复后界面状态或提示不正确');
       fixture.service='update';
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);
-      check($('#thermalAuthorize').textContent==='重新授权','升级后重新授权');
+      check($('#thermalAuthorize').textContent==='重新授权' &&
+        $('#fanMessage').textContent.includes('上次记住的设置会在授权后自动恢复'),'升级后重新授权');
       $('#thermalAuthorize').click(); $('#confirmOk').click(); await sleep(80);
+      check(fixture.service==='enabled' && fixture.plan?.mode==='manual','重新授权后未保留已生效策略');
       $('#thermalUninstall').click(); $('#confirmOk').click(); await sleep(80);
-      check(fixture.service==='available' && fixture.thermal.includes('uninstall'),'移除温控助手');
+      check(fixture.service==='available' && fixture.thermal.includes('uninstall') &&
+        !fixture.plan && !fixture.savedPlan,'移除温控助手后未清除记住的设置');
       fixture.service='unsigned';
       fixture.listeners['panel-active']({payload:false});
       fixture.listeners['panel-active']({payload:true}); await sleep(50);
